@@ -4,13 +4,13 @@ use std::{
     collections::HashSet,
     sync::{
         atomic::{AtomicBool, Ordering},
-        Mutex,
+        LazyLock, Mutex,
     },
 };
 use tauri::{AppHandle, Emitter, Manager, WebviewWindow, WebviewWindowBuilder};
 
 static SYNC_LOCK: Mutex<()> = Mutex::new(());
-static APPBARS: Mutex<HashSet<isize>> = Mutex::new(HashSet::new());
+static APPBARS: LazyLock<Mutex<HashSet<isize>>> = LazyLock::new(|| Mutex::new(HashSet::new()));
 static SECONDARY_BOUNDS: Mutex<Option<(i32, i32, i32, i32)>> = Mutex::new(None);
 static SECONDARY_FULLSCREEN: AtomicBool = AtomicBool::new(false);
 static SECONDARY_TOP_HOVER: AtomicBool = AtomicBool::new(false);
