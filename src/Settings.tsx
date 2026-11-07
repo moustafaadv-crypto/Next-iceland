@@ -342,6 +342,8 @@ function SettingsApp() {
 					)}
 					{activeTab === "overlays" && (
 						<OverlaysTab
+							overlayDisplays={settings.overlayDisplays}
+							setOverlayDisplaysValue={settings.setOverlayDisplaysValue}
 							volumeOverlayEnabled={settings.volumeOverlayEnabled}
 							toggleVolumeOverlay={settings.toggleVolumeOverlay}
 							volumeEdgeEnabled={settings.volumeEdgeEnabled}

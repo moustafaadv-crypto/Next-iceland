@@ -93,6 +93,7 @@ pub static LAST_DISPLAY_CHANGE_MS: AtomicI64 = AtomicI64::new(0);
 /// overlay CSS pixels. `None` while the mixer is collapsed. The mouse hook
 /// unions this with the notch rect so the panel can receive cursor events.
 pub static VOLUME_MIXER_RECT: Mutex<Option<(f64, f64, f64, f64)>> = Mutex::new(None);
+pub static SECONDARY_VOLUME_MIXER_RECT: Mutex<Option<(f64, f64, f64, f64)>> = Mutex::new(None);
 
 /// Process executable path → friendly display name (version-info
 /// `FileDescription`). Cached because the mixer polls sessions every 2s and

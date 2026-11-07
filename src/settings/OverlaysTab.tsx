@@ -4,6 +4,8 @@ import { RadiusSettingRow } from "./RadiusSettingRow";
 import type { Radii, RadiusPart } from "../radiusSettings";
 
 interface OverlaysTabProps {
+	overlayDisplays: string;
+	setOverlayDisplaysValue: (value: string) => void;
 	volumeOverlayEnabled: boolean;
 	toggleVolumeOverlay: () => void;
 	volumeEdgeEnabled: boolean;
@@ -17,6 +19,8 @@ interface OverlaysTabProps {
 }
 
 export function OverlaysTab({
+	overlayDisplays,
+	setOverlayDisplaysValue,
 	volumeOverlayEnabled,
 	toggleVolumeOverlay,
 	volumeEdgeEnabled,
@@ -32,6 +36,12 @@ export function OverlaysTab({
 		<>
 			<div className="setting-group-label">Overlays</div>
 			<div className="setting-group">
+				<SettingRow icon={Volume2} label="Displays" desc="Same volume and brightness controls on the selected displays">
+					<select className="settings-select" value={overlayDisplays} onChange={(event) => setOverlayDisplaysValue(event.target.value)}>
+						<option value="primary">Main display</option>
+						<option value="both">Both displays</option>
+					</select>
+				</SettingRow>
 				<SettingRow icon={Volume2} label="Volume HUD" desc="Bloom volume overlay">
 					<label className="toggle-switch">
 						<input type="checkbox" checked={volumeOverlayEnabled} onChange={toggleVolumeOverlay} />

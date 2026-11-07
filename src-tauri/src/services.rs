@@ -2202,6 +2202,10 @@ static MH_LAST_MONITOR_UPDATE_MS: AtomicI64 = AtomicI64::new(0);
 static MH_CACHED_MON_POS: Mutex<Option<(i32, i32)>> = Mutex::new(None);
 static MH_CACHED_MON_SIZE: Mutex<Option<(u32, u32)>> = Mutex::new(None);
 static CAPTURE_UI_ACTIVE: AtomicBool = AtomicBool::new(false);
+
+pub(crate) fn capture_ui_active() -> bool {
+    CAPTURE_UI_ACTIVE.load(Ordering::Relaxed)
+}
 static CAPTURE_RECHECK: AtomicBool = AtomicBool::new(true);
 static CAPTURE_LAST_SCAN_MS: AtomicI64 = AtomicI64::new(0);
 
@@ -2280,10 +2284,15 @@ static MH_DOCK_EDGE_ARMED: AtomicBool = AtomicBool::new(false);
 /// mixer (notch + panel), if it is open. The frontend reports the card in
 /// overlay CSS pixels; scale and monitor offset convert it to virtual-desktop
 /// coordinates.
-fn volume_mixer_physical_rect_for(app: &AppHandle) -> Option<(i32, i32, i32, i32)> {
-    let (x, y, width, height) = (*crate::state::VOLUME_MIXER_RECT.lock().ok()?)?;
-    let ov_win = app.get_webview_window("overlay")?;
-    let monitor = ov_win.primary_monitor().ok().flatten()?;
+pub(crate) fn volume_mixer_physical_rect_for(app: &AppHandle, label: &str) -> Option<(i32, i32, i32, i32)> {
+    let geometry = if label == "overlay-secondary" {
+        &crate::state::SECONDARY_VOLUME_MIXER_RECT
+    } else {
+        &crate::state::VOLUME_MIXER_RECT
+    };
+    let (x, y, width, height) = (*geometry.lock().ok()?)?;
+    let ov_win = app.get_webview_window(label)?;
+    let monitor = ov_win.current_monitor().ok().flatten()?;
     let scale = monitor.scale_factor();
     let pos = monitor.position();
     Some((
@@ -2303,7 +2312,7 @@ fn setup_volume_mixer_watchdog(app_handle: AppHandle) {
         if SHUTTING_DOWN.load(Ordering::Relaxed) {
             continue;
         }
-        let Some((rx, ry, rw, rh)) = volume_mixer_physical_rect_for(&app_handle) else {
+        let Some((rx, ry, rw, rh)) = volume_mixer_physical_rect_for(&app_handle, "overlay") else {
             continue;
         };
         let mut pt = windows::Win32::Foundation::POINT::default();
@@ -3173,7 +3182,7 @@ fn process_mouse_position(app_handle: &AppHandle, cursor: windows::Win32::Founda
         return;
     }
     let now = now_ms();
-    crate::multi_monitor::update_cursor(app_handle, cursor);
+    crate::multi_monitor::update_cursor(app_handle, cursor, now);
     {
         // While a capture UI (Snipping Tool) is up, Bloom is fully
         // click-through and skipped entirely so the tool owns the screen.
@@ -3238,7 +3247,7 @@ fn process_mouse_position(app_handle: &AppHandle, cursor: windows::Win32::Founda
 
         // Expanded per-app volume mixer (if open) — the reported rect covers
         // the notch plus panel, so it keeps the card alive and clickable.
-        let mixer_rect = volume_mixer_physical_rect_for(app_handle);
+        let mixer_rect = volume_mixer_physical_rect_for(app_handle, "overlay");
         let in_mixer = mixer_rect.is_some_and(|(rx, ry, rw, rh)| {
             cursor.x >= rx && cursor.x <= rx + rw && cursor.y >= ry && cursor.y <= ry + rh
         });
@@ -3246,7 +3255,7 @@ fn process_mouse_position(app_handle: &AppHandle, cursor: windows::Win32::Founda
         // --- Left Edge (Volume) ---
         if !fg_fs {
             let at_left_edge =
-                cursor.x <= (mon_x + 8) && cursor.y >= mon_y && cursor.y <= (mon_y + mon_h);
+                cursor.x >= mon_x && cursor.x <= (mon_x + 8) && cursor.y >= mon_y && cursor.y <= (mon_y + mon_h);
 
             // The collapsed card extends past the 8px edge band, so once the
             // edge hover is established, keep it alive while the cursor is
@@ -3296,7 +3305,7 @@ fn process_mouse_position(app_handle: &AppHandle, cursor: windows::Win32::Founda
         // --- Right Edge (Brightness) ---
         if !fg_fs {
             let at_right_edge =
-                cursor.x >= (mon_x + mon_w - 8) && cursor.y >= mon_y && cursor.y <= (mon_y + mon_h);
+                cursor.x >= (mon_x + mon_w - 8) && cursor.x < mon_x + mon_w && cursor.y >= mon_y && cursor.y <= (mon_y + mon_h);
 
             if at_right_edge {
                 MH_RIGHT_EXPIRY_MS.store(now + 500, Ordering::Relaxed);

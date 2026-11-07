@@ -15,6 +15,10 @@ static SECONDARY_BOUNDS: Mutex<Option<(i32, i32, i32, i32)>> = Mutex::new(None);
 static SECONDARY_FULLSCREEN: AtomicBool = AtomicBool::new(false);
 static SECONDARY_TOP_HOVER: AtomicBool = AtomicBool::new(false);
 static SECONDARY_BOTTOM_HOVER: AtomicBool = AtomicBool::new(false);
+static SECONDARY_LEFT_HOVER: AtomicBool = AtomicBool::new(false);
+static SECONDARY_RIGHT_HOVER: AtomicBool = AtomicBool::new(false);
+static SECONDARY_LEFT_EXPIRY_MS: std::sync::atomic::AtomicI64 = std::sync::atomic::AtomicI64::new(0);
+static SECONDARY_RIGHT_EXPIRY_MS: std::sync::atomic::AtomicI64 = std::sync::atomic::AtomicI64::new(0);
 
 pub fn set_secondary_fullscreen(app: &AppHandle, active: bool) {
     if SECONDARY_FULLSCREEN.swap(active, Ordering::Relaxed) != active {
@@ -28,7 +32,8 @@ pub fn set_secondary_fullscreen(app: &AppHandle, active: bool) {
     }
 }
 
-pub fn update_cursor(app: &AppHandle, cursor: windows::Win32::Foundation::POINT) {
+pub fn update_cursor(app: &AppHandle, cursor: windows::Win32::Foundation::POINT, now: i64) {
+    update_overlay_cursor(app, cursor, now);
     if !SECONDARY_FULLSCREEN.load(Ordering::Relaxed) {
         return;
     }
@@ -65,8 +70,53 @@ pub fn update_cursor(app: &AppHandle, cursor: windows::Win32::Foundation::POINT)
     }
 }
 
+fn update_overlay_cursor(app: &AppHandle, cursor: windows::Win32::Foundation::POINT, now: i64) {
+    let bounds = *SECONDARY_BOUNDS.lock().unwrap_or_else(|error| error.into_inner());
+    let enabled = app.get_webview_window("overlay-secondary").is_some()
+        && !SECONDARY_FULLSCREEN.load(Ordering::Relaxed)
+        && !crate::services::capture_ui_active();
+    let (left, top, width, height) = bounds.unwrap_or((0, 0, 0, 0));
+    let inside = enabled && cursor.x >= left && cursor.x < left + width
+        && cursor.y >= top && cursor.y < top + height;
+    let dpi = app.get_webview_window("overlay-secondary")
+        .and_then(|window| window.scale_factor().ok())
+        .unwrap_or(1.0);
+    let scale = crate::utils::get_bloom_scale(app) * dpi;
+    let card_width = (42.0 * scale) as i32;
+    let card_height = (196.0 * scale) as i32;
+    let card_top = top + (height - card_height) / 2;
+    let over_card = cursor.y >= card_top && cursor.y < card_top + card_height;
+    let in_mixer = crate::services::volume_mixer_physical_rect_for(app, "overlay-secondary")
+        .is_some_and(|(x, y, w, h)| cursor.x >= x && cursor.x < x + w && cursor.y >= y && cursor.y < y + h);
+    let left_contact = inside && (cursor.x <= left + 8
+        || in_mixer
+        || SECONDARY_LEFT_HOVER.load(Ordering::Relaxed)
+            && over_card && cursor.x <= left + card_width);
+    let right_contact = inside && (cursor.x >= left + width - 8
+        || SECONDARY_RIGHT_HOVER.load(Ordering::Relaxed)
+            && over_card && cursor.x >= left + width - card_width);
+    if left_contact {
+        SECONDARY_LEFT_EXPIRY_MS.store(now + 500, Ordering::Relaxed);
+    }
+    if right_contact {
+        SECONDARY_RIGHT_EXPIRY_MS.store(now + 500, Ordering::Relaxed);
+    }
+    let left_hover = enabled && now < SECONDARY_LEFT_EXPIRY_MS.load(Ordering::Relaxed);
+    let right_hover = enabled && now < SECONDARY_RIGHT_EXPIRY_MS.load(Ordering::Relaxed);
+    if SECONDARY_LEFT_HOVER.swap(left_hover, Ordering::Relaxed) != left_hover {
+        let _ = app.emit("secondary-volume-edge-hover", left_hover);
+    }
+    if SECONDARY_RIGHT_HOVER.swap(right_hover, Ordering::Relaxed) != right_hover {
+        let _ = app.emit("secondary-brightness-edge-hover", right_hover);
+    }
+}
+
 fn both(app: &AppHandle, kind: &str) -> bool {
     crate::utils::get_setting_str(app, &format!("bloom-{kind}-displays")).as_deref() == Some("both")
+}
+
+fn overlay_on_secondary(app: &AppHandle) -> bool {
+    crate::utils::get_setting_str(app, "bloom-overlay-displays").as_deref() == Some("both")
 }
 
 fn second_monitor(app: &AppHandle) -> Option<tauri::Monitor> {
@@ -105,6 +155,11 @@ fn ensure_window(
     // Window regions keep transparent areas click-through; painted controls on
     // the secondary display must remain interactive without the primary hook.
     let _ = window.set_ignore_cursor_events(false);
+    if template == "overlay" {
+        // A hidden WebView2 window does not always accept its first move.
+        let _ = window.show();
+        let _ = window.hide();
+    }
     Ok(window)
 }
 
@@ -198,6 +253,11 @@ fn remove(app: &AppHandle, label: &str) {
             *rect = None;
         }
     }
+    if label == "overlay-secondary" {
+        if let Ok(mut rect) = crate::state::SECONDARY_VOLUME_MIXER_RECT.lock() {
+            *rect = None;
+        }
+    }
     if let Some(window) = app.get_webview_window(label) {
         unregister(&window);
         let _ = window.destroy();
@@ -251,6 +311,29 @@ pub fn sync(app: &AppHandle) {
     } else {
         remove(app, "dock-secondary");
     }
+    if overlay_on_secondary(app) {
+        if let Some(monitor) = monitor.as_ref() {
+            if let Ok(window) = ensure_window(app, "overlay", "overlay-secondary", monitor) {
+                let origin = monitor.position();
+                let size = monitor.size();
+                let _ = window.set_position(tauri::PhysicalPosition::new(origin.x, origin.y));
+                let _ = window.set_size(tauri::PhysicalSize::new(size.width, size.height));
+                if let Ok(hwnd) = window.hwnd() {
+                    crate::utils::re_assert_topmost(hwnd);
+                }
+            }
+        } else {
+            remove(app, "overlay-secondary");
+        }
+    } else {
+        remove(app, "overlay-secondary");
+        if SECONDARY_LEFT_HOVER.swap(false, Ordering::Relaxed) {
+            let _ = app.emit("secondary-volume-edge-hover", false);
+        }
+        if SECONDARY_RIGHT_HOVER.swap(false, Ordering::Relaxed) {
+            let _ = app.emit("secondary-brightness-edge-hover", false);
+        }
+    }
     // The original taskbar function also handles crash recovery. Running it
     // after window placement makes a primary-only dock leave secondary bars visible.
     if crate::state::NATIVE_TASKBAR_HIDDEN.load(std::sync::atomic::Ordering::Relaxed) {
@@ -259,7 +342,7 @@ pub fn sync(app: &AppHandle) {
 }
 
 pub fn unregister_all(app: &AppHandle) {
-    for label in ["main-secondary", "dock-secondary"] {
+    for label in ["main-secondary", "dock-secondary", "overlay-secondary"] {
         if let Some(window) = app.get_webview_window(label) {
             unregister(&window);
         }

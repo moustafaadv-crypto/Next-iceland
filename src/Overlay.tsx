@@ -635,6 +635,7 @@ function BrightnessNotch({
 // ─── Main Overlay Component ─────────────────────────────────────────────────
 
 function OverlayApp() {
+	const isSecondaryOverlay = getCurrentWebviewWindow().label === "overlay-secondary";
 	useEffect(() => {
 		return initTheme();
 	}, []);
@@ -718,6 +719,7 @@ function OverlayApp() {
 
 	// ── Splash Detection ──
 	useEffect(() => {
+		if (isSecondaryOverlay) return;
 		const firstRun = localStorage.getItem("bloom-first-run") === null;
 		const storedVersion = localStorage.getItem("bloom-app-version");
 
@@ -752,7 +754,7 @@ function OverlayApp() {
 				// Version check failed — let bloom start
 				emit("splash-done");
 			});
-	}, []);
+	}, [isSecondaryOverlay]);
 
 	const onSplashComplete = useCallback(() => {
 		localStorage.setItem("bloom-first-run", "done");
@@ -778,7 +780,7 @@ function OverlayApp() {
 			resetHideTimeout();
 		});
 
-		const volEdgePromise = listen<boolean>("volume-edge-hover", (event) => {
+		const volEdgePromise = listen<boolean>(isSecondaryOverlay ? "secondary-volume-edge-hover" : "volume-edge-hover", (event) => {
 			if (splashActiveRef.current || !volumeOverlayEnabled || !volumeEdgeEnabled) return;
 			if (event.payload) {
 				setMode("volume");
@@ -801,7 +803,7 @@ function OverlayApp() {
 			resetHideTimeout();
 		});
 
-		const brightEdgePromise = listen<boolean>("brightness-edge-hover", (event) => {
+		const brightEdgePromise = listen<boolean>(isSecondaryOverlay ? "secondary-brightness-edge-hover" : "brightness-edge-hover", (event) => {
 			if (splashActiveRef.current || !brightnessOverlayEnabled || !brightnessEdgeEnabled) return;
 			if (event.payload) {
 				setMode("brightness");
@@ -822,11 +824,11 @@ function OverlayApp() {
 				if (status === "checking" || status === "downloading" || status === "installing") {
 					splashActiveRef.current = true;
 					setMode("updating");
-					invoke("set_splash_fullscreen", { fullscreen: true });
+					if (!isSecondaryOverlay) invoke("set_splash_fullscreen", { fullscreen: true });
 				} else if (status === "done") {
 					splashActiveRef.current = false;
 					setMode("idle");
-					invoke("set_splash_fullscreen", { fullscreen: false });
+					if (!isSecondaryOverlay) invoke("set_splash_fullscreen", { fullscreen: false });
 				}
 			}
 		);
@@ -844,6 +846,7 @@ function OverlayApp() {
 		volumeEdgeEnabled,
 		brightnessOverlayEnabled,
 		brightnessEdgeEnabled,
+		isSecondaryOverlay,
 		resetHideTimeout
 	]);
 

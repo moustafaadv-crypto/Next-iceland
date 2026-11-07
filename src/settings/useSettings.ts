@@ -78,6 +78,9 @@ export function useSettings() {
 	const [brightnessEdgeEnabled, setBrightnessEdgeEnabled] = useState(
 		() => localStorage.getItem("bloom-brightness-edge-enabled") !== "false"
 	);
+	const [overlayDisplays, setOverlayDisplays] = useState(() =>
+		localStorage.getItem("bloom-overlay-displays") === "both" ? "both" : "primary"
+	);
 	const [mediaAmbienceEnabled, setMediaAmbienceEnabled] = useState(true);
 	const [mediaCompactGlowEnabled, setMediaCompactGlowEnabled] = useState(true);
 	const [mediaLayout, setMediaLayout] = useState<"classic" | "compact">(
@@ -244,6 +247,7 @@ export function useSettings() {
 			apply(getVal("bloom-shelf-persist"), setShelfPersist, readBool);
 			apply(getVal("bloom-volume-overlay-enabled"), setVolumeOverlayEnabled, readBool);
 			apply(getVal("bloom-brightness-overlay-enabled"), setBrightnessOverlayEnabled, readBool);
+			apply(getVal("bloom-overlay-displays"), setOverlayDisplays, (v) => v === "both" ? "both" : "primary");
 			apply(getVal("bloom-media-ambience-enabled"), setMediaAmbienceEnabled, readBool);
 			apply(getVal("bloom-media-compact-glow-enabled"), setMediaCompactGlowEnabled, readBool);
 			apply(getVal("bloom-corners-enabled"), setCornersEnabled, readBool);
@@ -407,6 +411,7 @@ export function useSettings() {
 		"bloom-dock-edge-delay": setDockEdgeDelay,
 		"bloom-notch-mode": setNotchMode,
 		"bloom-notch-displays": setNotchDisplays,
+		"bloom-overlay-displays": setOverlayDisplays,
 		"bloom-notch-fullscreen-autohide": setNotchFullscreenAutoHide,
 		"bloom-notch-edge-delay": setNotchEdgeDelay,
 		...Object.fromEntries(NOTCH_CARDS.map((card) => [cardScaleKey(card), (value: unknown) =>
@@ -851,6 +856,11 @@ export function useSettings() {
 		setDockDisplays(target);
 		saveSetting("bloom-dock-displays", target);
 	};
+	const setOverlayDisplaysValue = (value: string) => {
+		const target = value === "both" ? "both" : "primary";
+		setOverlayDisplays(target);
+		saveSetting("bloom-overlay-displays", target);
+	};
 	const toggleNotchFullscreenAutoHide = () => {
 		const next = !notchFullscreenAutoHide;
 		setNotchFullscreenAutoHide(next);
@@ -1179,6 +1189,8 @@ export function useSettings() {
 		handleRemoveDockExtraFolder,
 
 		// Overlays
+		overlayDisplays,
+		setOverlayDisplaysValue,
 		volumeOverlayEnabled,
 		toggleVolumeOverlay,
 		volumeEdgeEnabled,

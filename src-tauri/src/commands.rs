@@ -3088,15 +3088,25 @@ pub async fn set_app_mute(pid: u32, muted: bool) -> Result<(), String> {
 /// Reports the on-screen bounds of the expanded mixer panel (overlay CSS px)
 /// so the mouse hook keeps forwarding cursor events while it is open.
 #[tauri::command]
-pub fn set_volume_mixer_rect(x: f64, y: f64, width: f64, height: f64) {
-    if let Ok(mut rect) = VOLUME_MIXER_RECT.lock() {
+pub fn set_volume_mixer_rect(window: Window, x: f64, y: f64, width: f64, height: f64) {
+    let target = if window.label() == "overlay-secondary" {
+        &SECONDARY_VOLUME_MIXER_RECT
+    } else {
+        &VOLUME_MIXER_RECT
+    };
+    if let Ok(mut rect) = target.lock() {
         *rect = Some((x, y, width, height));
     }
 }
 
 #[tauri::command]
-pub fn clear_volume_mixer_rect() {
-    if let Ok(mut rect) = VOLUME_MIXER_RECT.lock() {
+pub fn clear_volume_mixer_rect(window: Window) {
+    let target = if window.label() == "overlay-secondary" {
+        &SECONDARY_VOLUME_MIXER_RECT
+    } else {
+        &VOLUME_MIXER_RECT
+    };
+    if let Ok(mut rect) = target.lock() {
         *rect = None;
     }
 }
@@ -3220,6 +3230,7 @@ pub fn save_setting(app: AppHandle, key: String, value: serde_json::Value) -> Re
         key.as_str(),
         "bloom-dock-displays"
             | "bloom-notch-displays"
+            | "bloom-overlay-displays"
             | "bloom-dock-enabled"
             | "bloom-dock-mode"
             | "bloom-notch-mode"
