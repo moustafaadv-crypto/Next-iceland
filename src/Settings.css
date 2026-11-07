@@ -255,10 +255,16 @@ body {
 }
 
 .feature-preview {
+	position: sticky;
+	top: 0;
+	z-index: 20;
 	padding: 12px;
 	border: 1px solid var(--bloom-border, rgba(255, 255, 255, 0.1));
 	border-radius: 14px;
 	background: var(--group-bg);
+	backdrop-filter: blur(24px);
+	-webkit-backdrop-filter: blur(24px);
+	box-shadow: 0 8px 20px rgba(0, 0, 0, 0.2);
 	margin-bottom: 19px;
 }
 

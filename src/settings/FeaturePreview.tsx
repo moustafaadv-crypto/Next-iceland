@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { motion } from "framer-motion";
 import {
 	ArrowUpDown,
@@ -467,7 +467,7 @@ export function FeaturePreview({ tab, settings, focus }: FeaturePreviewProps) {
 	const choices = FEATURES[tab];
 	const [feature, setFeature] = useState<Feature>("clock");
 	const [replay, setReplay] = useState(0);
-	const [expanded, setExpanded] = useState(false);
+	const [expanded, setExpanded] = useState(true);
 	const [revealed, setRevealed] = useState(false);
 	const previousWidgets = useRef(settings.statusWidgets);
 
@@ -495,9 +495,12 @@ export function FeaturePreview({ tab, settings, focus }: FeaturePreviewProps) {
 				"Color Saturation": "theme",
 				"Background Brightness": "theme",
 				"Screen Corners": "theme",
+				"Screen corner radius": "theme",
 				"UI & Font Scale": "theme"
 			},
 			notch: {
+				"Notch corner radius": "resting",
+				"Expanded card radius": "music",
 				"Notch Behavior": "resting",
 				"Peek Delay": "resting",
 				"Remember Last Panel": "resting",
@@ -515,6 +518,7 @@ export function FeaturePreview({ tab, settings, focus }: FeaturePreviewProps) {
 			},
 			dock: {
 				"Bloom Dock": "dock",
+				"Dock corner radius": "dock",
 				Behavior: "dock",
 				"Peek Delay": "dock",
 				"Show App Previews": "dock",
@@ -531,6 +535,8 @@ export function FeaturePreview({ tab, settings, focus }: FeaturePreviewProps) {
 			overlays: {
 				"Volume HUD": "volume",
 				"Brightness HUD": "brightness",
+				"Volume HUD radius": "volume",
+				"Brightness HUD radius": "brightness",
 				"Volume Edge Hover": "volume",
 				"Brightness Edge Hover": "brightness"
 			}
@@ -538,7 +544,7 @@ export function FeaturePreview({ tab, settings, focus }: FeaturePreviewProps) {
 		const scene = next[tab]?.[label];
 		if (scene) {
 			setFeature(scene);
-			setReplay((n) => n + 1);
+			if (!label.toLowerCase().includes("radius")) setReplay((n) => n + 1);
 		}
 	}, [focus, tab]);
 
@@ -552,6 +558,14 @@ export function FeaturePreview({ tab, settings, focus }: FeaturePreviewProps) {
 
 	if (!choices) return null;
 	const selected = choices.find((choice) => choice.id === feature) ?? choices[0];
+	const screenRadius = settings.radii.screen;
+	const previewRadii = {
+		"--notch-radius": `${settings.radii.notch}px`,
+		"--notch-card-radius": `${settings.radii.card}px`,
+		"--dock-radius": `${settings.radii.dock}px`,
+		"--volume-radius": `${settings.radii.volume}px`,
+		"--brightness-radius": `${settings.radii.brightness}px`
+	} as CSSProperties;
 
 	return (
 		<section className={`feature-preview${expanded ? "" : " collapsed"}`} aria-label="Feature preview">
@@ -602,6 +616,7 @@ export function FeaturePreview({ tab, settings, focus }: FeaturePreviewProps) {
 					<div
 						key={`${selected.id}-${replay}`}
 						className={`feature-preview-stage real-${tab}`}
+						style={previewRadii}
 						onMouseEnter={() => setRevealed(true)}
 						onMouseLeave={() => setRevealed(false)}
 						onFocus={() => setRevealed(true)}
@@ -610,8 +625,8 @@ export function FeaturePreview({ tab, settings, focus }: FeaturePreviewProps) {
 					>
 						{tab === "appearance" && settings.cornersEnabled && (
 							<>
-								<span className="screen-corner top-left" />
-								<span className="screen-corner top-right" />
+								<span className="screen-corner top-left" style={{ width: screenRadius, height: screenRadius, clipPath: `path("M 0 0 L ${screenRadius} 0 C ${screenRadius / 2} 0, 0 ${screenRadius / 2}, 0 ${screenRadius} Z")` }} />
+								<span className="screen-corner top-right" style={{ width: screenRadius, height: screenRadius, clipPath: `path("M ${screenRadius} 0 L 0 0 C ${screenRadius / 2} 0, ${screenRadius} ${screenRadius / 2}, ${screenRadius} ${screenRadius} Z")` }} />
 							</>
 						)}
 						{(tab === "general" || tab === "notch" || tab === "appearance") && (

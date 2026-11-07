@@ -193,6 +193,11 @@ fn position(window: &WebviewWindow, monitor: &tauri::Monitor, notch: bool, mode:
 }
 
 fn remove(app: &AppHandle, label: &str) {
+    if label == "dock-secondary" {
+        if let Ok(mut rect) = crate::state::SECONDARY_DOCK_OVERLAP_RECT.lock() {
+            *rect = None;
+        }
+    }
     if let Some(window) = app.get_webview_window(label) {
         unregister(&window);
         let _ = window.destroy();

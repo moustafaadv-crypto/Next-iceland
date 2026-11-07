@@ -285,8 +285,7 @@ const Dock = memo(function Dock() {
 
 	const isHidden = fullscreenActive
 		? fullscreenAutoHide && interactionState === "none"
-		: !isSecondaryDock &&
-			!startupAnimating &&
+		: !startupAnimating &&
 			((dockMode === "smart" && isOverlapped && interactionState === "none") ||
 				(dockMode === "peek" && interactionState === "none"));
 
@@ -460,9 +459,28 @@ const Dock = memo(function Dock() {
 				});
 			} catch (_) {}
 		});
+		const unlistenPinnedApps = listen("pinned-apps-changed", async () => {
+			try {
+				const refreshed = await invoke<AppInfo[]>("load_pinned_apps");
+				setPinnedApps(refreshed.map((app) => ({ ...app, is_pinned: true })));
+				refreshed.forEach((app) => fetchIcon(app.path, app.name));
+			} catch (error) {
+				console.error("Failed to sync pinned apps:", error);
+			}
+		});
+		const unlistenCustomIcons = listen("custom-icons-changed", async () => {
+			try {
+				setCustomIcons(await invoke<Record<string, string>>("get_custom_icons"));
+			} catch (error) {
+				console.error("Failed to sync custom icons:", error);
+			}
+		});
 
 		const unlistenOverlap = listen<boolean>("dock-overlap", (event) => {
 			if (!isSecondaryDock) setIsOverlapped(event.payload);
+		});
+		const unlistenSecondaryOverlap = listen<boolean>("secondary-dock-overlap", (event) => {
+			if (isSecondaryDock) setIsOverlapped(event.payload);
 		});
 
 		const unlistenEdgeHover = listen<boolean>("dock-edge-hover", (event) => {
@@ -485,7 +503,10 @@ const Dock = memo(function Dock() {
 
 		return () => {
 			unlistenOverlap.then((f) => f());
+			unlistenSecondaryOverlap.then((f) => f());
 			unlistenInstalledApps.then((f) => f());
+			unlistenPinnedApps.then((f) => f());
+			unlistenCustomIcons.then((f) => f());
 			unlistenEdgeHover.then((f) => f());
 			unlistenVisibility.then((f) => f());
 			unlistenSecondaryFullscreen.then((f) => f());

@@ -1360,6 +1360,10 @@ pub fn setup_system_worker(app_handle: AppHandle) -> Sender<SystemCommand> {
         };
         let mut last_visible = true;
         let mut last_dock_overlap: Option<bool> = None;
+        let mut last_secondary_dock_overlap: Option<bool> = None;
+        let mut last_secondary_dock_emit = Instant::now() - Duration::from_secs(3);
+        let mut last_smart_dock_scan = Instant::now() - Duration::from_secs(1);
+        let mut smart_dock_overlap = (false, false);
         let mut last_notch_overlap: Option<bool> = None;
         let mut last_dock_maximized: Option<bool> = None;
         let mut last_secondary_emit = Instant::now() - Duration::from_secs(3);
@@ -1481,15 +1485,6 @@ pub fn setup_system_worker(app_handle: AppHandle) -> Sender<SystemCommand> {
                 if !found_window {
                     hwnd = HWND(std::ptr::null_mut());
                 }
-                // Overlap uses the expanded content width. Hit-testing still
-                // uses DOCK_RECT, which includes the live pill and previews.
-                let overlap_span = DOCK_OVERLAP_RECT
-                    .lock()
-                    .ok()
-                    .and_then(|r| *r)
-                    .map(|r| dock_span_px(r, cached_scale));
-
-                let mut should_overlap = false;
                 let mut should_notch_overlap = false;
                 let mut should_maximized = false;
                 let mut current_is_fs = false;
@@ -1535,7 +1530,6 @@ pub fn setup_system_worker(app_handle: AppHandle) -> Sender<SystemCommand> {
 
                 if !hwnd.is_invalid() {
                     if is_known_shell {
-                        should_overlap = false;
                         current_is_fs = false;
                     } else {
                         // Current hwnd is now guaranteed to be visible, non-iconic and non-cloaked
@@ -1605,7 +1599,6 @@ pub fn setup_system_worker(app_handle: AppHandle) -> Sender<SystemCommand> {
                                     current_secondary_fs = !is_primary && fullscreen;
 
                                     if is_primary && (current_is_fs || is_maximized) {
-                                        should_overlap = true;
                                         should_notch_overlap = true;
                                         // Standard maximized windows leave the dock's
                                         // reserved strip empty on both sides, so the dock
@@ -1613,15 +1606,6 @@ pub fn setup_system_worker(app_handle: AppHandle) -> Sender<SystemCommand> {
                                         // windows cover the screen and should not.
                                         should_maximized = is_maximized && !current_is_fs;
                                     } else if is_primary {
-                                        should_overlap = false;
-                                        if let Some(span) = overlap_span {
-                                            should_overlap = window_reaches_dock(
-                                                span,
-                                                (rect.left, rect.right, rect.bottom),
-                                                screen_rect.bottom - (56.0 * cached_scale) as i32,
-                                            );
-                                        }
-
                                         if let Ok(notch_rect_lock) = NOTCH_RECT.lock() {
                                             if let Some(nr) = *notch_rect_lock {
                                                 let scale = cached_scale;
@@ -1643,25 +1627,21 @@ pub fn setup_system_worker(app_handle: AppHandle) -> Sender<SystemCommand> {
                                 }
                             }
                         } else {
-                            should_overlap = false;
                             current_is_fs = false;
                         }
                     }
                 } else {
                     last_hwnd = hwnd;
-                    should_overlap = false;
                     current_is_fs = false;
                     is_known_shell = false;
                 }
 
-                // Only report dock overlap when the dock window is actually visible.
-                // On autostart, the overlap thread starts before init_dock shows the window,
-                // and without this guard it emits dock-overlap:true which hides the dock
-                // right after init_dock emits dock-overlap:false.
-                let dock_visible = handle_visibility
-                    .get_webview_window("dock")
-                    .is_some_and(|w| w.is_visible().unwrap_or(false));
-                let effective_dock_overlap = should_overlap && dock_visible;
+                if last_smart_dock_scan.elapsed() >= Duration::from_millis(300) {
+                    smart_dock_overlap = smart_dock_overlaps(&handle_visibility);
+                    last_smart_dock_scan = Instant::now();
+                }
+                let effective_dock_overlap = smart_dock_overlap.0;
+                let effective_secondary_dock_overlap = smart_dock_overlap.1;
 
                 // Update overlap state
                 CURRENT_DOCK_OVERLAP.store(
@@ -1687,6 +1667,16 @@ pub fn setup_system_worker(app_handle: AppHandle) -> Sender<SystemCommand> {
                     let _ = handle_visibility.emit("dock-overlap", effective_dock_overlap);
                     last_dock_overlap = Some(effective_dock_overlap);
                     last_emit = Instant::now();
+                }
+                if Some(effective_secondary_dock_overlap) != last_secondary_dock_overlap
+                    || last_secondary_dock_emit.elapsed() >= Duration::from_secs(3)
+                {
+                    let _ = handle_visibility.emit(
+                        "secondary-dock-overlap",
+                        effective_secondary_dock_overlap,
+                    );
+                    last_secondary_dock_overlap = Some(effective_secondary_dock_overlap);
+                    last_secondary_dock_emit = Instant::now();
                 }
 
                 if Some(should_notch_overlap) != last_notch_overlap
@@ -1756,6 +1746,122 @@ pub fn setup_system_worker(app_handle: AppHandle) -> Sender<SystemCommand> {
 fn dock_span_px(dock: IntRect, scale: f64) -> (i32, i32) {
     let left = (dock.x as f64 * scale) as i32;
     (left, left + (dock.width as f64 * scale) as i32)
+}
+
+struct SmartDockRegion {
+    span: (i32, i32),
+    trigger_y: i32,
+    screen_bottom: i32,
+}
+
+impl SmartDockRegion {
+    fn overlaps(&self, rect: &windows::Win32::Foundation::RECT) -> bool {
+        rect.top < self.screen_bottom
+            && window_reaches_dock(
+                self.span,
+                (rect.left, rect.right, rect.bottom),
+                self.trigger_y,
+            )
+    }
+}
+
+fn smart_dock_region(
+    app: &AppHandle,
+    label: &str,
+    geometry: &Mutex<Option<IntRect>>,
+) -> Option<SmartDockRegion> {
+    let window = app.get_webview_window(label)?;
+    if !window.is_visible().ok()? {
+        return None;
+    }
+    let monitor = window.current_monitor().ok().flatten()?;
+    let rect = (*geometry.lock().ok()?)?;
+    let scale = monitor.scale_factor();
+    let origin = monitor.position();
+    let size = monitor.size();
+    let (left, right) = dock_span_px(rect, scale);
+    let screen_bottom = origin.y + size.height as i32;
+    Some(SmartDockRegion {
+        span: (origin.x + left, origin.x + right),
+        trigger_y: screen_bottom - (56.0 * scale) as i32,
+        screen_bottom,
+    })
+}
+
+/// Smart mode tracks the visible windows over each dock, independent of which
+/// display currently has keyboard focus. Both dock webviews share app data,
+/// but each receives its own overlap result.
+fn smart_dock_overlaps(app: &AppHandle) -> (bool, bool) {
+    use windows::Win32::Foundation::RECT;
+    use windows::Win32::UI::WindowsAndMessaging::{
+        GetTopWindow, GetWindow, GetWindowRect, IsIconic, GW_HWNDNEXT,
+    };
+
+    let primary = smart_dock_region(app, "dock", &DOCK_OVERLAP_RECT);
+    let secondary = smart_dock_region(app, "dock-secondary", &SECONDARY_DOCK_OVERLAP_RECT);
+    if primary.is_none() && secondary.is_none() {
+        return (false, false);
+    }
+
+    let mut overlaps = (false, false);
+    unsafe {
+        let mut hwnd = GetTopWindow(None).unwrap_or_default();
+        for _ in 0..512 {
+            if hwnd.is_invalid() || (overlaps.0 || primary.is_none()) && (overlaps.1 || secondary.is_none()) {
+                break;
+            }
+            let next = GetWindow(hwnd, GW_HWNDNEXT).unwrap_or_default();
+            let mut process_id = 0u32;
+            GetWindowThreadProcessId(hwnd, Some(&mut process_id));
+            let mut class_name = [0u8; 256];
+            let len = windows::Win32::UI::WindowsAndMessaging::GetClassNameA(hwnd, &mut class_name);
+            let class_str = std::str::from_utf8(&class_name[..len as usize]).unwrap_or("");
+            let is_start_class =
+                class_str == "Windows.UI.Core.CoreWindow" || class_str == "SimpleWindow";
+            let is_shell = matches!(
+                class_str,
+                "Progman" | "WorkerW" | "Shell_TrayWnd" | "Shell_SecondaryTrayWnd" | "#32768"
+            ) || (is_start_class && is_start_menu_process(process_id));
+            let is_tool = (GetWindowLongW(hwnd, GWL_EXSTYLE) as u32 & WS_EX_TOOLWINDOW.0) != 0;
+            if process_id != std::process::id()
+                && !is_shell
+                && !is_tool
+                && IsWindowVisible(hwnd).as_bool()
+                && !IsIconic(hwnd).as_bool()
+            {
+                let mut cloaked = 0u32;
+                let is_cloaked = DwmGetWindowAttribute(
+                    hwnd,
+                    windows::Win32::Graphics::Dwm::DWMWA_CLOAKED,
+                    &mut cloaked as *mut _ as *mut _,
+                    std::mem::size_of::<u32>() as u32,
+                )
+                .is_ok()
+                    && cloaked != 0;
+                if !is_cloaked {
+                    let mut rect = RECT::default();
+                    let has_rect = DwmGetWindowAttribute(
+                        hwnd,
+                        DWMWA_EXTENDED_FRAME_BOUNDS,
+                        &mut rect as *mut _ as *mut _,
+                        std::mem::size_of::<RECT>() as u32,
+                    )
+                    .is_ok()
+                        || GetWindowRect(hwnd, &mut rect).is_ok();
+                    if has_rect && rect.right > rect.left && rect.bottom > rect.top {
+                        if let Some(region) = primary.as_ref() {
+                            overlaps.0 |= region.overlaps(&rect);
+                        }
+                        if let Some(region) = secondary.as_ref() {
+                            overlaps.1 |= region.overlaps(&rect);
+                        }
+                    }
+                }
+            }
+            hwnd = next;
+        }
+    }
+    overlaps
 }
 
 fn window_reaches_dock(span: (i32, i32), window: (i32, i32, i32), trigger_y: i32) -> bool {
@@ -4598,6 +4704,29 @@ fn recover_from_webview_failure(handle: &AppHandle) {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn smart_dock_regions_only_overlap_windows_on_their_own_display() {
+        use windows::Win32::Foundation::RECT;
+
+        let primary = super::SmartDockRegion {
+            span: (500, 1400),
+            trigger_y: 1024,
+            screen_bottom: 1080,
+        };
+        let secondary = super::SmartDockRegion {
+            span: (2420, 3320),
+            trigger_y: 1024,
+            screen_bottom: 1080,
+        };
+        let primary_window = RECT { left: 400, top: 100, right: 1200, bottom: 1080 };
+        assert!(primary.overlaps(&primary_window));
+        assert!(!secondary.overlaps(&primary_window));
+
+        let secondary_window = RECT { left: 2300, top: 100, right: 3100, bottom: 1080 };
+        assert!(!primary.overlaps(&secondary_window));
+        assert!(secondary.overlaps(&secondary_window));
+    }
+
     #[test]
     fn smart_dock_overlap_uses_the_expanded_bar_instead_of_the_live_pill() {
         let expanded = super::dock_span_px(

@@ -152,6 +152,14 @@ pub fn shelf_drag_icon() -> Option<String> {
 
 #[tauri::command]
 pub async fn update_dock_rect(window: Window, rect: IntRect, overlap_rect: Option<IntRect>) {
+    if window.label() == "dock-secondary" {
+        if let Some(rect) = overlap_rect {
+            if let Ok(mut region) = SECONDARY_DOCK_OVERLAP_RECT.lock() {
+                *region = Some(rect);
+            }
+        }
+        return;
+    }
     if window.label() != "dock" {
         return;
     }
@@ -1952,14 +1960,18 @@ pub fn save_pinned_apps(app: AppHandle, apps: Vec<AppInfo>) -> Result<(), String
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
     }
-    let _guard = PINNED_FILE_LOCK.lock().map_err(|e| e.to_string())?;
-    if path.exists() {
-        let old = std::fs::read_to_string(&path).map_err(|e| e.to_string())?;
-        serde_json::from_str::<Vec<AppInfo>>(&old)
-            .map_err(|e| format!("Pinned apps file is invalid; refusing to overwrite it: {e}"))?;
+    {
+        let _guard = PINNED_FILE_LOCK.lock().map_err(|e| e.to_string())?;
+        if path.exists() {
+            let old = std::fs::read_to_string(&path).map_err(|e| e.to_string())?;
+            serde_json::from_str::<Vec<AppInfo>>(&old).map_err(|e| {
+                format!("Pinned apps file is invalid; refusing to overwrite it: {e}")
+            })?;
+        }
+        let content = serde_json::to_string(&apps).map_err(|e| e.to_string())?;
+        crate::utils::atomic_write_file(&path, content.as_bytes())?;
     }
-    let content = serde_json::to_string(&apps).map_err(|e| e.to_string())?;
-    crate::utils::atomic_write_file(&path, content.as_bytes())?;
+    let _ = app.emit("pinned-apps-changed", ());
     Ok(())
 }
 
@@ -2124,6 +2136,7 @@ pub async fn set_custom_icon(
 
     // Return the data URI for immediate use
     let b64 = base64::engine::general_purpose::STANDARD.encode(&png_bytes);
+    let _ = app.emit("custom-icons-changed", ());
     Ok(format!("data:image/png;base64,{}", b64))
 }
 
@@ -2160,6 +2173,7 @@ pub async fn remove_custom_icon(
             lock.remove(&cache_key);
         }
     }
+    let _ = app.emit("custom-icons-changed", ());
     schedule_icon_cache_save(app);
     Ok(())
 }
