@@ -1,3 +1,5 @@
+> **Bloom Custom:** This repository contains the customized Windows build. Download the installer from the **Artifacts** section of the [successful Windows build](https://github.com/moustafaadv-crypto/The-Iseland/actions/runs/42324180075), then read the [Arabic installation and feature guide](README_CUSTOM_AR.md). The installer is unsigned and the two-monitor behavior still needs desktop testing.
+
 <div align="center">
 
 <img 
