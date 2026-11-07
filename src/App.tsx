@@ -649,6 +649,16 @@ function App() {
 
 	const [batteryLevel, setBatteryLevel] = useState(100);
 	const [isCharging, setIsCharging] = useState(false);
+	const [batteryPresent, setBatteryPresent] = useState(false);
+	const [notchBatteryIndicator, setNotchBatteryIndicator] = useState(
+		() => localStorage.getItem("bloom-notch-battery-indicator") !== "false"
+	);
+	const [notchBatteryPercentage, setNotchBatteryPercentage] = useState(
+		() => localStorage.getItem("bloom-notch-battery-percentage") === "true"
+	);
+	const [notchBluetoothIndicator, setNotchBluetoothIndicator] = useState(
+		() => localStorage.getItem("bloom-notch-bluetooth-indicator") !== "false"
+	);
 	// Fetched when the pointer reaches the battery widget, for its tooltip.
 	const [batteryDetails, setBatteryDetails] = useState<BatteryDetails | null>(null);
 	// The status widget whose tooltip is open, the side of the pill it hangs
@@ -1198,6 +1208,9 @@ function App() {
 					readRadius(part, getVal(radiusSettings[part].key))])) as typeof radii);
 				setEdgeShineEnabled(getVal("bloom-edge-shine-enabled", "true") !== "false");
 				setTimeFormat24h(getVal("bloom-time-format-24h") === "true");
+				setNotchBatteryIndicator(getVal("bloom-notch-battery-indicator", "true") !== "false");
+				setNotchBatteryPercentage(getVal("bloom-notch-battery-percentage", "false") === "true");
+				setNotchBluetoothIndicator(getVal("bloom-notch-bluetooth-indicator", "true") !== "false");
 
 				const thresholdStr = getVal("bloom-low-battery-threshold", "20");
 				if (thresholdStr) setLowBatteryThreshold(parseInt(thresholdStr as string));
@@ -1344,6 +1357,9 @@ function App() {
 					}
 				} catch {}
 			},
+			"bloom-notch-battery-indicator": setNotchBatteryIndicator,
+			"bloom-notch-battery-percentage": setNotchBatteryPercentage,
+			"bloom-notch-bluetooth-indicator": setNotchBluetoothIndicator,
 			"bloom-show-update-indicator": (value) => setShowUpdateIndicator(String(value) === "true"),
 			"bloom-time-format-24h": setTimeFormat24h
 		},
@@ -2484,6 +2500,23 @@ function App() {
 		initBattery();
 	}, []);
 
+	useEffect(() => {
+		let cancelled = false;
+		const refresh = () => {
+			invoke<BatteryDetails>("get_battery_details").then((details) => {
+				if (cancelled) return;
+				setBatteryPresent(details.present);
+				if (details.present) {
+					if (details.percent !== null) setBatteryLevel(details.percent);
+					setIsCharging(details.charging);
+				}
+			}).catch(() => {});
+		};
+		refresh();
+		const timer = setInterval(refresh, 30000);
+		return () => { cancelled = true; clearInterval(timer); };
+	}, []);
+
 	// Listen for Volume Changes
 	useEffect(() => {
 		const unlisten = listen<{ volume: number; is_muted: boolean }>("volume-change", (event) => {
@@ -3119,6 +3152,10 @@ function App() {
 
 	// The 24-hour clock is ~16px narrower than the 12-hour one.
 	const clock24hTrim = timeFormat24h ? 16 : 0;
+	const showClockBattery = notchBatteryIndicator && batteryPresent;
+	const showClockBluetooth = notchBluetoothIndicator && bluetoothEnabled && btConnectedNames.length > 0;
+	const indicatorWidth = (showClockBattery ? 20 + (notchBatteryPercentage ? 27 : 0) : 0)
+		+ (showClockBluetooth ? 15 : 0) + (showClockBattery && showClockBluetooth ? 5 : 0);
 
 	// Calculate width dynamically based on enabled features
 	const getDynamicWidth = () => {
@@ -3130,16 +3167,16 @@ function App() {
 		if (bloomMode === "wifi" || bloomMode === "bluetooth") return COMMAND_CENTER_WIDTH;
 		if (bloomMode === "devices") return 350;
 		if (showMusicOnStatusHover) {
-			return 170 + (settingsVisualizerEnabled ? 30 : 0);
+			return 170 + (settingsVisualizerEnabled ? 30 : 0) + indicatorWidth * 2;
 		}
 		if (bloomMode === "status" && isHovered) {
 			const totalWidgets = statusWidgets.left.length + statusWidgets.right.length;
-			return Math.max(Math.min(200 + totalWidgets * 50, 380) - clock24hTrim, statusFitWidth);
+			return Math.max(Math.min(200 + totalWidgets * 50, 380) - clock24hTrim + indicatorWidth * 2, statusFitWidth + indicatorWidth * 2);
 		}
 		if (isMusicMode && isOpen) return mediaLayout === "compact" ? 300 : 340;
 		if ((showPowerPulse || showLowBatteryPulse || showUpdatePulse) && !isHovered) return 200;
 
-		let w = 140 - clock24hTrim;
+		let w = 140 - clock24hTrim + indicatorWidth * 2;
 		if (isMusicMode) {
 			if (settingsVisualizerEnabled && isPlaying) w += 30;
 			if (settingsAlbumArtEnabled) w += 30;
@@ -3779,6 +3816,21 @@ function App() {
 																		)}
 																	</AnimatePresence>
 																</div>
+														{(showClockBattery || showClockBluetooth) && (
+															<div className="notch-clock-indicators">
+																{showClockBattery && (
+																	<span className="notch-clock-battery" aria-label={`Computer battery ${batteryLevel}%, ${isCharging ? "charging" : "not charging"}`}>
+																		<BatteryIcon charging={isCharging} level={batteryLevel} threshold={lowBatteryThreshold} />
+																		{notchBatteryPercentage && <span>{batteryLevel}%</span>}
+																	</span>
+																)}
+																{showClockBluetooth && (
+																	<span className="notch-clock-bluetooth" aria-label={`Bluetooth connected: ${btConnectedNames.join(", ")}`}>
+																		<BluetoothIcon />
+																	</span>
+																)}
+															</div>
+														)}
 																<AnimatePresence>
 																	{showPanelArrows && (
 																		<motion.button

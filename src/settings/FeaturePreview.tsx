@@ -4,6 +4,7 @@ import {
 	ArrowUpDown,
 	BatteryFull,
 	BatteryWarning,
+	Bluetooth,
 	ChevronDown,
 	CloudSun,
 	Cpu,
@@ -249,6 +250,14 @@ function NotchPreview({
 							</div>
 							<div className="time-center settings-preview-time">
 								<span>{clock}</span>
+								{feature === "resting" && (settings.notchBatteryIndicator || settings.notchBluetoothIndicator) && (
+									<span className="notch-clock-indicators" aria-label="Sample clock indicators">
+										{settings.notchBatteryIndicator && (
+											<span className="notch-clock-battery"><BatteryFull size={17} />{settings.notchBatteryPercentage && <span>85%</span>}</span>
+										)}
+										{settings.notchBluetoothIndicator && <span className="notch-clock-bluetooth"><Bluetooth size={13} /></span>}
+									</span>
+								)}
 								{settings.showUpdateIndicator && (
 									<span className="settings-preview-update-dot" aria-label="Update indicator" />
 								)}
@@ -499,6 +508,9 @@ export function FeaturePreview({ tab, settings, focus }: FeaturePreviewProps) {
 				"UI & Font Scale": "theme"
 			},
 			notch: {
+				"Battery beside clock": "resting",
+				"Battery percentage": "resting",
+				"Connected Bluetooth icon": "resting",
 				"Notch corner radius": "resting",
 				"Expanded card radius": "music",
 				"Notch Behavior": "resting",

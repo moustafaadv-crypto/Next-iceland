@@ -181,6 +181,34 @@ img {
 	position: relative;
 }
 
+.notch-clock-indicators {
+	position: absolute;
+	left: calc(100% + 6px);
+	top: 50%;
+	transform: translateY(-50%);
+	display: flex;
+	align-items: center;
+	gap: 5px;
+	white-space: nowrap;
+	pointer-events: none;
+}
+
+.notch-clock-battery,
+.notch-clock-bluetooth {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	gap: 2px;
+	font-size: 10px;
+	line-height: 1;
+	color: var(--bloom-text, #fff);
+}
+
+.notch-clock-bluetooth svg {
+	width: 13px;
+	height: 13px;
+}
+
 /* Shelf: OS file drag hovering over the notch (see onDragDropEvent in App.tsx) */
 .bloom.drag-hover {
 	outline: 2px dashed rgba(255, 255, 255, 0.75);

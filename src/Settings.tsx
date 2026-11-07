@@ -243,6 +243,12 @@ function SettingsApp() {
 					)}
 					{activeTab === "notch" && (
 						<NotchTab
+							notchBatteryIndicator={settings.notchBatteryIndicator}
+							toggleNotchBatteryIndicator={settings.toggleNotchBatteryIndicator}
+							notchBatteryPercentage={settings.notchBatteryPercentage}
+							toggleNotchBatteryPercentage={settings.toggleNotchBatteryPercentage}
+							notchBluetoothIndicator={settings.notchBluetoothIndicator}
+							toggleNotchBluetoothIndicator={settings.toggleNotchBluetoothIndicator}
 							notchMode={settings.notchMode}
 							setNotchModeValue={settings.setNotchModeValue}
 							notchDisplays={settings.notchDisplays}

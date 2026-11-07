@@ -45,6 +45,9 @@ Edit `settings.json` with any text editor while Bloom is running. Changes are ap
 | ------------------------ | -------------------------------- | --------- | ------------------------------------------------------------------------------------------------------------------------------ |
 | `bloom-notch-mode`       | `"fixed"` / `"smart"` / `"peek"` | `"fixed"` | Notch (top bar) visibility behavior. Same modes as dock. **peek** shows the notch briefly on media events and notifications.   |
 | `bloom-notch-displays`   | `"primary"` / `"both"`         | `"primary"` | Show the notch on the main display or both displays. |
+| `bloom-notch-battery-indicator` | `"true"` / `"false"` | `"true"` | Show the computer battery icon beside the compact notch clock when a battery is present. The icon shows charging state. |
+| `bloom-notch-battery-percentage` | `"true"` / `"false"` | `"false"` | Show charge percentage beside the compact battery icon. |
+| `bloom-notch-bluetooth-indicator` | `"true"` / `"false"` | `"true"` | Show a Bluetooth icon beside the clock while at least one Bluetooth device is connected. |
 | `bloom-notch-edge-delay` | milliseconds `"0"`–`"2000"`      | `"200"`   | In smart/peek mode, how long the cursor must rest against the top screen edge before the notch peeks. `"0"` reveals instantly. |
 
 ### Weather

@@ -99,6 +99,15 @@ export function useSettings() {
 	const [timeFormat24h, setTimeFormat24h] = useState(
 		() => localStorage.getItem("bloom-time-format-24h") === "true"
 	);
+	const [notchBatteryIndicator, setNotchBatteryIndicator] = useState(
+		() => localStorage.getItem("bloom-notch-battery-indicator") !== "false"
+	);
+	const [notchBatteryPercentage, setNotchBatteryPercentage] = useState(
+		() => localStorage.getItem("bloom-notch-battery-percentage") === "true"
+	);
+	const [notchBluetoothIndicator, setNotchBluetoothIndicator] = useState(
+		() => localStorage.getItem("bloom-notch-bluetooth-indicator") !== "false"
+	);
 	const [tempUnitFahrenheit, setTempUnitFahrenheit] = useState(false);
 	const [cityName, setCityName] = useState("");
 	const [citySearchResults, setCitySearchResults] = useState<
@@ -251,6 +260,9 @@ export function useSettings() {
 			apply(getVal("bloom-media-ambience-enabled"), setMediaAmbienceEnabled, readBool);
 			apply(getVal("bloom-media-compact-glow-enabled"), setMediaCompactGlowEnabled, readBool);
 			apply(getVal("bloom-corners-enabled"), setCornersEnabled, readBool);
+			setNotchBatteryIndicator(getVal("bloom-notch-battery-indicator") !== "false");
+			setNotchBatteryPercentage(getVal("bloom-notch-battery-percentage") === "true");
+			setNotchBluetoothIndicator(getVal("bloom-notch-bluetooth-indicator") !== "false");
 			setRadii(Object.fromEntries(radiusParts.map((part) => [part,
 				readRadius(part, getVal(radiusSettings[part].key))])) as typeof radii);
 			setEdgeShineEnabled(getVal("bloom-edge-shine-enabled") !== "false");
@@ -411,6 +423,9 @@ export function useSettings() {
 		"bloom-dock-edge-delay": setDockEdgeDelay,
 		"bloom-notch-mode": setNotchMode,
 		"bloom-notch-displays": setNotchDisplays,
+		"bloom-notch-battery-indicator": setNotchBatteryIndicator,
+		"bloom-notch-battery-percentage": setNotchBatteryPercentage,
+		"bloom-notch-bluetooth-indicator": setNotchBluetoothIndicator,
 		"bloom-overlay-displays": setOverlayDisplays,
 		"bloom-notch-fullscreen-autohide": setNotchFullscreenAutoHide,
 		"bloom-notch-edge-delay": setNotchEdgeDelay,
@@ -906,6 +921,21 @@ export function useSettings() {
 		setStatusWidgets(config);
 		saveSetting("bloom-status-widgets", JSON.stringify(config));
 	};
+	const toggleNotchBatteryIndicator = () => {
+		const next = !notchBatteryIndicator;
+		setNotchBatteryIndicator(next);
+		saveSetting("bloom-notch-battery-indicator", String(next));
+	};
+	const toggleNotchBatteryPercentage = () => {
+		const next = !notchBatteryPercentage;
+		setNotchBatteryPercentage(next);
+		saveSetting("bloom-notch-battery-percentage", String(next));
+	};
+	const toggleNotchBluetoothIndicator = () => {
+		const next = !notchBluetoothIndicator;
+		setNotchBluetoothIndicator(next);
+		saveSetting("bloom-notch-bluetooth-indicator", String(next));
+	};
 
 	// ── Theme handlers ──
 	const handleThemeModeChange = async (mode: string) => {
@@ -1094,6 +1124,12 @@ export function useSettings() {
 		handleBrightnessChange,
 
 		// Notch
+		notchBatteryIndicator,
+		toggleNotchBatteryIndicator,
+		notchBatteryPercentage,
+		toggleNotchBatteryPercentage,
+		notchBluetoothIndicator,
+		toggleNotchBluetoothIndicator,
 		notchMode,
 		setNotchModeValue,
 		notchDisplays,

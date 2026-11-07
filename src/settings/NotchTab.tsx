@@ -12,6 +12,8 @@ import {
 	Archive,
 	Headphones,
 	SlidersHorizontal,
+	BatteryFull,
+	Bluetooth,
 	X
 } from "lucide-react";
 import { SettingRow } from "./SettingRow";
@@ -29,6 +31,12 @@ const PANEL_CHOICES: readonly (readonly [NotchPanelChoice, string])[] = [
 ];
 
 interface NotchTabProps {
+	notchBatteryIndicator: boolean;
+	toggleNotchBatteryIndicator: () => void;
+	notchBatteryPercentage: boolean;
+	toggleNotchBatteryPercentage: () => void;
+	notchBluetoothIndicator: boolean;
+	toggleNotchBluetoothIndicator: () => void;
 	notchMode: string;
 	setNotchModeValue: (mode: string) => void;
 	notchDisplays: string;
@@ -89,6 +97,12 @@ interface NotchTabProps {
 }
 
 export function NotchTab({
+	notchBatteryIndicator,
+	toggleNotchBatteryIndicator,
+	notchBatteryPercentage,
+	toggleNotchBatteryPercentage,
+	notchBluetoothIndicator,
+	toggleNotchBluetoothIndicator,
 	notchMode,
 	setNotchModeValue,
 	notchDisplays,
@@ -478,6 +492,17 @@ export function NotchTab({
 
 			<div className="setting-group-label">Widgets</div>
 			<div className="setting-group">
+				<SettingRow icon={BatteryFull} label="Battery beside clock" desc="Show the computer battery and charging state in the compact notch">
+					<label className="toggle-switch"><input type="checkbox" checked={notchBatteryIndicator} onChange={toggleNotchBatteryIndicator} /><span className="slider" /></label>
+				</SettingRow>
+				{notchBatteryIndicator && (
+					<SettingRow icon={BatteryFull} label="Battery percentage" desc="Show the charge level beside the battery icon">
+						<label className="toggle-switch"><input type="checkbox" checked={notchBatteryPercentage} onChange={toggleNotchBatteryPercentage} /><span className="slider" /></label>
+					</SettingRow>
+				)}
+				<SettingRow icon={Bluetooth} label="Connected Bluetooth icon" desc="Show the icon only while a Bluetooth device is connected">
+					<label className="toggle-switch"><input type="checkbox" checked={notchBluetoothIndicator} onChange={toggleNotchBluetoothIndicator} /><span className="slider" /></label>
+				</SettingRow>
 				<details className="settings-disclosure settings-disclosure-standalone">
 					<summary>Choose status widgets <span>Arrange what appears beside the clock</span></summary>
 					<StatusWidgetConfig value={statusWidgets} onChange={handleWidgetsChange} />
