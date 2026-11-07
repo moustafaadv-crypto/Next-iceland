@@ -1,11 +1,12 @@
-//! Optional copies of the notch and dock on a second display.
+//! Copies of the notch, dock and HUD on selected displays.
 //! The primary windows continue to own global hooks and system state.
 use std::{
-    collections::HashSet,
+    collections::{HashMap, HashSet},
     sync::{
         atomic::{AtomicBool, Ordering},
         LazyLock, Mutex,
     },
+    time::{Duration, Instant},
 };
 use tauri::{AppHandle, Emitter, Manager, WebviewWindow, WebviewWindowBuilder};
 
@@ -17,8 +18,29 @@ static SECONDARY_TOP_HOVER: AtomicBool = AtomicBool::new(false);
 static SECONDARY_BOTTOM_HOVER: AtomicBool = AtomicBool::new(false);
 static SECONDARY_LEFT_HOVER: AtomicBool = AtomicBool::new(false);
 static SECONDARY_RIGHT_HOVER: AtomicBool = AtomicBool::new(false);
-static SECONDARY_LEFT_EXPIRY_MS: std::sync::atomic::AtomicI64 = std::sync::atomic::AtomicI64::new(0);
-static SECONDARY_RIGHT_EXPIRY_MS: std::sync::atomic::AtomicI64 = std::sync::atomic::AtomicI64::new(0);
+static SECONDARY_LEFT_EXPIRY_MS: std::sync::atomic::AtomicI64 =
+    std::sync::atomic::AtomicI64::new(0);
+static SECONDARY_RIGHT_EXPIRY_MS: std::sync::atomic::AtomicI64 =
+    std::sync::atomic::AtomicI64::new(0);
+static PRIMARY_NOTCH_HIDDEN: AtomicBool = AtomicBool::new(false);
+static PRIMARY_DOCK_HIDDEN: AtomicBool = AtomicBool::new(false);
+static OTHER_BOUNDS: LazyLock<Mutex<HashMap<usize, (i32, i32, i32, i32)>>> =
+    LazyLock::new(|| Mutex::new(HashMap::new()));
+static OTHER_HOVERS: LazyLock<Mutex<HashMap<usize, (bool, bool)>>> =
+    LazyLock::new(|| Mutex::new(HashMap::new()));
+static OTHER_OVERLAY_HOVERS: LazyLock<Mutex<HashMap<usize, (bool, bool)>>> =
+    LazyLock::new(|| Mutex::new(HashMap::new()));
+type MonitorBounds = (i32, i32, i32, i32);
+type CachedMonitorBounds = (Option<Instant>, Vec<MonitorBounds>);
+static MONITOR_BOUNDS: LazyLock<Mutex<CachedMonitorBounds>> =
+    LazyLock::new(|| Mutex::new((None, Vec::new())));
+
+pub fn set_display_fullscreen(app: &AppHandle, index: usize, active: bool) {
+    let _ = app.emit(
+        "display-fullscreen-change",
+        serde_json::json!({ "screen": index, "active": active }),
+    );
+}
 
 pub fn set_secondary_fullscreen(app: &AppHandle, active: bool) {
     if SECONDARY_FULLSCREEN.swap(active, Ordering::Relaxed) != active {
@@ -34,9 +56,7 @@ pub fn set_secondary_fullscreen(app: &AppHandle, active: bool) {
 
 pub fn update_cursor(app: &AppHandle, cursor: windows::Win32::Foundation::POINT, now: i64) {
     update_overlay_cursor(app, cursor, now);
-    if !SECONDARY_FULLSCREEN.load(Ordering::Relaxed) {
-        return;
-    }
+    update_other_display_cursor(app, cursor);
     let bounds = *SECONDARY_BOUNDS
         .lock()
         .unwrap_or_else(|error| error.into_inner());
@@ -44,8 +64,14 @@ pub fn update_cursor(app: &AppHandle, cursor: windows::Win32::Foundation::POINT,
         return;
     };
     let within = cursor.x >= x && cursor.x < x + width;
-    let top = within && cursor.y >= y && cursor.y <= y + 8;
-    let bottom = within && cursor.y >= y + height - 9 && cursor.y < y + height;
+    let top = within
+        && app.get_webview_window("main-secondary").is_some()
+        && cursor.y >= y
+        && cursor.y <= y + 8;
+    let bottom = within
+        && app.get_webview_window("dock-secondary").is_some()
+        && cursor.y >= y + height - 9
+        && cursor.y < y + height;
     if SECONDARY_TOP_HOVER.swap(top, Ordering::Relaxed) != top {
         if top {
             if let Some(hwnd) = app
@@ -70,15 +96,124 @@ pub fn update_cursor(app: &AppHandle, cursor: windows::Win32::Foundation::POINT,
     }
 }
 
+fn update_other_display_cursor(app: &AppHandle, cursor: windows::Win32::Foundation::POINT) {
+    let bounds = OTHER_BOUNDS
+        .lock()
+        .unwrap_or_else(|error| error.into_inner())
+        .clone();
+    let mut hovers = OTHER_HOVERS
+        .lock()
+        .unwrap_or_else(|error| error.into_inner());
+    let mut overlay_hovers = OTHER_OVERLAY_HOVERS
+        .lock()
+        .unwrap_or_else(|error| error.into_inner());
+    let volume_on_right =
+        crate::utils::get_setting_str(app, "bloom-volume-side").as_deref() == Some("right");
+    for (index, (x, y, width, height)) in bounds {
+        let within = cursor.x >= x && cursor.x < x + width;
+        let top = within
+            && app.get_webview_window(&label("main", index)).is_some()
+            && cursor.y >= y
+            && cursor.y <= y + 8;
+        let bottom = within
+            && app.get_webview_window(&label("dock", index)).is_some()
+            && cursor.y >= y + height - 9
+            && cursor.y < y + height;
+        let old = hovers
+            .insert(index, (top, bottom))
+            .unwrap_or((false, false));
+        if old.0 != top {
+            if top {
+                if let Some(window) = app.get_webview_window(&label("main", index)) {
+                    if let Ok(hwnd) = window.hwnd() {
+                        crate::utils::re_assert_topmost(hwnd);
+                    }
+                }
+            }
+            let _ = app.emit(
+                "display-notch-edge-hover",
+                serde_json::json!({ "screen": index, "hovered": top }),
+            );
+        }
+        if old.1 != bottom {
+            if bottom {
+                if let Some(window) = app.get_webview_window(&label("dock", index)) {
+                    if let Ok(hwnd) = window.hwnd() {
+                        crate::utils::re_assert_topmost(hwnd);
+                    }
+                }
+            }
+            let _ = app.emit(
+                "display-dock-edge-hover",
+                serde_json::json!({ "screen": index, "hovered": bottom }),
+            );
+        }
+        let overlay_enabled = app.get_webview_window(&label("overlay", index)).is_some();
+        let previous = overlay_hovers
+            .get(&index)
+            .copied()
+            .unwrap_or((false, false));
+        let card_y = y + height / 2;
+        let in_card = cursor.y >= card_y - 110 && cursor.y <= card_y + 110;
+        let in_mixer =
+            crate::services::volume_mixer_physical_rect_for(app, &label("overlay", index))
+                .is_some_and(|(mx, my, mw, mh)| {
+                    cursor.x >= mx && cursor.x < mx + mw && cursor.y >= my && cursor.y < my + mh
+                });
+        let left = overlay_enabled
+            && cursor.y >= y
+            && cursor.y < y + height
+            && (cursor.x >= x && cursor.x <= x + 8
+                || in_mixer && !volume_on_right
+                || previous.0 && in_card && cursor.x <= x + 42 && cursor.x >= x);
+        let right = overlay_enabled
+            && cursor.y >= y
+            && cursor.y < y + height
+            && (cursor.x >= x + width - 8 && cursor.x < x + width
+                || in_mixer && volume_on_right
+                || previous.1 && in_card && cursor.x >= x + width - 42 && cursor.x < x + width);
+        overlay_hovers.insert(index, (left, right));
+        if left != previous.0 {
+            let kind = if volume_on_right {
+                "brightness"
+            } else {
+                "volume"
+            };
+            let _ = app.emit(
+                "display-overlay-edge-hover",
+                serde_json::json!({ "screen": index, "kind": kind, "hovered": left }),
+            );
+        }
+        if right != previous.1 {
+            let kind = if volume_on_right {
+                "volume"
+            } else {
+                "brightness"
+            };
+            let _ = app.emit(
+                "display-overlay-edge-hover",
+                serde_json::json!({ "screen": index, "kind": kind, "hovered": right }),
+            );
+        }
+    }
+}
+
 fn update_overlay_cursor(app: &AppHandle, cursor: windows::Win32::Foundation::POINT, now: i64) {
-    let bounds = *SECONDARY_BOUNDS.lock().unwrap_or_else(|error| error.into_inner());
+    let volume_on_right =
+        crate::utils::get_setting_str(app, "bloom-volume-side").as_deref() == Some("right");
+    let bounds = *SECONDARY_BOUNDS
+        .lock()
+        .unwrap_or_else(|error| error.into_inner());
     let enabled = app.get_webview_window("overlay-secondary").is_some()
-        && !SECONDARY_FULLSCREEN.load(Ordering::Relaxed)
         && !crate::services::capture_ui_active();
     let (left, top, width, height) = bounds.unwrap_or((0, 0, 0, 0));
-    let inside = enabled && cursor.x >= left && cursor.x < left + width
-        && cursor.y >= top && cursor.y < top + height;
-    let dpi = app.get_webview_window("overlay-secondary")
+    let inside = enabled
+        && cursor.x >= left
+        && cursor.x < left + width
+        && cursor.y >= top
+        && cursor.y < top + height;
+    let dpi = app
+        .get_webview_window("overlay-secondary")
         .and_then(|window| window.scale_factor().ok())
         .unwrap_or(1.0);
     let scale = crate::utils::get_bloom_scale(app) * dpi;
@@ -87,14 +222,21 @@ fn update_overlay_cursor(app: &AppHandle, cursor: windows::Win32::Foundation::PO
     let card_top = top + (height - card_height) / 2;
     let over_card = cursor.y >= card_top && cursor.y < card_top + card_height;
     let in_mixer = crate::services::volume_mixer_physical_rect_for(app, "overlay-secondary")
-        .is_some_and(|(x, y, w, h)| cursor.x >= x && cursor.x < x + w && cursor.y >= y && cursor.y < y + h);
-    let left_contact = inside && (cursor.x <= left + 8
-        || in_mixer
-        || SECONDARY_LEFT_HOVER.load(Ordering::Relaxed)
-            && over_card && cursor.x <= left + card_width);
-    let right_contact = inside && (cursor.x >= left + width - 8
-        || SECONDARY_RIGHT_HOVER.load(Ordering::Relaxed)
-            && over_card && cursor.x >= left + width - card_width);
+        .is_some_and(|(x, y, w, h)| {
+            cursor.x >= x && cursor.x < x + w && cursor.y >= y && cursor.y < y + h
+        });
+    let left_contact = inside
+        && (cursor.x <= left + 8
+            || (in_mixer && !volume_on_right)
+            || SECONDARY_LEFT_HOVER.load(Ordering::Relaxed)
+                && over_card
+                && cursor.x <= left + card_width);
+    let right_contact = inside
+        && (cursor.x >= left + width - 8
+            || (in_mixer && volume_on_right)
+            || SECONDARY_RIGHT_HOVER.load(Ordering::Relaxed)
+                && over_card
+                && cursor.x >= left + width - card_width);
     if left_contact {
         SECONDARY_LEFT_EXPIRY_MS.store(now + 500, Ordering::Relaxed);
     }
@@ -104,26 +246,113 @@ fn update_overlay_cursor(app: &AppHandle, cursor: windows::Win32::Foundation::PO
     let left_hover = enabled && now < SECONDARY_LEFT_EXPIRY_MS.load(Ordering::Relaxed);
     let right_hover = enabled && now < SECONDARY_RIGHT_EXPIRY_MS.load(Ordering::Relaxed);
     if SECONDARY_LEFT_HOVER.swap(left_hover, Ordering::Relaxed) != left_hover {
-        let _ = app.emit("secondary-volume-edge-hover", left_hover);
+        let _ = app.emit(
+            if volume_on_right {
+                "secondary-brightness-edge-hover"
+            } else {
+                "secondary-volume-edge-hover"
+            },
+            left_hover,
+        );
     }
     if SECONDARY_RIGHT_HOVER.swap(right_hover, Ordering::Relaxed) != right_hover {
-        let _ = app.emit("secondary-brightness-edge-hover", right_hover);
+        let _ = app.emit(
+            if volume_on_right {
+                "secondary-volume-edge-hover"
+            } else {
+                "secondary-brightness-edge-hover"
+            },
+            right_hover,
+        );
     }
 }
 
-fn both(app: &AppHandle, kind: &str) -> bool {
-    crate::utils::get_setting_str(app, &format!("bloom-{kind}-displays")).as_deref() == Some("both")
+fn monitors(app: &AppHandle) -> Vec<tauri::Monitor> {
+    let primary = app.primary_monitor().ok().flatten();
+    let mut all = app.available_monitors().unwrap_or_default();
+    all.sort_by_key(|m| {
+        let is_primary = primary
+            .as_ref()
+            .is_some_and(|p| p.position() == m.position() && p.size() == m.size());
+        (
+            if is_primary { 0 } else { 1 },
+            m.position().x,
+            m.position().y,
+        )
+    });
+    all
 }
 
-fn overlay_on_secondary(app: &AppHandle) -> bool {
-    crate::utils::get_setting_str(app, "bloom-overlay-displays").as_deref() == Some("both")
+fn bounds_for(monitors: &[tauri::Monitor]) -> Vec<MonitorBounds> {
+    monitors
+        .iter()
+        .map(|monitor| {
+            let p = monitor.position();
+            let s = monitor.size();
+            (p.x, p.y, s.width as i32, s.height as i32)
+        })
+        .collect()
 }
 
-fn second_monitor(app: &AppHandle) -> Option<tauri::Monitor> {
-    let primary = app.primary_monitor().ok().flatten()?;
-    app.available_monitors().ok()?.into_iter().find(|monitor| {
-        monitor.position() != primary.position() || monitor.size() != primary.size()
-    })
+fn monitor_bounds(app: &AppHandle) -> Vec<MonitorBounds> {
+    let now = Instant::now();
+    {
+        let cached = MONITOR_BOUNDS
+            .lock()
+            .unwrap_or_else(|error| error.into_inner());
+        if cached
+            .0
+            .is_some_and(|updated| now.duration_since(updated) < Duration::from_secs(1))
+        {
+            return cached.1.clone();
+        }
+    }
+    let bounds = bounds_for(&monitors(app));
+    *MONITOR_BOUNDS
+        .lock()
+        .unwrap_or_else(|error| error.into_inner()) = (Some(now), bounds.clone());
+    bounds
+}
+
+#[tauri::command]
+pub fn get_display_count(app: AppHandle) -> usize {
+    monitor_bounds(&app).len().max(1)
+}
+
+pub fn display_index_at(app: &AppHandle, x: i32, y: i32) -> Option<usize> {
+    display_index_in_bounds(&monitor_bounds(app), x, y)
+}
+
+fn display_index_in_bounds(bounds: &[MonitorBounds], x: i32, y: i32) -> Option<usize> {
+    bounds
+        .iter()
+        .position(|&(left, top, width, height)| {
+            x >= left && x < left + width && y >= top && y < top + height
+        })
+        .map(|index| index + 1)
+}
+
+pub fn selected(app: &AppHandle, kind: &str, index: usize) -> bool {
+    let setting = crate::utils::get_setting_str(app, &format!("bloom-{kind}-displays"));
+    selected_from_setting(setting.as_deref(), index)
+}
+
+fn selected_from_setting(setting: Option<&str>, index: usize) -> bool {
+    match setting {
+        None | Some("primary") => index == 1,
+        Some("both") => true,
+        Some(list) => list
+            .split(',')
+            .any(|part| part.trim().parse::<usize>().ok() == Some(index)),
+    }
+}
+
+fn label(kind: &str, index: usize) -> String {
+    if index == 2 {
+        format!("{kind}-secondary")
+    } else {
+        format!("{kind}-display-{index}")
+    }
 }
 
 fn ensure_window(
@@ -239,9 +468,9 @@ fn position(window: &WebviewWindow, monitor: &tauri::Monitor, notch: bool, mode:
     } else {
         origin.y + display.height as i32 - height as i32
     };
-    let _ = window.show();
     let _ = window.set_position(tauri::PhysicalPosition::new(origin.x, y));
     let _ = window.set_size(tauri::PhysicalSize::new(display.width, height));
+    let _ = window.show();
     if let Ok(hwnd) = window.hwnd() {
         crate::utils::re_assert_topmost(hwnd);
     }
@@ -258,16 +487,64 @@ fn remove(app: &AppHandle, label: &str) {
             *rect = None;
         }
     }
+    if label.starts_with("overlay-display-") {
+        if let Ok(mut rects) = crate::state::DISPLAY_VOLUME_MIXER_RECTS.lock() {
+            rects.remove(label);
+        }
+    }
     if let Some(window) = app.get_webview_window(label) {
         unregister(&window);
         let _ = window.destroy();
     }
 }
 
+pub fn needs_recovery(app: &AppHandle) -> bool {
+    for (offset, _) in monitors(app).iter().enumerate().skip(1) {
+        let index = offset + 1;
+        for (kind, template) in [("notch", "main"), ("dock", "dock"), ("overlay", "overlay")] {
+            if selected(app, kind, index) && (kind != "dock" || crate::utils::dock_enabled()) {
+                let missing =
+                    app.get_webview_window(&label(template, index))
+                        .is_none_or(|window| {
+                            kind != "overlay" && !window.is_visible().unwrap_or(false)
+                        });
+                if missing {
+                    return true;
+                }
+            }
+        }
+    }
+    false
+}
+
 /// Reconcile after a setting, mode, scale or display-topology change.
 pub fn sync(app: &AppHandle) {
     let _guard = SYNC_LOCK.lock().unwrap_or_else(|error| error.into_inner());
-    let monitor = second_monitor(app);
+    let all = monitors(app);
+    *MONITOR_BOUNDS
+        .lock()
+        .unwrap_or_else(|error| error.into_inner()) = (Some(Instant::now()), bounds_for(&all));
+    *OTHER_BOUNDS
+        .lock()
+        .unwrap_or_else(|error| error.into_inner()) = all
+        .iter()
+        .enumerate()
+        .skip(2)
+        .map(|(offset, monitor)| {
+            let p = monitor.position();
+            let s = monitor.size();
+            (offset + 1, (p.x, p.y, s.width as i32, s.height as i32))
+        })
+        .collect();
+    OTHER_HOVERS
+        .lock()
+        .unwrap_or_else(|error| error.into_inner())
+        .retain(|index, _| *index <= all.len());
+    OTHER_OVERLAY_HOVERS
+        .lock()
+        .unwrap_or_else(|error| error.into_inner())
+        .retain(|index, _| *index <= all.len());
+    let monitor = all.get(1).cloned();
     if monitor.is_none() {
         set_secondary_fullscreen(app, false);
     }
@@ -284,54 +561,110 @@ pub fn sync(app: &AppHandle) {
         )
     });
     let scale = crate::utils::get_bloom_scale(app);
-    if both(app, "notch") {
-        if let Some(monitor) = monitor.as_ref() {
-            if let Ok(window) = ensure_window(app, "main", "main-secondary", monitor) {
-                let mode = crate::utils::get_setting_str(app, "bloom-notch-mode")
-                    .unwrap_or_else(|| "fixed".into());
-                position(&window, monitor, true, &mode, scale);
+    for (offset, monitor) in all.iter().enumerate().skip(1) {
+        let index = offset + 1;
+        let notch_label = label("main", index);
+        if selected(app, "notch", index) {
+            match ensure_window(app, "main", &notch_label, monitor) {
+                Ok(window) => {
+                    let mode = crate::utils::get_setting_str(app, "bloom-notch-mode")
+                        .unwrap_or_else(|| "fixed".into());
+                    position(&window, monitor, true, &mode, scale);
+                }
+                Err(error) => crate::diagnostics::record(
+                    "display_window_failed",
+                    &format!("{notch_label}: {error}"),
+                ),
             }
         } else {
-            remove(app, "main-secondary");
+            remove(app, &notch_label);
         }
-    } else {
-        remove(app, "main-secondary");
-    }
 
-    if both(app, "dock") && crate::utils::dock_enabled() {
-        if let Some(monitor) = monitor.as_ref() {
-            if let Ok(window) = ensure_window(app, "dock", "dock-secondary", monitor) {
-                let mode = crate::utils::get_setting_str(app, "bloom-dock-mode")
-                    .unwrap_or_else(|| "smart".into());
-                position(&window, monitor, false, &mode, scale);
+        let dock_label = label("dock", index);
+        if selected(app, "dock", index) && crate::utils::dock_enabled() {
+            match ensure_window(app, "dock", &dock_label, monitor) {
+                Ok(window) => {
+                    let mode = crate::utils::get_setting_str(app, "bloom-dock-mode")
+                        .unwrap_or_else(|| "smart".into());
+                    position(&window, monitor, false, &mode, scale);
+                }
+                Err(error) => crate::diagnostics::record(
+                    "display_window_failed",
+                    &format!("{dock_label}: {error}"),
+                ),
             }
         } else {
-            remove(app, "dock-secondary");
+            remove(app, &dock_label);
         }
-    } else {
-        remove(app, "dock-secondary");
+
+        let overlay_label = label("overlay", index);
+        if selected(app, "overlay", index) {
+            match ensure_window(app, "overlay", &overlay_label, monitor) {
+                Ok(window) => {
+                    let origin = monitor.position();
+                    let size = monitor.size();
+                    let _ = window.set_position(tauri::PhysicalPosition::new(origin.x, origin.y));
+                    let _ = window.set_size(tauri::PhysicalSize::new(size.width, size.height));
+                    if let Ok(hwnd) = window.hwnd() {
+                        crate::utils::re_assert_topmost(hwnd);
+                    }
+                }
+                Err(error) => crate::diagnostics::record(
+                    "display_window_failed",
+                    &format!("{overlay_label}: {error}"),
+                ),
+            }
+        } else {
+            remove(app, &overlay_label);
+        }
     }
-    if overlay_on_secondary(app) {
-        if let Some(monitor) = monitor.as_ref() {
-            if let Ok(window) = ensure_window(app, "overlay", "overlay-secondary", monitor) {
-                let origin = monitor.position();
-                let size = monitor.size();
-                let _ = window.set_position(tauri::PhysicalPosition::new(origin.x, origin.y));
-                let _ = window.set_size(tauri::PhysicalSize::new(size.width, size.height));
-                if let Ok(hwnd) = window.hwnd() {
-                    crate::utils::re_assert_topmost(hwnd);
+    // Remove windows from displays that were disconnected.
+    for old_label in app.webview_windows().keys() {
+        for kind in ["main", "dock", "overlay"] {
+            if old_label.starts_with(&format!("{kind}-display-"))
+                || old_label == &format!("{kind}-secondary")
+            {
+                let still_connected =
+                    (2..=all.len()).any(|index| label(kind, index).as_str() == old_label.as_str());
+                if !still_connected {
+                    remove(app, old_label);
                 }
             }
-        } else {
-            remove(app, "overlay-secondary");
         }
-    } else {
-        remove(app, "overlay-secondary");
+    }
+    if !selected(app, "overlay", 2) {
         if SECONDARY_LEFT_HOVER.swap(false, Ordering::Relaxed) {
             let _ = app.emit("secondary-volume-edge-hover", false);
         }
         if SECONDARY_RIGHT_HOVER.swap(false, Ordering::Relaxed) {
             let _ = app.emit("secondary-brightness-edge-hover", false);
+        }
+    }
+    if let Some(main) = app.get_webview_window("main") {
+        if selected(app, "notch", 1) {
+            if PRIMARY_NOTCH_HIDDEN.swap(false, Ordering::Relaxed) {
+                let _ = main.show();
+                crate::services::reconcile_main_appbar(app);
+            }
+        } else {
+            if !PRIMARY_NOTCH_HIDDEN.swap(true, Ordering::Relaxed) {
+                crate::services::apply_main_appbar_mode(app, false);
+            }
+            let _ = main.hide();
+        }
+    }
+    if let Some(dock) = app.get_webview_window("dock") {
+        if selected(app, "dock", 1) && crate::utils::dock_enabled() {
+            if PRIMARY_DOCK_HIDDEN.swap(false, Ordering::Relaxed) {
+                if crate::utils::get_setting_str(app, "bloom-dock-mode").as_deref() == Some("fixed")
+                {
+                    crate::services::register_dock_appbar(dock);
+                } else {
+                    let _ = dock.show();
+                }
+            }
+        } else if !PRIMARY_DOCK_HIDDEN.swap(true, Ordering::Relaxed) {
+            crate::services::disable_dock_appbar(dock);
         }
     }
     // The original taskbar function also handles crash recovery. Running it
@@ -342,8 +675,8 @@ pub fn sync(app: &AppHandle) {
 }
 
 pub fn unregister_all(app: &AppHandle) {
-    for label in ["main-secondary", "dock-secondary", "overlay-secondary"] {
-        if let Some(window) = app.get_webview_window(label) {
+    for (label, window) in app.webview_windows() {
+        if label.contains("-secondary") || label.contains("-display-") {
             unregister(&window);
         }
     }
@@ -354,4 +687,28 @@ pub fn forget_appbars_after_explorer_restart() {
         .lock()
         .unwrap_or_else(|error| error.into_inner())
         .clear();
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{display_index_in_bounds, selected_from_setting};
+
+    #[test]
+    fn display_selection_supports_legacy_and_individual_screens() {
+        assert!(selected_from_setting(None, 1));
+        assert!(!selected_from_setting(None, 2));
+        assert!(selected_from_setting(Some("both"), 3));
+        assert!(selected_from_setting(Some("1,3"), 3));
+        assert!(!selected_from_setting(Some("1,3"), 2));
+        assert!(!selected_from_setting(Some(""), 1));
+    }
+
+    #[test]
+    fn display_lookup_handles_negative_virtual_desktop_coordinates() {
+        let bounds = [(0, 0, 1920, 1080), (-1280, -200, 1280, 1024)];
+        assert_eq!(display_index_in_bounds(&bounds, 0, 0), Some(1));
+        assert_eq!(display_index_in_bounds(&bounds, -1, 0), Some(2));
+        assert_eq!(display_index_in_bounds(&bounds, -1280, -200), Some(2));
+        assert_eq!(display_index_in_bounds(&bounds, -1281, 0), None);
+    }
 }

@@ -31,6 +31,7 @@ import { useTrailingThrottle } from "./hooks/useTrailingThrottle";
 import { useAnnouncement } from "./hooks/useAnnouncement";
 import { reloadIfMirrorWasStale } from "./hooks/settingsMirror";
 import { loadLocalRadii, radiusParts, radiusSettings, readRadius } from "./radiusSettings";
+import { readNotchWidth } from "./notchWidths";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { writeText } from "@tauri-apps/plugin-clipboard-manager";
 import { startDrag } from "@crabnebula/tauri-plugin-drag";
@@ -772,7 +773,9 @@ function App() {
 	});
 
 	const [windowLabel, setWindowLabel] = useState<string>("");
-	const isNotchWindow = windowLabel === "main" || windowLabel === "main-secondary";
+	const isSecondaryNotch = windowLabel === "main-secondary" || windowLabel.startsWith("main-display-");
+	const notchDisplayIndex = Number(windowLabel.match(/^main-display-(\d+)$/)?.[1] || 0);
+	const isNotchWindow = windowLabel === "main" || isSecondaryNotch;
 	useEffect(() => {
 		setWindowLabel(getCurrentWebviewWindow().label);
 	}, []);
@@ -856,6 +859,11 @@ function App() {
 	const isVisible = true;
 	const [fullscreenActive, setFullscreenActive] = useState(false);
 	const [fullscreenAutoHide, setFullscreenAutoHide] = useState(() => localStorage.getItem("bloom-notch-fullscreen-autohide") !== "false");
+	const [notchWidths, setNotchWidths] = useState(() => ({
+		resting: readNotchWidth(localStorage.getItem("bloom-notch-width-resting")),
+		device: readNotchWidth(localStorage.getItem("bloom-notch-width-device")),
+		music: readNotchWidth(localStorage.getItem("bloom-notch-width-music"))
+	}));
 	const [isImpacted, setIsImpacted] = useState(false);
 	const [isExpanded, setIsExpanded] = useState(false);
 	const [startupAnimating, setStartupAnimating] = useState(false);
@@ -921,7 +929,7 @@ function App() {
 	const isAnyInteraction = isHovered || isNotchHovered || isEdgeHovered;
 	const isHidden = fullscreenActive
 		? fullscreenAutoHide && interactionState === "none"
-		: windowLabel !== "main-secondary" &&
+		: !isSecondaryNotch &&
 			!startupAnimating &&
 			!deviceAlertOnScreen &&
 			((notchMode === "smart" && isOverlapped && interactionState === "none") ||
@@ -992,7 +1000,7 @@ function App() {
 		if (!windowLabel) return;
 
 		// Only animate notch windows; secondary copies use the same compact layout.
-		if (windowLabel !== "main" && windowLabel !== "main-secondary") {
+		if (!isNotchWindow) {
 			setIsReady(true);
 			setIsImpacted(true);
 			setIsExpanded(true);
@@ -1204,6 +1212,11 @@ function App() {
 				);
 				setSettingsCornersEnabled(getVal("bloom-corners-enabled", "false") === "true");
 				setFullscreenAutoHide(getVal("bloom-notch-fullscreen-autohide", "true") !== "false");
+			setNotchWidths({
+				resting: readNotchWidth(getVal("bloom-notch-width-resting")),
+				device: readNotchWidth(getVal("bloom-notch-width-device")),
+				music: readNotchWidth(getVal("bloom-notch-width-music"))
+			});
 				setRadii(Object.fromEntries(radiusParts.map((part) => [part,
 					readRadius(part, getVal(radiusSettings[part].key))])) as typeof radii);
 				setEdgeShineEnabled(getVal("bloom-edge-shine-enabled", "true") !== "false");
@@ -1285,8 +1298,14 @@ function App() {
 		const unlistenSecondaryFullscreen = listen<boolean>("secondary-fullscreen-change", (event) => {
 			if (windowLabel === "main-secondary") setFullscreenActive(event.payload);
 		});
+		const unlistenDisplayFullscreen = listen<{ screen: number; active: boolean }>("display-fullscreen-change", (event) => {
+			if (notchDisplayIndex === event.payload.screen) setFullscreenActive(event.payload.active);
+		});
 		const unlistenSecondaryEdge = listen<boolean>("secondary-notch-edge-hover", (event) => {
 			if (windowLabel === "main-secondary") setIsEdgeHovered(event.payload);
+		});
+		const unlistenDisplayEdge = listen<{ screen: number; hovered: boolean }>("display-notch-edge-hover", (event) => {
+			if (notchDisplayIndex === event.payload.screen) setIsEdgeHovered(event.payload.hovered);
 		});
 
 		const unlistenNotchOverlap = listen<boolean>("notch-overlap", (event) => {
@@ -1307,7 +1326,9 @@ function App() {
 		return () => {
 			unlistenVisibility.then((f) => f());
 			unlistenSecondaryFullscreen.then((f) => f());
+			unlistenDisplayFullscreen.then((f) => f());
 			unlistenSecondaryEdge.then((f) => f());
+			unlistenDisplayEdge.then((f) => f());
 			unlistenNotchOverlap.then((f) => f());
 			unlistenNotchEdgeHover.then((f) => f());
 			unlistenNotchPointerLeft.then((f) => f());
@@ -1339,6 +1360,8 @@ function App() {
 			"bloom-media-layout": setMediaLayout,
 			"bloom-corners-enabled": setSettingsCornersEnabled,
 			"bloom-notch-fullscreen-autohide": setFullscreenAutoHide,
+			...Object.fromEntries((["resting", "device", "music"] as const).map((mode) =>
+				[`bloom-notch-width-${mode}`, (value: unknown) => setNotchWidths((current) => ({ ...current, [mode]: readNotchWidth(value) }))])),
 			...Object.fromEntries(radiusParts.map((part) => [radiusSettings[part].key, (value: unknown) =>
 				setRadii((current) => ({ ...current, [part]: readRadius(part, value) }))])),
 			"bloom-edge-shine-enabled": setEdgeShineEnabled,
@@ -2636,17 +2659,20 @@ function App() {
 
 	// Poll system metrics for status widgets
 	useEffect(() => {
+		if (!isHovered) return;
+		const widgets = new Set([...statusWidgets.left, ...statusWidgets.right]);
+		if (!["cpu", "ram", "disk", "net"].some((widget) => widgets.has(widget))) return;
 		const fetchMetrics = () => {
-			invoke<number>("get_cpu_usage")
+			if (widgets.has("cpu")) invoke<number>("get_cpu_usage")
 				.then(setCpuUsage)
 				.catch((e) => console.warn("CPU:", e));
-			invoke<number>("get_ram_usage")
+			if (widgets.has("ram")) invoke<number>("get_ram_usage")
 				.then(setRamUsage)
 				.catch((e) => console.warn("RAM:", e));
-			invoke<number>("get_disk_space")
+			if (widgets.has("disk")) invoke<number>("get_disk_space")
 				.then(setDiskSpace)
 				.catch((e) => console.warn("Disk:", e));
-			invoke<[number, number]>("get_network_speed")
+			if (widgets.has("net")) invoke<[number, number]>("get_network_speed")
 				.then(([up, down]) => {
 					setNetUpSpeed(up);
 					setNetDownSpeed(down);
@@ -2656,7 +2682,7 @@ function App() {
 		fetchMetrics();
 		const interval = setInterval(fetchMetrics, 3000);
 		return () => clearInterval(interval);
-	}, []);
+	}, [isHovered, statusWidgets]);
 
 	// Listen for brightness changes
 	useEffect(() => {
@@ -3083,11 +3109,11 @@ function App() {
 						batterySaverEnabled
 					),
 					<>
-						<BatteryIcon
+						<motion.span layoutId="notch-battery-icon" style={{ display: "inline-flex" }}><BatteryIcon
 							charging={isCharging}
 							level={batteryLevel}
 							threshold={lowBatteryThreshold}
-						/>
+						/></motion.span>
 						<span className="label">{batteryLevel}%</span>
 					</>,
 					refreshBatteryDetails
@@ -3152,7 +3178,10 @@ function App() {
 
 	// The 24-hour clock is ~16px narrower than the 12-hour one.
 	const clock24hTrim = timeFormat24h ? 16 : 0;
-	const showClockBattery = notchBatteryIndicator && batteryPresent;
+	// The battery changes places when status widgets open; never draw both copies.
+	const showClockBattery = notchBatteryIndicator && batteryPresent &&
+		!(!showCompactMusicIcons && isHovered &&
+			[...statusWidgets.left, ...statusWidgets.right].includes("battery"));
 	const showClockBluetooth = notchBluetoothIndicator && bluetoothEnabled && btConnectedNames.length > 0;
 	const indicatorWidth = (showClockBattery ? 20 + (notchBatteryPercentage ? 27 : 0) : 0)
 		+ (showClockBluetooth ? 15 : 0) + (showClockBattery && showClockBluetooth ? 5 : 0);
@@ -3241,10 +3270,11 @@ function App() {
 	// window region below is cut from it, so the region is already at the
 	// final size while the pill animates.
 	const pillTargetY = !isReady ? 250 : isVisible ? (isHidden ? -100 : 0) : -150;
+	const notchWidthFactor = bloomMode === "device" ? notchWidths.device : isMusicMode ? notchWidths.music : bloomMode === "status" ? notchWidths.resting : 1;
 	const pillTargetWidth = !isReady
 		? 34
 		: isExpanded && isVisible && !isHidden
-			? getDynamicWidth()
+			? getDynamicWidth() * notchWidthFactor
 			: isImpacted
 				? 39.1
 				: 30.6;
@@ -3820,7 +3850,7 @@ function App() {
 															<div className="notch-clock-indicators">
 																{showClockBattery && (
 																	<span className="notch-clock-battery" aria-label={`Computer battery ${batteryLevel}%, ${isCharging ? "charging" : "not charging"}`}>
-																		<BatteryIcon charging={isCharging} level={batteryLevel} threshold={lowBatteryThreshold} />
+														<motion.span layoutId="notch-battery-icon" style={{ display: "inline-flex" }}><BatteryIcon charging={isCharging} level={batteryLevel} threshold={lowBatteryThreshold} /></motion.span>
 																		{notchBatteryPercentage && <span>{batteryLevel}%</span>}
 																	</span>
 																)}
@@ -4628,8 +4658,8 @@ function App() {
 							aria-label={`Open shelf: ${shelfItems.length} item${shelfItems.length === 1 ? "" : "s"}`}
 							// Anchored at the pill's centre, offset past its left edge.
 							style={{ right: "50%" }}
-							initial={{ opacity: 0, scale: 0.4, x: 28, marginRight: getDynamicWidth() / 2 + 8 }}
-							animate={{ opacity: 1, scale: 1, x: 0, marginRight: getDynamicWidth() / 2 + 8 }}
+							initial={{ opacity: 0, scale: 0.4, x: 28, marginRight: getDynamicWidth() * notchWidthFactor / 2 + 8 }}
+							animate={{ opacity: 1, scale: 1, x: 0, marginRight: getDynamicWidth() * notchWidthFactor / 2 + 8 }}
 							exit={{ opacity: 0, scale: 0.4, x: 28 }}
 							transition={{
 								type: "spring",
@@ -4660,8 +4690,8 @@ function App() {
 							aria-label={mediaInfo.title ? `Open music: ${mediaInfo.title}` : "Open music"}
 							// Anchored at the pill's centre, offset past its right edge.
 							style={{ left: "50%" }}
-							initial={{ opacity: 0, scale: 0.4, x: -28, marginLeft: getDynamicWidth() / 2 + 8 }}
-							animate={{ opacity: 1, scale: 1, x: 0, marginLeft: getDynamicWidth() / 2 + 8 }}
+							initial={{ opacity: 0, scale: 0.4, x: -28, marginLeft: getDynamicWidth() * notchWidthFactor / 2 + 8 }}
+							animate={{ opacity: 1, scale: 1, x: 0, marginLeft: getDynamicWidth() * notchWidthFactor / 2 + 8 }}
 							exit={{ opacity: 0, scale: 0.4, x: -28 }}
 							transition={{
 								type: "spring",

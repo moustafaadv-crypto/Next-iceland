@@ -1485,3 +1485,5 @@ input:checked + .slider:before {
 	background: rgba(239, 68, 68, 0.25);
 	color: #ef4444;
 }
+.display-selector { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; }
+.display-choice { display: inline-flex; align-items: center; gap: 5px; cursor: pointer; white-space: nowrap; font-size: 12px; }

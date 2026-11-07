@@ -23,7 +23,7 @@ Edit `settings.json` with any text editor while Bloom is running. Changes are ap
 | ---------------------------------- | -------------------------------- | ------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `bloom-dock-enabled`               | `"true"` / `"false"`             | `"true"`      | Show or hide the Bloom Dock (taskbar replacement).                                                                                                                               |
 | `bloom-dock-mode`                  | `"fixed"` / `"smart"` / `"peek"` | `"smart"`     | Dock visibility behavior. **fixed** = always visible as AppBar. **smart** = auto-hide when overlapped by fullscreen apps. **peek** = hidden until cursor approaches bottom edge. |
-| `bloom-dock-displays`              | `"primary"` / `"both"`         | `"primary"`   | Show the same dock apps on the main display or both displays. Smart overlap is evaluated separately on each display. |
+| `bloom-dock-displays`              | comma-separated screen numbers  | `"primary"`   | Show the dock on selected connected screens, e.g. `"1,3"`. Legacy `"primary"` and `"both"` values still work. |
 | `bloom-dock-edge-delay`            | milliseconds `"0"`–`"2000"`      | `"200"`       | In smart/peek mode, how long the cursor must rest against the bottom screen edge before the dock appears. `"0"` reveals instantly.                                               |
 | `bloom-dock-preview-enabled`       | `"true"` / `"false"`             | `"true"`      | Show window thumbnail previews when hovering dock icons.                                                                                                                         |
 | `bloom-dock-icon-only`             | `"true"` / `"false"`             | `"false"`     | Minimal icon-only style (no background/padding around icons).                                                                                                                    |
@@ -44,7 +44,10 @@ Edit `settings.json` with any text editor while Bloom is running. Changes are ap
 | Key                      | Type                             | Default   | Description                                                                                                                    |
 | ------------------------ | -------------------------------- | --------- | ------------------------------------------------------------------------------------------------------------------------------ |
 | `bloom-notch-mode`       | `"fixed"` / `"smart"` / `"peek"` | `"fixed"` | Notch (top bar) visibility behavior. Same modes as dock. **peek** shows the notch briefly on media events and notifications.   |
-| `bloom-notch-displays`   | `"primary"` / `"both"`         | `"primary"` | Show the notch on the main display or both displays. |
+| `bloom-notch-displays`   | comma-separated screen numbers | `"primary"` | Show the notch on selected connected screens. Legacy `"primary"` and `"both"` values still work. |
+| `bloom-notch-width-resting` | `"0.7"`–`"1.5"` | `"1"` | Width multiplier for the resting notch. |
+| `bloom-notch-width-device` | `"0.7"`–`"1.5"` | `"1"` | Width multiplier for device alerts. |
+| `bloom-notch-width-music` | `"0.7"`–`"1.5"` | `"1"` | Width multiplier for the music notch. |
 | `bloom-notch-battery-indicator` | `"true"` / `"false"` | `"true"` | Show the computer battery icon beside the compact notch clock when a battery is present. The icon shows charging state. |
 | `bloom-notch-battery-percentage` | `"true"` / `"false"` | `"false"` | Show charge percentage beside the compact battery icon. |
 | `bloom-notch-bluetooth-indicator` | `"true"` / `"false"` | `"true"` | Show a Bluetooth icon beside the clock while at least one Bluetooth device is connected. |
@@ -99,7 +102,8 @@ Edit `settings.json` with any text editor while Bloom is running. Changes are ap
 | Key                                | Type                 | Default  | Description                                                              |
 | ---------------------------------- | -------------------- | -------- | ------------------------------------------------------------------------ |
 | `bloom-volume-overlay-enabled`     | `"true"` / `"false"` | `"true"` | Show Bloom volume HUD when volume changes (replaces native Windows OSD). |
-| `bloom-overlay-displays`           | `"primary"` / `"both"` | `"primary"` | Show the volume and brightness HUDs on the main display or both displays. Edge hover is detected separately on each display. |
+| `bloom-overlay-displays`           | comma-separated screen numbers | `"primary"` | Show the HUDs on selected connected screens. Legacy `"primary"` and `"both"` values still work. |
+| `bloom-volume-side`                | `"left"` / `"right"` | `"left"` | Choose the volume HUD edge; brightness uses the other edge. |
 | `bloom-volume-edge-enabled`        | `"true"` / `"false"` | `"true"` | Trigger volume HUD by hovering the left screen edge.                     |
 | `bloom-brightness-overlay-enabled` | `"true"` / `"false"` | `"true"` | Show Bloom brightness HUD when brightness changes.                       |
 | `bloom-brightness-edge-enabled`    | `"true"` / `"false"` | `"true"` | Trigger brightness HUD by hovering the right screen edge.                |

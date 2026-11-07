@@ -480,3 +480,12 @@ body,
 .light-mode .brightness-notch-bar {
 	background: rgba(0, 0, 0, 0.12);
 }
+
+/* Mirrored HUD positions. Keep these after the default side rules. */
+.hud-volume-right .volume-notch-wrapper { left: auto; right: 0; }
+.hud-volume-right .volume-notch { border-radius: var(--volume-radius, 18px) 0 0 var(--volume-radius, 18px); }
+.hud-volume-right .volume-notch-wrapper > .edge-surface { border-radius: var(--volume-radius, 18px) 0 0 var(--volume-radius, 18px); }
+.hud-volume-right .volume-notch-content-group { align-self: flex-end; }
+.hud-volume-right .volume-mixer-panel { left: auto; right: 42px; }
+.hud-volume-right .brightness-notch-wrapper { right: auto; left: 0; }
+.hud-volume-right .brightness-notch { border-radius: 0 var(--brightness-radius, 18px) var(--brightness-radius, 18px) 0; }

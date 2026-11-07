@@ -2,7 +2,7 @@
 	"$schema": "../gen/schemas/desktop-schema.json",
 	"identifier": "default",
 	"description": "Capability for all windows",
-	"windows": ["main", "main-secondary", "overlay", "overlay-secondary", "settings", "dock", "dock-secondary"],
+	"windows": ["main", "main-secondary", "main-display-*", "overlay", "overlay-secondary", "overlay-display-*", "settings", "dock", "dock-secondary", "dock-display-*"],
 	"permissions": [
 		"core:default",
 		"opener:default",

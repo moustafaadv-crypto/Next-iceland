@@ -18,6 +18,7 @@ interface AppearanceTabProps {
 	toggleCorners: () => void;
 	radii: Radii;
 	handleRadiusChange: (part: RadiusPart, value: number) => void;
+	handleAllRadiusChange: (value: number) => void;
 	edgeShineEnabled: boolean;
 	toggleEdgeShine: () => void;
 	scale: number;
@@ -39,6 +40,7 @@ export function AppearanceTab({
 	toggleCorners,
 	radii,
 	handleRadiusChange,
+	handleAllRadiusChange,
 	edgeShineEnabled,
 	toggleEdgeShine,
 	scale,
@@ -139,6 +141,10 @@ export function AppearanceTab({
 
 			<div className="setting-group-label">Display</div>
 			<div className="setting-group">
+				<SettingRow icon={Square} label="All corner radii" desc={`${radii.notch} px across the screen, notch, dock and overlays`}>
+					<input className="settings-slider" type="range" min="0" max="40" step="1" value={radii.notch}
+						aria-label="All corner radii" onChange={(event) => handleAllRadiusChange(Number(event.target.value))} />
+				</SettingRow>
 				<SettingRow icon={Sparkles} label="Edge shine" desc="Soft reflections around the dock and notch">
 					<label className="toggle-switch">
 						<input type="checkbox" aria-label="Edge shine" checked={edgeShineEnabled} onChange={toggleEdgeShine} />

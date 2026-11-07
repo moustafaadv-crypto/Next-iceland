@@ -8,6 +8,7 @@ import { useTrailingThrottle } from "./hooks/useTrailingThrottle";
 import { getVersion } from "@tauri-apps/api/app";
 import { reloadIfMirrorWasStale } from "./hooks/settingsMirror";
 import { readRadius } from "./radiusSettings";
+import { selectedDisplay } from "./settings/DisplaySelector";
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 import { MixerIcon, SpeakerIcon } from "./icons";
 import "./Overlay.css";
@@ -185,18 +186,21 @@ function VolumeNotch({
 	isMuted,
 	onVolumeChange,
 	mixerExpanded,
-	onMixerExpandedChange
+	onMixerExpandedChange,
+	onRight
 }: {
 	volume: number;
 	isMuted: boolean;
 	onVolumeChange: (vol: number) => void;
 	mixerExpanded: boolean;
 	onMixerExpandedChange: (expanded: boolean) => void;
+	onRight: boolean;
 }) {
 	const percentage = Math.round(volume * 100);
 	const wheelVolumeRef = useRef(volume);
 	const wheelRemainderRef = useRef(0);
 	wheelVolumeRef.current = volume;
+	const volumeStops = [0, 2, 4, 6, 8, 10, 20, 30, 40, 50, 60, 70, 80, 90, 100];
 	const handleWheel = (event: React.WheelEvent) => {
 		if ((event.target as HTMLElement).closest(".volume-mixer-panel")) return;
 		event.preventDefault();
@@ -205,8 +209,15 @@ function VolumeNotch({
 		const ticks = Math.trunc(wheelRemainderRef.current / 60);
 		if (ticks === 0) return;
 		wheelRemainderRef.current -= ticks * 60;
-		const step = event.shiftKey ? 0.01 : 0.05;
-		const next = Math.max(0, Math.min(1, wheelVolumeRef.current - ticks * step));
+		let nextPercent = Math.round(wheelVolumeRef.current * 100);
+		for (let i = 0; i < Math.abs(ticks); i++) {
+			if (ticks < 0) {
+				nextPercent = volumeStops.find((stop) => stop > nextPercent) ?? 100;
+			} else {
+				nextPercent = [...volumeStops].reverse().find((stop) => stop < nextPercent) ?? 0;
+			}
+		}
+		const next = nextPercent / 100;
 		wheelVolumeRef.current = next;
 		onVolumeChange(next);
 	};
@@ -391,7 +402,7 @@ function VolumeNotch({
 		<motion.div
 			className="volume-notch-wrapper"
 			onWheel={handleWheel}
-			style={{ transformOrigin: "left center" }}
+			style={{ transformOrigin: onRight ? "right center" : "left center" }}
 			initial={{ scaleX: 0, scaleY: 0.5, opacity: 0, filter: "blur(12px)", y: "-50%" }}
 			animate={{ scaleX: 1, scaleY: 1, opacity: 1, filter: "blur(0px)", y: "-50%" }}
 			exit={
@@ -399,7 +410,7 @@ function VolumeNotch({
 					? {
 							// Retract the expanded card as one surface. Scaling X would
 							// squash the app list into the edge.
-							x: -64,
+							x: onRight ? 64 : -64,
 							opacity: 0,
 							filter: "blur(8px)",
 							y: "-50%",
@@ -416,7 +427,7 @@ function VolumeNotch({
 			}
 			transition={{ type: "spring", stiffness: 450, damping: 25, mass: 0.7 }}
 		>
-			<EdgeSurface edge="left" />
+			<EdgeSurface edge={onRight ? "right" : "left"} />
 			<motion.div
 				ref={shellRef}
 				className="volume-notch"
@@ -535,10 +546,12 @@ const SunIcon = ({ brightness }: { brightness: number }) => (
 
 function BrightnessNotch({
 	brightness,
-	onBrightnessChange
+	onBrightnessChange,
+	onLeft
 }: {
 	brightness: number;
 	onBrightnessChange: (val: number) => void;
+	onLeft: boolean;
 }) {
 	const barRef = useRef<HTMLDivElement>(null);
 	const wheelBrightnessRef = useRef(brightness);
@@ -587,7 +600,7 @@ function BrightnessNotch({
 		<motion.div
 			className="brightness-notch-wrapper"
 			onWheel={handleWheel}
-			style={{ transformOrigin: "right center" }}
+			style={{ transformOrigin: onLeft ? "left center" : "right center" }}
 			initial={{ scaleX: 0, scaleY: 0.5, opacity: 0, filter: "blur(12px)", y: "-50%" }}
 			animate={{ scaleX: 1, scaleY: 1, opacity: 1, filter: "blur(0px)", y: "-50%" }}
 			exit={{
@@ -601,7 +614,7 @@ function BrightnessNotch({
 			transition={{ type: "spring", stiffness: 450, damping: 25, mass: 0.7 }}
 		>
 			<div className="brightness-notch">
-				<EdgeSurface edge="right" />
+				<EdgeSurface edge={onLeft ? "left" : "right"} />
 				<motion.div
 					className="brightness-notch-content-group"
 					initial={{ opacity: 0, x: 10 }}
@@ -635,7 +648,10 @@ function BrightnessNotch({
 // ─── Main Overlay Component ─────────────────────────────────────────────────
 
 function OverlayApp() {
-	const isSecondaryOverlay = getCurrentWebviewWindow().label === "overlay-secondary";
+	const isSecondaryOverlay = getCurrentWebviewWindow().label === "overlay-secondary" || getCurrentWebviewWindow().label.startsWith("overlay-display-");
+	const overlayDisplayIndex = Number(getCurrentWebviewWindow().label.match(/^overlay-display-(\d+)$/)?.[1] || 0);
+	const [overlayDisplays, setOverlayDisplays] = useState(() => localStorage.getItem("bloom-overlay-displays") ?? "primary");
+	const overlayActive = isSecondaryOverlay || selectedDisplay(overlayDisplays, 1);
 	useEffect(() => {
 		return initTheme();
 	}, []);
@@ -664,6 +680,7 @@ function OverlayApp() {
 	const [brightnessEdgeEnabled, setBrightnessEdgeEnabled] = useState(
 		() => localStorage.getItem("bloom-brightness-edge-enabled") !== "false"
 	);
+	const [volumeOnRight, setVolumeOnRight] = useState(() => localStorage.getItem("bloom-volume-side") === "right");
 	const [volumeRadius, setVolumeRadius] = useState(() => readRadius("volume", localStorage.getItem("bloom-volume-radius")));
 	const [brightnessRadius, setBrightnessRadius] = useState(() => readRadius("brightness", localStorage.getItem("bloom-brightness-radius")));
 
@@ -700,6 +717,8 @@ function OverlayApp() {
 				if (settings && settings["bloom-volume-overlay-enabled"] !== undefined) {
 					setVolumeOverlayEnabled(settings["bloom-volume-overlay-enabled"] === "true");
 				}
+				setVolumeOnRight(settings?.["bloom-volume-side"] === "right");
+				if (settings?.["bloom-overlay-displays"] !== undefined) setOverlayDisplays(String(settings["bloom-overlay-displays"]));
 				setVolumeRadius(readRadius("volume", settings?.["bloom-volume-radius"] ?? localStorage.getItem("bloom-volume-radius")));
 				setBrightnessRadius(readRadius("brightness", settings?.["bloom-brightness-radius"] ?? localStorage.getItem("bloom-brightness-radius")));
 			})
@@ -771,7 +790,7 @@ function OverlayApp() {
 		document.addEventListener("contextmenu", preventContext);
 
 		const volPromise = listen("volume-change", (event: any) => {
-			if (splashActiveRef.current || !volumeOverlayEnabled) return;
+			if (splashActiveRef.current || !overlayActive || !volumeOverlayEnabled) return;
 			invoke("hide_native_osd");
 			const { volume: newVolume, is_muted } = event.payload;
 			setVolume(newVolume);
@@ -781,7 +800,8 @@ function OverlayApp() {
 		});
 
 		const volEdgePromise = listen<boolean>(isSecondaryOverlay ? "secondary-volume-edge-hover" : "volume-edge-hover", (event) => {
-			if (splashActiveRef.current || !volumeOverlayEnabled || !volumeEdgeEnabled) return;
+			if (overlayDisplayIndex > 0) return;
+			if (splashActiveRef.current || !overlayActive || !volumeOverlayEnabled || !volumeEdgeEnabled) return;
 			if (event.payload) {
 				setMode("volume");
 				if (timeoutRef.current) clearTimeout(timeoutRef.current);
@@ -795,7 +815,7 @@ function OverlayApp() {
 		});
 
 		const brightPromise = listen("brightness-change", (event: any) => {
-			if (splashActiveRef.current || !brightnessOverlayEnabled) return;
+			if (splashActiveRef.current || !overlayActive || !brightnessOverlayEnabled) return;
 			invoke("hide_native_osd");
 			const { brightness: newBrightness } = event.payload;
 			setBrightness(newBrightness);
@@ -804,7 +824,8 @@ function OverlayApp() {
 		});
 
 		const brightEdgePromise = listen<boolean>(isSecondaryOverlay ? "secondary-brightness-edge-hover" : "brightness-edge-hover", (event) => {
-			if (splashActiveRef.current || !brightnessOverlayEnabled || !brightnessEdgeEnabled) return;
+			if (overlayDisplayIndex > 0) return;
+			if (splashActiveRef.current || !overlayActive || !brightnessOverlayEnabled || !brightnessEdgeEnabled) return;
 			if (event.payload) {
 				setMode("brightness");
 				if (timeoutRef.current) clearTimeout(timeoutRef.current);
@@ -812,6 +833,15 @@ function OverlayApp() {
 				if (timeoutRef.current) clearTimeout(timeoutRef.current);
 				timeoutRef.current = setTimeout(() => setMode("idle"), 1500);
 			}
+		});
+		const displayEdgePromise = listen<{ screen: number; kind: "volume" | "brightness"; hovered: boolean }>("display-overlay-edge-hover", (event) => {
+			const { screen, kind, hovered } = event.payload;
+			if (screen !== overlayDisplayIndex || splashActiveRef.current) return;
+			if (kind === "volume" && (!volumeOverlayEnabled || !volumeEdgeEnabled)) return;
+			if (kind === "brightness" && (!brightnessOverlayEnabled || !brightnessEdgeEnabled)) return;
+			if (timeoutRef.current) clearTimeout(timeoutRef.current);
+			if (hovered) setMode(kind);
+			else timeoutRef.current = setTimeout(() => setMode("idle"), kind === "volume" && mixerExpandedRef.current ? 700 : 1500);
 		});
 
 		const autoUpdatePromise = listen<{ status: string; progress?: number }>(
@@ -838,11 +868,13 @@ function OverlayApp() {
 			volEdgePromise.then((fn) => fn());
 			brightPromise.then((fn) => fn());
 			brightEdgePromise.then((fn) => fn());
+			displayEdgePromise.then((fn) => fn());
 			autoUpdatePromise.then((fn) => fn());
 			document.removeEventListener("contextmenu", preventContext);
 		};
 	}, [
 		volumeOverlayEnabled,
+		overlayActive,
 		volumeEdgeEnabled,
 		brightnessOverlayEnabled,
 		brightnessEdgeEnabled,
@@ -851,16 +883,21 @@ function OverlayApp() {
 	]);
 
 	useSettingsSync({
+		"bloom-overlay-displays": setOverlayDisplays,
 		"bloom-volume-overlay-enabled": setVolumeOverlayEnabled,
 		"bloom-volume-edge-enabled": setVolumeEdgeEnabled,
 		"bloom-brightness-overlay-enabled": setBrightnessOverlayEnabled,
 		"bloom-brightness-edge-enabled": setBrightnessEdgeEnabled,
+		"bloom-volume-side": (value: unknown) => setVolumeOnRight(value === "right"),
 		"bloom-volume-radius": (value: unknown) => setVolumeRadius(readRadius("volume", value)),
 		"bloom-brightness-radius": (value: unknown) => setBrightnessRadius(readRadius("brightness", value)),
 		"bloom-scale": setScale
 	});
 
 	// Side effects: reset overlay mode to idle when overlay is disabled
+	useEffect(() => {
+		if (!overlayActive && !splashActiveRef.current) setMode("idle");
+	}, [overlayActive]);
 	useEffect(() => {
 		if (splashActiveRef.current) return;
 		if (!volumeOverlayEnabled && mode === "volume") setMode("idle");
@@ -968,7 +1005,7 @@ function OverlayApp() {
 		[resetHideTimeout, sendBrightness]
 	);
 
-	const isLeft = mode === "volume";
+	const isLeft = mode === "volume" ? !volumeOnRight : volumeOnRight;
 
 	const sendOverlayRegion = useMemo(
 		() =>
@@ -986,14 +1023,19 @@ function OverlayApp() {
 	useEffect(() => {
 		const width = window.innerWidth;
 		const height = window.innerHeight;
+		if (!overlayActive) { sendOverlayRegion([]); return; }
 		if (mode === "splash" || mode === "updating") {
 			sendOverlayRegion([{ x: 0, y: 0, width, height }]);
+			return;
+		}
+		if (mode === "idle") {
+			sendOverlayRegion([]);
 			return;
 		}
 		const pad = 24 * scale;
 		const cardWidth = HUD_CARD_WIDTH * scale;
 		const cardHeight = HUD_CARD_HEIGHT * scale;
-		const leftWidth =
+		const mixerWidth =
 			(mixerExpanded ? HUD_CARD_WIDTH + MIXER_MAX_PANEL_WIDTH : HUD_CARD_WIDTH) * scale;
 		const zone = (x: number, w: number): RegionRect => ({
 			x,
@@ -1001,9 +1043,9 @@ function OverlayApp() {
 			width: w,
 			height: cardHeight + pad * 2
 		});
-		sendOverlayRegion([
-			zone(0, leftWidth + pad),
-			zone(width - cardWidth - pad, cardWidth + pad),
+			sendOverlayRegion([
+			zone(0, (volumeOnRight ? cardWidth : mixerWidth) + pad),
+			zone(width - (volumeOnRight ? mixerWidth : cardWidth) - pad, (volumeOnRight ? mixerWidth : cardWidth) + pad),
 			...measureElements([
 				[".volume-notch-wrapper", 24],
 				[".volume-mixer-panel", 24],
@@ -1013,7 +1055,7 @@ function OverlayApp() {
 	});
 
 	return (
-		<div className="overlay-container" style={{ "--volume-radius": `${volumeRadius}px`, "--brightness-radius": `${brightnessRadius}px` } as React.CSSProperties}>
+		<div className={`overlay-container${volumeOnRight ? " hud-volume-right" : ""}`} style={{ "--volume-radius": `${volumeRadius}px`, "--brightness-radius": `${brightnessRadius}px` } as React.CSSProperties}>
 			{/* Splash Screen */}
 			<AnimatePresence>
 				{mode === "splash" && (
@@ -1094,6 +1136,7 @@ function OverlayApp() {
 								onVolumeChange={handleVolumeChange}
 								mixerExpanded={mixerExpanded}
 								onMixerExpandedChange={handleMixerExpandedChange}
+								onRight={volumeOnRight}
 								key="volume-island"
 							/>
 						)}
@@ -1101,6 +1144,7 @@ function OverlayApp() {
 							<BrightnessNotch
 								brightness={brightness}
 								onBrightnessChange={handleBrightnessChange}
+								onLeft={volumeOnRight}
 								key="brightness-island"
 							/>
 						)}

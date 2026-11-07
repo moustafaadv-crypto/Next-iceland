@@ -162,7 +162,8 @@ function WindowDots({ count, background }: { count: number; background?: boolean
 }
 
 const Dock = memo(function Dock() {
-	const isSecondaryDock = getCurrentWebviewWindow().label === "dock-secondary";
+	const isSecondaryDock = getCurrentWebviewWindow().label === "dock-secondary" || getCurrentWebviewWindow().label.startsWith("dock-display-");
+	const dockDisplayIndex = Number(getCurrentWebviewWindow().label.match(/^dock-display-(\d+)$/)?.[1] || 0);
 	useEffect(() => {
 		return initTheme();
 	}, []);
@@ -480,7 +481,7 @@ const Dock = memo(function Dock() {
 			if (!isSecondaryDock) setIsOverlapped(event.payload);
 		});
 		const unlistenSecondaryOverlap = listen<boolean>("secondary-dock-overlap", (event) => {
-			if (isSecondaryDock) setIsOverlapped(event.payload);
+			if (getCurrentWebviewWindow().label === "dock-secondary") setIsOverlapped(event.payload);
 		});
 
 		const unlistenEdgeHover = listen<boolean>("dock-edge-hover", (event) => {
@@ -491,10 +492,16 @@ const Dock = memo(function Dock() {
 			if (!isSecondaryDock) setFullscreenActive(!event.payload);
 		});
 		const unlistenSecondaryFullscreen = listen<boolean>("secondary-fullscreen-change", (event) => {
-			if (isSecondaryDock) setFullscreenActive(event.payload);
+			if (getCurrentWebviewWindow().label === "dock-secondary") setFullscreenActive(event.payload);
+		});
+		const unlistenDisplayFullscreen = listen<{ screen: number; active: boolean }>("display-fullscreen-change", (event) => {
+			if (dockDisplayIndex === event.payload.screen) setFullscreenActive(event.payload.active);
 		});
 		const unlistenSecondaryEdge = listen<boolean>("secondary-dock-edge-hover", (event) => {
-			if (isSecondaryDock) setIsEdgeHovered(event.payload);
+			if (getCurrentWebviewWindow().label === "dock-secondary") setIsEdgeHovered(event.payload);
+		});
+		const unlistenDisplayEdge = listen<{ screen: number; hovered: boolean }>("display-dock-edge-hover", (event) => {
+			if (dockDisplayIndex === event.payload.screen) setIsEdgeHovered(event.payload.hovered);
 		});
 
 		const unlistenMaximized = listen<boolean>("dock-maximized", (event) => {
@@ -510,7 +517,9 @@ const Dock = memo(function Dock() {
 			unlistenEdgeHover.then((f) => f());
 			unlistenVisibility.then((f) => f());
 			unlistenSecondaryFullscreen.then((f) => f());
+			unlistenDisplayFullscreen.then((f) => f());
 			unlistenSecondaryEdge.then((f) => f());
+			unlistenDisplayEdge.then((f) => f());
 			unlistenMaximized.then((f) => f());
 		};
 	}, []);
@@ -931,8 +940,6 @@ const Dock = memo(function Dock() {
 		};
 	}, []);
 
-	// The tallest the expanded bar has been, which sets the region's bottom band.
-	const dockBandHeightRef = useRef(0);
 	const sendDockRegion = useMemo(
 		() =>
 			createRegionSender((rects) => {
@@ -941,22 +948,13 @@ const Dock = memo(function Dock() {
 		[]
 	);
 
-	// Clip the dock window to what it draws (see window_region.rs). The bar
-	// gets a full-width band along the bottom, as tall as the expanded bar plus
-	// room for the icons' lift and tooltips above it, so its reveal and width
-	// animations are never clipped; the click-through switching still keeps
-	// the band clear unless the cursor is at the dock. The floating parts are
-	// measured, padded for their shadows. While an icon is dragged the whole
-	// window is included so the dragged icon isn't clipped.
+	// Clip the dock window to what it draws (see window_region.rs).
+	// Keep the region around painted controls. A full-width bottom band blocks
+	// clicks on the secondary display, whose window has no primary click-through hook.
 	useEffect(() => {
 		const bar = dockRef.current?.getBoundingClientRect();
-		if (bar && isExpanded && !isHidden && isVisible) {
-			dockBandHeightRef.current = Math.max(dockBandHeightRef.current, bar.height);
-		}
-		const band = (dockBandHeightRef.current || 72 * scale) + 64 * scale;
-		const wanted: RegionRect[] = [
-			{ x: 0, y: window.innerHeight - band, width: window.innerWidth, height: band }
-		];
+		const wanted: RegionRect[] = [];
+		if (bar && !isHidden && isVisible) wanted.push(padRect({ x: bar.left, y: bar.top, width: bar.width, height: bar.height }, 42 * scale));
 		if (isDragging) {
 			wanted.push({ x: 0, y: 0, width: window.innerWidth, height: window.innerHeight });
 		}

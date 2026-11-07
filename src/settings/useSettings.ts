@@ -17,6 +17,8 @@ import {
 } from "../dockExtras";
 import type { WidgetConfig } from "./types";
 import { loadLocalRadii, radiusParts, radiusSettings, readRadius, type RadiusPart } from "../radiusSettings";
+import { notchWidthKey, readNotchWidth, type NotchWidthMode } from "../notchWidths";
+export type { NotchWidthMode } from "../notchWidths";
 
 function readBool(val: string | null): boolean {
 	return val === "true";
@@ -78,8 +80,9 @@ export function useSettings() {
 	const [brightnessEdgeEnabled, setBrightnessEdgeEnabled] = useState(
 		() => localStorage.getItem("bloom-brightness-edge-enabled") !== "false"
 	);
+	const [volumeSide, setVolumeSide] = useState(() => localStorage.getItem("bloom-volume-side") === "right" ? "right" : "left");
 	const [overlayDisplays, setOverlayDisplays] = useState(() =>
-		localStorage.getItem("bloom-overlay-displays") === "both" ? "both" : "primary"
+		localStorage.getItem("bloom-overlay-displays") ?? "primary"
 	);
 	const [mediaAmbienceEnabled, setMediaAmbienceEnabled] = useState(true);
 	const [mediaCompactGlowEnabled, setMediaCompactGlowEnabled] = useState(true);
@@ -164,7 +167,7 @@ export function useSettings() {
 		return raw === "auto-hide" ? "smart" : raw;
 	});
 	const [dockDisplays, setDockDisplays] = useState(() =>
-		localStorage.getItem("bloom-dock-displays") === "both" ? "both" : "primary"
+		localStorage.getItem("bloom-dock-displays") ?? "primary"
 	);
 	const [dockFullscreenAutoHide, setDockFullscreenAutoHide] = useState(() => localStorage.getItem("bloom-dock-fullscreen-autohide") !== "false");
 	const [dockEdgeDelay, setDockEdgeDelay] = useState(() => {
@@ -173,7 +176,7 @@ export function useSettings() {
 	});
 	const [notchMode, setNotchMode] = useState("fixed");
 	const [notchDisplays, setNotchDisplays] = useState(() =>
-		localStorage.getItem("bloom-notch-displays") === "both" ? "both" : "primary"
+		localStorage.getItem("bloom-notch-displays") ?? "primary"
 	);
 	const [notchFullscreenAutoHide, setNotchFullscreenAutoHide] = useState(() => localStorage.getItem("bloom-notch-fullscreen-autohide") !== "false");
 	const [notchEdgeDelay, setNotchEdgeDelay] = useState(() => {
@@ -185,6 +188,11 @@ export function useSettings() {
 		"command-center": readCardScale(localStorage.getItem(cardScaleKey("command-center"))),
 		devices: readCardScale(localStorage.getItem(cardScaleKey("devices"))),
 		music: readCardScale(localStorage.getItem(cardScaleKey("music")))
+	}));
+	const [notchWidths, setNotchWidths] = useState<Record<NotchWidthMode, number>>(() => ({
+		resting: readNotchWidth(localStorage.getItem(notchWidthKey("resting"))),
+		device: readNotchWidth(localStorage.getItem(notchWidthKey("device"))),
+		music: readNotchWidth(localStorage.getItem(notchWidthKey("music")))
 	}));
 	const [lowBatteryThreshold, setLowBatteryThreshold] = useState(20);
 	const [updateStatus, setUpdateStatus] = useState<
@@ -256,7 +264,8 @@ export function useSettings() {
 			apply(getVal("bloom-shelf-persist"), setShelfPersist, readBool);
 			apply(getVal("bloom-volume-overlay-enabled"), setVolumeOverlayEnabled, readBool);
 			apply(getVal("bloom-brightness-overlay-enabled"), setBrightnessOverlayEnabled, readBool);
-			apply(getVal("bloom-overlay-displays"), setOverlayDisplays, (v) => v === "both" ? "both" : "primary");
+			setVolumeSide(getVal("bloom-volume-side") === "right" ? "right" : "left");
+			apply(getVal("bloom-overlay-displays"), setOverlayDisplays, (v) => v);
 			apply(getVal("bloom-media-ambience-enabled"), setMediaAmbienceEnabled, readBool);
 			apply(getVal("bloom-media-compact-glow-enabled"), setMediaCompactGlowEnabled, readBool);
 			apply(getVal("bloom-corners-enabled"), setCornersEnabled, readBool);
@@ -291,14 +300,19 @@ export function useSettings() {
 			apply(getVal("bloom-low-battery-threshold"), setLowBatteryThreshold, parseInt);
 
 			apply(getVal("bloom-notch-mode"), setNotchMode, (v) => (v === "auto-hide" ? "smart" : v));
-			apply(getVal("bloom-notch-displays"), setNotchDisplays, (v) => v === "both" ? "both" : "primary");
+			apply(getVal("bloom-notch-displays"), setNotchDisplays, (v) => v);
 			setNotchFullscreenAutoHide(getVal("bloom-notch-fullscreen-autohide") !== "false");
 			apply(getVal("bloom-notch-edge-delay"), setNotchEdgeDelay, parseInt);
 			setNotchCardScales(Object.fromEntries(
 				NOTCH_CARDS.map((card) => [card, readCardScale(getVal(cardScaleKey(card)))])
 			) as Record<NotchCard, number>);
+			setNotchWidths({
+				resting: readNotchWidth(getVal(notchWidthKey("resting"))),
+				device: readNotchWidth(getVal(notchWidthKey("device"))),
+				music: readNotchWidth(getVal(notchWidthKey("music")))
+			});
 			apply(getVal("bloom-dock-mode"), setDockMode, (v) => (v === "auto-hide" ? "smart" : v));
-			apply(getVal("bloom-dock-displays"), setDockDisplays, (v) => v === "both" ? "both" : "primary");
+			apply(getVal("bloom-dock-displays"), setDockDisplays, (v) => v);
 			setDockFullscreenAutoHide(getVal("bloom-dock-fullscreen-autohide") !== "false");
 			apply(getVal("bloom-dock-edge-delay"), setDockEdgeDelay, parseInt);
 
@@ -427,10 +441,13 @@ export function useSettings() {
 		"bloom-notch-battery-percentage": setNotchBatteryPercentage,
 		"bloom-notch-bluetooth-indicator": setNotchBluetoothIndicator,
 		"bloom-overlay-displays": setOverlayDisplays,
+		"bloom-volume-side": setVolumeSide,
 		"bloom-notch-fullscreen-autohide": setNotchFullscreenAutoHide,
 		"bloom-notch-edge-delay": setNotchEdgeDelay,
 		...Object.fromEntries(NOTCH_CARDS.map((card) => [cardScaleKey(card), (value: unknown) =>
 			setNotchCardScales((current) => ({ ...current, [card]: readCardScale(String(value)) }))])),
+		...Object.fromEntries((["resting", "device", "music"] as NotchWidthMode[]).map((mode) =>
+			[notchWidthKey(mode), (value: unknown) => setNotchWidths((current) => ({ ...current, [mode]: readNotchWidth(value) }))])),
 		"bloom-dock-enabled": setDockEnabled,
 		"bloom-dock-icon-only": setDockIconOnly,
 		"bloom-dock-separator-enabled": setDockSeparatorEnabled,
@@ -862,19 +879,21 @@ export function useSettings() {
 		saveSetting("bloom-notch-mode", newMode);
 	};
 	const setNotchDisplaysValue = (value: string) => {
-		const target = value === "both" ? "both" : "primary";
-		setNotchDisplays(target);
-		saveSetting("bloom-notch-displays", target);
+		setNotchDisplays(value);
+		saveSetting("bloom-notch-displays", value);
 	};
 	const setDockDisplaysValue = (value: string) => {
-		const target = value === "both" ? "both" : "primary";
-		setDockDisplays(target);
-		saveSetting("bloom-dock-displays", target);
+		setDockDisplays(value);
+		saveSetting("bloom-dock-displays", value);
 	};
 	const setOverlayDisplaysValue = (value: string) => {
-		const target = value === "both" ? "both" : "primary";
-		setOverlayDisplays(target);
-		saveSetting("bloom-overlay-displays", target);
+		setOverlayDisplays(value);
+		saveSetting("bloom-overlay-displays", value);
+	};
+	const setVolumeSideValue = (value: string) => {
+		const side = value === "right" ? "right" : "left";
+		setVolumeSide(side);
+		saveSetting("bloom-volume-side", side);
 	};
 	const toggleNotchFullscreenAutoHide = () => {
 		const next = !notchFullscreenAutoHide;
@@ -901,10 +920,20 @@ export function useSettings() {
 		setNotchCardScales((current) => ({ ...current, [card]: scale }));
 		saveSetting(cardScaleKey(card), scale.toString());
 	};
+	const handleNotchWidthChange = (mode: NotchWidthMode, value: number) => {
+		const width = readNotchWidth(value);
+		setNotchWidths((current) => ({ ...current, [mode]: width }));
+		saveSetting(notchWidthKey(mode), String(width));
+	};
 	const handleRadiusChange = (part: RadiusPart, value: number) => {
 		const radius = readRadius(part, value);
 		setRadii((current) => ({ ...current, [part]: radius }));
 		saveSetting(radiusSettings[part].key, String(radius));
+	};
+	const handleAllRadiusChange = (value: number) => {
+		const next = Object.fromEntries(radiusParts.map((part) => [part, readRadius(part, value)])) as typeof radii;
+		setRadii(next);
+		for (const part of radiusParts) saveSetting(radiusSettings[part].key, String(next[part]));
 	};
 
 	const handleThresholdChange = (val: number) => {
@@ -1107,6 +1136,7 @@ export function useSettings() {
 		cornersEnabled,
 		radii,
 		handleRadiusChange,
+		handleAllRadiusChange,
 		toggleCorners,
 		edgeShineEnabled,
 		toggleEdgeShine,
@@ -1140,6 +1170,8 @@ export function useSettings() {
 		handleNotchEdgeDelayChange,
 		notchCardScales,
 		handleNotchCardScaleChange,
+		notchWidths,
+		handleNotchWidthChange,
 		calendarMondayFirst,
 		toggleCalendarMondayFirst,
 		calendarEnabled,
@@ -1227,6 +1259,8 @@ export function useSettings() {
 		// Overlays
 		overlayDisplays,
 		setOverlayDisplaysValue,
+		volumeSide,
+		setVolumeSideValue,
 		volumeOverlayEnabled,
 		toggleVolumeOverlay,
 		volumeEdgeEnabled,

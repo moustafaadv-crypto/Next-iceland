@@ -1,3 +1,4 @@
+use std::collections::HashMap;
 use std::path::Path;
 use std::sync::mpsc::{channel, sync_channel, Sender, SyncSender};
 use std::sync::{
@@ -1369,10 +1370,17 @@ pub fn setup_system_worker(app_handle: AppHandle) -> Sender<SystemCommand> {
         let mut last_secondary_emit = Instant::now() - Duration::from_secs(3);
         let mut last_fg_maximized = false;
         let mut last_hwnd = HWND(std::ptr::null_mut());
+        // Keep the primary display's fullscreen owner while focus is on a
+        // different monitor. Foreground-only detection makes Bloom reappear
+        // over a game as soon as the user clicks the second display.
+        let mut primary_fullscreen_hwnd = HWND(std::ptr::null_mut());
+        let mut secondary_fullscreen_windows: HashMap<usize, HWND> = HashMap::new();
+        let mut last_display_fullscreen: HashMap<usize, bool> = HashMap::new();
         let mut last_emit = Instant::now();
         let mut is_known_shell = false;
         let my_process_id = std::process::id();
         let mut last_monitor_update = Instant::now() - Duration::from_secs(5);
+        let mut last_display_recovery = Instant::now() - Duration::from_secs(5);
         let mut cached_scale = 1.0f64;
         // Re-check the native flyout every ~1.5s: picks up setting changes and
         // a host window recreated by an Explorer restart.
@@ -1488,7 +1496,7 @@ pub fn setup_system_worker(app_handle: AppHandle) -> Sender<SystemCommand> {
                 let mut should_notch_overlap = false;
                 let mut should_maximized = false;
                 let mut current_is_fs = false;
-                let mut current_secondary_fs = false;
+                let mut foreground_on_other_display = false;
 
                 // Cheap check every tick: the foreground hwnd doesn't change when
                 // the user clicks maximize, so without this the adaptive dock
@@ -1531,6 +1539,17 @@ pub fn setup_system_worker(app_handle: AppHandle) -> Sender<SystemCommand> {
                 if !hwnd.is_invalid() {
                     if is_known_shell {
                         current_is_fs = false;
+                        let mut pointer = POINT::default();
+                        if windows::Win32::UI::WindowsAndMessaging::GetCursorPos(&mut pointer)
+                            .is_ok()
+                        {
+                            foreground_on_other_display = crate::multi_monitor::display_index_at(
+                                &handle_visibility,
+                                pointer.x,
+                                pointer.y,
+                            )
+                            .is_some_and(|index| index > 1);
+                        }
                     } else {
                         // Current hwnd is now guaranteed to be visible, non-iconic and non-cloaked
                         use windows::Win32::UI::WindowsAndMessaging::{
@@ -1562,6 +1581,7 @@ pub fn setup_system_worker(app_handle: AppHandle) -> Sender<SystemCommand> {
                                 if GetMonitorInfoA(h_monitor, &mut mi).as_bool() {
                                     let screen_rect = mi.rcMonitor;
                                     let is_primary = is_primary_monitor(mi.dwFlags);
+                                    foreground_on_other_display = !is_primary;
                                     let is_maximized =
                                         IsZoomed(hwnd).as_bool() || (style & WS_MAXIMIZE.0) != 0;
                                     let is_maximized_standard =
@@ -1596,7 +1616,22 @@ pub fn setup_system_worker(app_handle: AppHandle) -> Sender<SystemCommand> {
                                     let fullscreen = (is_client_fullscreen || is_matches_screen)
                                         && !is_maximized_standard;
                                     current_is_fs = is_primary && fullscreen;
-                                    current_secondary_fs = !is_primary && fullscreen;
+                                    if let Some(index) = crate::multi_monitor::display_index_at(
+                                        &handle_visibility,
+                                        (screen_rect.left + screen_rect.right) / 2,
+                                        (screen_rect.top + screen_rect.bottom) / 2,
+                                    ) {
+                                        if index > 1 {
+                                            if fullscreen {
+                                                secondary_fullscreen_windows.insert(index, hwnd);
+                                            } else {
+                                                secondary_fullscreen_windows.remove(&index);
+                                            }
+                                        }
+                                    }
+                                    if current_is_fs {
+                                        primary_fullscreen_hwnd = hwnd;
+                                    }
 
                                     if is_primary && (current_is_fs || is_maximized) {
                                         should_notch_overlap = true;
@@ -1636,6 +1671,42 @@ pub fn setup_system_worker(app_handle: AppHandle) -> Sender<SystemCommand> {
                     is_known_shell = false;
                 }
 
+                if !current_is_fs && !primary_fullscreen_hwnd.is_invalid() {
+                    let owner = primary_fullscreen_hwnd;
+                    if !foreground_on_other_display
+                        || !IsWindow(Some(owner)).as_bool()
+                        || !IsWindowVisible(owner).as_bool()
+                        || !crate::utils::is_window_fullscreen(owner)
+                    {
+                        primary_fullscreen_hwnd = HWND(std::ptr::null_mut());
+                    } else if foreground_on_other_display {
+                        current_is_fs = true;
+                    }
+                }
+                let display_count =
+                    crate::multi_monitor::get_display_count(handle_visibility.clone());
+                secondary_fullscreen_windows.retain(|index, owner| {
+                    let owner = *owner;
+                    *index <= display_count
+                        && IsWindow(Some(owner)).as_bool()
+                        && IsWindowVisible(owner).as_bool()
+                        && crate::utils::is_window_fullscreen(owner)
+                });
+                let current_secondary_fs = secondary_fullscreen_windows.contains_key(&2);
+                for index in 3..=display_count {
+                    let active = secondary_fullscreen_windows.contains_key(&index);
+                    if last_display_fullscreen.get(&index).copied() != Some(active)
+                        || last_secondary_emit.elapsed() >= Duration::from_secs(3)
+                    {
+                        crate::multi_monitor::set_display_fullscreen(
+                            &handle_visibility,
+                            index,
+                            active,
+                        );
+                        last_display_fullscreen.insert(index, active);
+                    }
+                }
+
                 if last_smart_dock_scan.elapsed() >= Duration::from_millis(300) {
                     smart_dock_overlap = smart_dock_overlaps(&handle_visibility);
                     last_smart_dock_scan = Instant::now();
@@ -1671,10 +1742,8 @@ pub fn setup_system_worker(app_handle: AppHandle) -> Sender<SystemCommand> {
                 if Some(effective_secondary_dock_overlap) != last_secondary_dock_overlap
                     || last_secondary_dock_emit.elapsed() >= Duration::from_secs(3)
                 {
-                    let _ = handle_visibility.emit(
-                        "secondary-dock-overlap",
-                        effective_secondary_dock_overlap,
-                    );
+                    let _ = handle_visibility
+                        .emit("secondary-dock-overlap", effective_secondary_dock_overlap);
                     last_secondary_dock_overlap = Some(effective_secondary_dock_overlap);
                     last_secondary_dock_emit = Instant::now();
                 }
@@ -1717,6 +1786,12 @@ pub fn setup_system_worker(app_handle: AppHandle) -> Sender<SystemCommand> {
                     && (refresh_taskbar_owner() || any_native_taskbar_visible())
                 {
                     set_taskbar_visibility(false, false);
+                }
+                if last_display_recovery.elapsed() >= Duration::from_secs(3) {
+                    last_display_recovery = Instant::now();
+                    if crate::multi_monitor::needs_recovery(&handle_visibility) {
+                        crate::multi_monitor::sync(&handle_visibility);
+                    }
                 }
             }
 
@@ -1807,7 +1882,9 @@ fn smart_dock_overlaps(app: &AppHandle) -> (bool, bool) {
     unsafe {
         let mut hwnd = GetTopWindow(None).unwrap_or_default();
         for _ in 0..512 {
-            if hwnd.is_invalid() || (overlaps.0 || primary.is_none()) && (overlaps.1 || secondary.is_none()) {
+            if hwnd.is_invalid()
+                || (overlaps.0 || primary.is_none()) && (overlaps.1 || secondary.is_none())
+            {
                 break;
             }
             let next = GetWindow(hwnd, GW_HWNDNEXT).unwrap_or_default();
@@ -2284,13 +2361,29 @@ static MH_DOCK_EDGE_ARMED: AtomicBool = AtomicBool::new(false);
 /// mixer (notch + panel), if it is open. The frontend reports the card in
 /// overlay CSS pixels; scale and monitor offset convert it to virtual-desktop
 /// coordinates.
-pub(crate) fn volume_mixer_physical_rect_for(app: &AppHandle, label: &str) -> Option<(i32, i32, i32, i32)> {
+pub(crate) fn volume_mixer_physical_rect_for(
+    app: &AppHandle,
+    label: &str,
+) -> Option<(i32, i32, i32, i32)> {
+    let display_geometry = if label.starts_with("overlay-display-") {
+        crate::state::DISPLAY_VOLUME_MIXER_RECTS
+            .lock()
+            .ok()?
+            .get(label)
+            .copied()
+    } else {
+        None
+    };
     let geometry = if label == "overlay-secondary" {
         &crate::state::SECONDARY_VOLUME_MIXER_RECT
     } else {
         &crate::state::VOLUME_MIXER_RECT
     };
-    let (x, y, width, height) = (*geometry.lock().ok()?)?;
+    let (x, y, width, height) = if label.starts_with("overlay-display-") {
+        display_geometry?
+    } else {
+        (*geometry.lock().ok()?)?
+    };
     let ov_win = app.get_webview_window(label)?;
     let monitor = ov_win.current_monitor().ok().flatten()?;
     let scale = monitor.scale_factor();
@@ -3238,6 +3331,9 @@ fn process_mouse_position(app_handle: &AppHandle, cursor: windows::Win32::Founda
         let mon_h = cached_size.1 as i32;
 
         let fg_fs = CURRENT_FOREGROUND_FULLSCREEN.load(Ordering::Relaxed);
+        let volume_on_right = crate::utils::get_setting_str(app_handle, "bloom-volume-side")
+            .as_deref()
+            == Some("right");
 
         // --- Dock Interaction ---
         update_dock_interaction(app_handle, cursor, now, fg_fs);
@@ -3252,10 +3348,12 @@ fn process_mouse_position(app_handle: &AppHandle, cursor: windows::Win32::Founda
             cursor.x >= rx && cursor.x <= rx + rw && cursor.y >= ry && cursor.y <= ry + rh
         });
 
-        // --- Left Edge (Volume) ---
-        if !fg_fs {
-            let at_left_edge =
-                cursor.x >= mon_x && cursor.x <= (mon_x + 8) && cursor.y >= mon_y && cursor.y <= (mon_y + mon_h);
+        // --- Left Edge HUD (also available over fullscreen apps) ---
+        {
+            let at_left_edge = cursor.x >= mon_x
+                && cursor.x <= (mon_x + 8)
+                && cursor.y >= mon_y
+                && cursor.y <= (mon_y + mon_h);
 
             // The collapsed card extends past the 8px edge band, so once the
             // edge hover is established, keep it alive while the cursor is
@@ -3283,7 +3381,7 @@ fn process_mouse_position(app_handle: &AppHandle, cursor: windows::Win32::Founda
                             && cursor.y <= ny + nh
                     });
 
-            if at_left_edge || in_mixer || over_card {
+            if at_left_edge || (in_mixer && !volume_on_right) || over_card {
                 MH_LEFT_EXPIRY_MS.store(now + 500, Ordering::Relaxed);
             }
 
@@ -3291,23 +3389,48 @@ fn process_mouse_position(app_handle: &AppHandle, cursor: windows::Win32::Founda
             let prev = MH_LAST_LEFT_EDGE_HOVER.load(Ordering::Relaxed);
             let new_val = if final_left_hover { 1 } else { 0 };
             if prev != new_val {
-                let _ = app_handle.emit("volume-edge-hover", final_left_hover);
+                let _ = app_handle.emit(
+                    if volume_on_right {
+                        "brightness-edge-hover"
+                    } else {
+                        "volume-edge-hover"
+                    },
+                    final_left_hover,
+                );
                 MH_LAST_LEFT_EDGE_HOVER.store(new_val, Ordering::Relaxed);
-            }
-        } else {
-            let prev = MH_LAST_LEFT_EDGE_HOVER.load(Ordering::Relaxed);
-            if prev != 0 {
-                let _ = app_handle.emit("volume-edge-hover", false);
-                MH_LAST_LEFT_EDGE_HOVER.store(0, Ordering::Relaxed);
             }
         }
 
-        // --- Right Edge (Brightness) ---
-        if !fg_fs {
-            let at_right_edge =
-                cursor.x >= (mon_x + mon_w - 8) && cursor.x < mon_x + mon_w && cursor.y >= mon_y && cursor.y <= (mon_y + mon_h);
+        // --- Right Edge HUD ---
+        {
+            let at_right_edge = cursor.x >= (mon_x + mon_w - 8)
+                && cursor.x < mon_x + mon_w
+                && cursor.y >= mon_y
+                && cursor.y <= (mon_y + mon_h);
 
-            if at_right_edge {
+            let over_card = !at_right_edge
+                && !in_mixer
+                && MH_LAST_RIGHT_EDGE_HOVER.load(Ordering::Relaxed) != 0
+                && app_handle
+                    .primary_monitor()
+                    .ok()
+                    .flatten()
+                    .is_some_and(|m| {
+                        let bloom_scale = crate::utils::get_bloom_scale(app_handle);
+                        let ms = m.size();
+                        let mp = m.position();
+                        let sc = m.scale_factor() * bloom_scale;
+                        let nw = (42.0 * sc) as i32;
+                        let nh = (196.0 * sc) as i32;
+                        let nx = mp.x + ms.width as i32 - nw;
+                        let ny = mp.y + (ms.height as i32 / 2) - (nh / 2);
+                        cursor.x >= nx
+                            && cursor.x < nx + nw
+                            && cursor.y >= ny
+                            && cursor.y <= ny + nh
+                    });
+
+            if at_right_edge || (in_mixer && volume_on_right) || over_card {
                 MH_RIGHT_EXPIRY_MS.store(now + 500, Ordering::Relaxed);
             }
 
@@ -3315,29 +3438,21 @@ fn process_mouse_position(app_handle: &AppHandle, cursor: windows::Win32::Founda
             let prev = MH_LAST_RIGHT_EDGE_HOVER.load(Ordering::Relaxed);
             let new_val = if final_right_hover { 1 } else { 0 };
             if prev != new_val {
-                let _ = app_handle.emit("brightness-edge-hover", final_right_hover);
+                let _ = app_handle.emit(
+                    if volume_on_right {
+                        "volume-edge-hover"
+                    } else {
+                        "brightness-edge-hover"
+                    },
+                    final_right_hover,
+                );
                 MH_LAST_RIGHT_EDGE_HOVER.store(new_val, Ordering::Relaxed);
-            }
-        } else {
-            let prev = MH_LAST_RIGHT_EDGE_HOVER.load(Ordering::Relaxed);
-            if prev != 0 {
-                let _ = app_handle.emit("brightness-edge-hover", false);
-                MH_LAST_RIGHT_EDGE_HOVER.store(0, Ordering::Relaxed);
             }
         }
 
         // --- Overlay cursor passthrough ---
         if let Some(ov_win) = app_handle.get_webview_window("overlay") {
-            if fg_fs {
-                let prev = MH_LAST_OV_IGNORE.load(Ordering::Relaxed);
-                if let Ok(hwnd) = ov_win.hwnd() {
-                    if prev != 1 {
-                        re_assert_topmost(hwnd);
-                    }
-                    set_click_through(hwnd, true);
-                }
-                MH_LAST_OV_IGNORE.store(1, Ordering::Relaxed);
-            } else {
+            {
                 // The overlay applies `bloom-scale` as CSS zoom, so the cards
                 // are larger than 42x196 CSS px for non-default scales.
                 let bloom_scale = crate::utils::get_bloom_scale(app_handle);
@@ -4727,11 +4842,21 @@ mod tests {
             trigger_y: 1024,
             screen_bottom: 1080,
         };
-        let primary_window = RECT { left: 400, top: 100, right: 1200, bottom: 1080 };
+        let primary_window = RECT {
+            left: 400,
+            top: 100,
+            right: 1200,
+            bottom: 1080,
+        };
         assert!(primary.overlaps(&primary_window));
         assert!(!secondary.overlaps(&primary_window));
 
-        let secondary_window = RECT { left: 2300, top: 100, right: 3100, bottom: 1080 };
+        let secondary_window = RECT {
+            left: 2300,
+            top: 100,
+            right: 3100,
+            bottom: 1080,
+        };
         assert!(!primary.overlaps(&secondary_window));
         assert!(secondary.overlaps(&secondary_window));
     }

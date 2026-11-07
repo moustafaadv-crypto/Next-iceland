@@ -3089,6 +3089,12 @@ pub async fn set_app_mute(pid: u32, muted: bool) -> Result<(), String> {
 /// so the mouse hook keeps forwarding cursor events while it is open.
 #[tauri::command]
 pub fn set_volume_mixer_rect(window: Window, x: f64, y: f64, width: f64, height: f64) {
+    if window.label().starts_with("overlay-display-") {
+        if let Ok(mut rects) = DISPLAY_VOLUME_MIXER_RECTS.lock() {
+            rects.insert(window.label().to_string(), (x, y, width, height));
+        }
+        return;
+    }
     let target = if window.label() == "overlay-secondary" {
         &SECONDARY_VOLUME_MIXER_RECT
     } else {
@@ -3101,6 +3107,12 @@ pub fn set_volume_mixer_rect(window: Window, x: f64, y: f64, width: f64, height:
 
 #[tauri::command]
 pub fn clear_volume_mixer_rect(window: Window) {
+    if window.label().starts_with("overlay-display-") {
+        if let Ok(mut rects) = DISPLAY_VOLUME_MIXER_RECTS.lock() {
+            rects.remove(window.label());
+        }
+        return;
+    }
     let target = if window.label() == "overlay-secondary" {
         &SECONDARY_VOLUME_MIXER_RECT
     } else {

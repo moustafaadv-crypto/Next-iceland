@@ -282,13 +282,17 @@ pub fn secondary_taskbar_windows() -> Vec<windows::Win32::Foundation::HWND> {
 
 pub fn any_native_taskbar_visible() -> bool {
     use windows::Win32::UI::WindowsAndMessaging::{FindWindowA, IsWindowVisible};
+    let primary_selected = crate::state::DISPLAY_MONITOR_HANDLE
+        .get()
+        .is_none_or(|app| crate::multi_monitor::selected(app, "dock", 1));
     unsafe {
         let primary = windows::core::PCSTR(c"Shell_TrayWnd".as_ptr() as *const u8);
-        FindWindowA(primary, windows::core::PCSTR::null())
-            .is_ok_and(|hwnd| IsWindowVisible(hwnd).as_bool())
+        primary_selected
+            && FindWindowA(primary, windows::core::PCSTR::null())
+                .is_ok_and(|hwnd| IsWindowVisible(hwnd).as_bool())
             || secondary_taskbar_windows()
                 .into_iter()
-                .any(|hwnd| IsWindowVisible(hwnd).as_bool())
+                .any(|hwnd| secondary_dock_selected(hwnd) && IsWindowVisible(hwnd).as_bool())
     }
 }
 
@@ -345,6 +349,29 @@ fn is_placed_rect(rect: &windows::Win32::Foundation::RECT) -> bool {
     rect.right > rect.left && rect.bottom > rect.top && rect.left > -9000 && rect.top > -9000
 }
 
+fn secondary_dock_selected(hwnd: windows::Win32::Foundation::HWND) -> bool {
+    let Some(app) = crate::state::DISPLAY_MONITOR_HANDLE.get() else {
+        return false;
+    };
+    let saved = ORIGINAL_SEC_TRAY_RECTS.lock().ok().and_then(|guard| {
+        guard
+            .as_ref()
+            .and_then(|rects| rects.get(&(hwnd.0 as isize)).copied())
+    });
+    let rect = saved.or_else(|| {
+        let mut rect = windows::Win32::Foundation::RECT::default();
+        unsafe {
+            windows::Win32::UI::WindowsAndMessaging::GetWindowRect(hwnd, &mut rect).ok()?;
+        }
+        Some(rect)
+    });
+    let Some(rect) = rect else { return false };
+    let x = rect.left + (rect.right - rect.left) / 2;
+    let y = rect.top + (rect.bottom - rect.top) / 2;
+    crate::multi_monitor::display_index_at(app, x, y)
+        .is_some_and(|index| crate::multi_monitor::selected(app, "dock", index))
+}
+
 pub fn set_taskbar_visibility(visible: bool, always_on_top: bool) -> bool {
     // Delayed AppBar and tray callbacks cannot hide Windows' taskbar after the
     // dock has been disabled or while its tray is in use.
@@ -355,7 +382,10 @@ pub fn set_taskbar_visibility(visible: bool, always_on_top: bool) -> bool {
         return false;
     }
     refresh_taskbar_owner();
-    let show_secondary = visible || !dock_on_both_displays();
+    let show_primary = visible
+        || crate::state::DISPLAY_MONITOR_HANDLE
+            .get()
+            .is_some_and(|app| !crate::multi_monitor::selected(app, "dock", 1));
     unsafe {
         use windows::Win32::UI::Shell::{
             SHAppBarMessage, ABM_GETSTATE, ABM_GETTASKBARPOS, ABM_SETSTATE, APPBARDATA,
@@ -464,7 +494,7 @@ pub fn set_taskbar_visibility(visible: bool, always_on_top: bool) -> bool {
             }
         }
 
-        let state_val = if visible {
+        let state_val = if show_primary {
             let orig = ORIGINAL_TASKBAR_STATE.load(std::sync::atomic::Ordering::Relaxed);
             if orig != -1 {
                 orig as isize
@@ -496,7 +526,7 @@ pub fn set_taskbar_visibility(visible: bool, always_on_top: bool) -> bool {
                 GWL_EXSTYLE, LWA_ALPHA, SWP_NOACTIVATE, SWP_NOSIZE, SWP_NOZORDER, WS_EX_LAYERED,
                 WS_EX_TRANSPARENT,
             };
-            if visible {
+            if show_primary {
                 // Revert any lingering WS_EX_LAYERED / WS_EX_TRANSPARENT left by
                 // open_system_tray if the user quit before the tray thread cleaned up.
                 let ex = GetWindowLongA(tray_hwnd, GWL_EXSTYLE);
@@ -551,6 +581,7 @@ pub fn set_taskbar_visibility(visible: bool, always_on_top: bool) -> bool {
             use windows::Win32::UI::WindowsAndMessaging::{
                 SetWindowPos, SWP_NOACTIVATE, SWP_NOSIZE, SWP_NOZORDER,
             };
+            let show_secondary = visible || !secondary_dock_selected(secondary_tray_hwnd);
             if show_secondary {
                 let saved = ORIGINAL_SEC_TRAY_RECTS.lock().ok().and_then(|guard| {
                     guard
@@ -588,10 +619,11 @@ pub fn set_taskbar_visibility(visible: bool, always_on_top: bool) -> bool {
             GetWindowRect(hwnd, &mut rect).is_ok() && rect.left > -9000 && rect.top > -9000
         };
         let primary_matches = primary_positioned
-            && IsWindowVisible(tray_hwnd).as_bool() == visible
-            && (!visible || on_screen(tray_hwnd));
+            && IsWindowVisible(tray_hwnd).as_bool() == show_primary
+            && (!show_primary || on_screen(tray_hwnd));
         let secondary_matches = secondary_positioned
             && secondary_trays.iter().all(|&hwnd| {
+                let show_secondary = visible || !secondary_dock_selected(hwnd);
                 IsWindowVisible(hwnd).as_bool() == show_secondary
                     && (!show_secondary || on_screen(hwnd))
             });
@@ -1268,22 +1300,6 @@ pub fn get_setting_str(_app: &tauri::AppHandle, key: &str) -> Option<String> {
     let cache = crate::state::SETTINGS_CACHE.get()?;
     let guard = cache.lock().ok()?;
     guard.get(key)?.as_str().map(|s| s.to_string())
-}
-
-pub fn dock_on_both_displays() -> bool {
-    crate::state::SETTINGS_CACHE.get().is_some_and(|cache| {
-        cache
-            .lock()
-            .ok()
-            .and_then(|settings| {
-                settings
-                    .get("bloom-dock-displays")
-                    .and_then(|value| value.as_str())
-                    .map(str::to_owned)
-            })
-            .as_deref()
-            == Some("both")
-    })
 }
 
 fn dock_setting_enabled(value: Option<&serde_json::Value>) -> bool {

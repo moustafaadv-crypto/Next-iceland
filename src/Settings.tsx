@@ -234,6 +234,7 @@ function SettingsApp() {
 							cornersEnabled={settings.cornersEnabled}
 							radii={settings.radii}
 							handleRadiusChange={settings.handleRadiusChange}
+							handleAllRadiusChange={settings.handleAllRadiusChange}
 							toggleCorners={settings.toggleCorners}
 							edgeShineEnabled={settings.edgeShineEnabled}
 							toggleEdgeShine={settings.toggleEdgeShine}
@@ -259,6 +260,8 @@ function SettingsApp() {
 							handleNotchEdgeDelayChange={settings.handleNotchEdgeDelayChange}
 							notchCardScales={settings.notchCardScales}
 							handleNotchCardScaleChange={settings.handleNotchCardScaleChange}
+							notchWidths={settings.notchWidths}
+							handleNotchWidthChange={settings.handleNotchWidthChange}
 							radii={settings.radii}
 							handleRadiusChange={settings.handleRadiusChange}
 							calendarMondayFirst={settings.calendarMondayFirst}
@@ -350,6 +353,8 @@ function SettingsApp() {
 						<OverlaysTab
 							overlayDisplays={settings.overlayDisplays}
 							setOverlayDisplaysValue={settings.setOverlayDisplaysValue}
+							volumeSide={settings.volumeSide}
+							setVolumeSideValue={settings.setVolumeSideValue}
 							volumeOverlayEnabled={settings.volumeOverlayEnabled}
 							toggleVolumeOverlay={settings.toggleVolumeOverlay}
 							volumeEdgeEnabled={settings.volumeEdgeEnabled}

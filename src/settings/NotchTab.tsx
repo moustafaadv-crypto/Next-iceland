@@ -17,11 +17,12 @@ import {
 	X
 } from "lucide-react";
 import { SettingRow } from "./SettingRow";
+import { DisplaySelector } from "./DisplaySelector";
 import { RadiusSettingRow } from "./RadiusSettingRow";
 import type { Radii, RadiusPart } from "../radiusSettings";
 import { StatusWidgetConfig } from "../components/StatusWidgetConfig";
 import type { WidgetConfig } from "./types";
-import type { NotchCard, NotchPanelChoice } from "./useSettings";
+import type { NotchCard, NotchPanelChoice, NotchWidthMode } from "./useSettings";
 
 /** The notch's panels, in the order the notch cycles through them. */
 const PANEL_CHOICES: readonly (readonly [NotchPanelChoice, string])[] = [
@@ -47,6 +48,8 @@ interface NotchTabProps {
 	handleNotchEdgeDelayChange: (val: number) => void;
 	notchCardScales: Record<NotchCard, number>;
 	handleNotchCardScaleChange: (card: NotchCard, value: number) => void;
+	notchWidths: Record<NotchWidthMode, number>;
+	handleNotchWidthChange: (mode: NotchWidthMode, value: number) => void;
 	radii: Radii;
 	handleRadiusChange: (part: RadiusPart, value: number) => void;
 	calendarMondayFirst: boolean;
@@ -113,6 +116,8 @@ export function NotchTab({
 	handleNotchEdgeDelayChange,
 	notchCardScales,
 	handleNotchCardScaleChange,
+	notchWidths,
+	handleNotchWidthChange,
 	radii,
 	handleRadiusChange,
 	calendarMondayFirst,
@@ -172,10 +177,7 @@ export function NotchTab({
 			<div className="setting-group-label">Notch</div>
 			<div className="setting-group">
 				<SettingRow icon={PanelTop} label="Displays" desc="Choose where to show the notch">
-					<select className="settings-select" value={notchDisplays} onChange={(e) => setNotchDisplaysValue(e.target.value)}>
-						<option value="primary">Main display</option>
-						<option value="both">Both displays</option>
-					</select>
+					<DisplaySelector value={notchDisplays} onChange={setNotchDisplaysValue} label="Notch displays" />
 				</SettingRow>
 				<SettingRow icon={PanelTop} label="Hide in fullscreen" desc="Reveal at the top edge on the affected display">
 					<label className="toggle-switch"><input type="checkbox" checked={notchFullscreenAutoHide} onChange={toggleNotchFullscreenAutoHide} /><span className="slider"></span></label>
@@ -219,6 +221,12 @@ export function NotchTab({
 
 			<div className="setting-group-label">Panel sizes</div>
 			<div className="setting-group">
+				{(["resting", "device", "music"] as NotchWidthMode[]).map((mode) => (
+					<SettingRow key={mode} icon={PanelTop} label={`${mode[0].toUpperCase() + mode.slice(1)} notch width`} desc={`${Math.round(notchWidths[mode] * 100)}% of normal width`}>
+						<input className="settings-slider" type="range" min="0.7" max="1.5" step="0.05" value={notchWidths[mode]}
+							onChange={(event) => handleNotchWidthChange(mode, Number(event.target.value))} aria-label={`${mode} notch width`} />
+					</SettingRow>
+				))}
 				<RadiusSettingRow part="card" label="Expanded card radius" radii={radii} onChange={handleRadiusChange} />
 				{(["calendar", "command-center", "devices", "music"] as NotchCard[]).map((card) => (
 					<SettingRow key={card} icon={PanelTop} label={`${card === "command-center" ? "Command Center" : card[0].toUpperCase() + card.slice(1)} size`} desc={`${Math.round(notchCardScales[card] * 100)}% of normal size`}>

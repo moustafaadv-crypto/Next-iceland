@@ -3,7 +3,7 @@ use std::collections::HashMap;
 use std::sync::mpsc::Sender;
 use std::sync::{
     atomic::{AtomicBool, AtomicI32, AtomicI64, AtomicIsize, AtomicU32},
-    Mutex, OnceLock,
+    LazyLock, Mutex, OnceLock,
 };
 use tauri::{AppHandle, PhysicalPosition, PhysicalSize};
 
@@ -94,6 +94,9 @@ pub static LAST_DISPLAY_CHANGE_MS: AtomicI64 = AtomicI64::new(0);
 /// unions this with the notch rect so the panel can receive cursor events.
 pub static VOLUME_MIXER_RECT: Mutex<Option<(f64, f64, f64, f64)>> = Mutex::new(None);
 pub static SECONDARY_VOLUME_MIXER_RECT: Mutex<Option<(f64, f64, f64, f64)>> = Mutex::new(None);
+type MixerRect = (f64, f64, f64, f64);
+pub static DISPLAY_VOLUME_MIXER_RECTS: LazyLock<Mutex<HashMap<String, MixerRect>>> =
+    LazyLock::new(|| Mutex::new(HashMap::new()));
 
 /// Process executable path → friendly display name (version-info
 /// `FileDescription`). Cached because the mixer polls sessions every 2s and

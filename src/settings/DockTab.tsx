@@ -21,6 +21,7 @@ import {
 	X
 } from "lucide-react";
 import { SettingRow } from "./SettingRow";
+import { DisplaySelector } from "./DisplaySelector";
 import { RadiusSettingRow } from "./RadiusSettingRow";
 import type { Radii, RadiusPart } from "../radiusSettings";
 import {
@@ -212,10 +213,7 @@ export function DockTab({
 					<>
 						<RadiusSettingRow part="dock" label="Dock corner radius" radii={radii} onChange={handleRadiusChange} />
 						<SettingRow icon={Monitor} label="Displays" desc="Choose where to show the dock">
-							<select className="settings-select" value={dockDisplays} onChange={(e) => setDockDisplaysValue(e.target.value)}>
-								<option value="primary">Main display</option>
-								<option value="both">Both displays</option>
-							</select>
+							<DisplaySelector value={dockDisplays} onChange={setDockDisplaysValue} label="Dock displays" />
 						</SettingRow>
 						<SettingRow icon={EyeOff} label="Hide in fullscreen" desc="Reveal at the bottom edge on the affected display">
 							<label className="toggle-switch"><input type="checkbox" checked={dockFullscreenAutoHide} onChange={toggleDockFullscreenAutoHide} /><span className="slider"></span></label>
