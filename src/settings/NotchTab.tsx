@@ -18,8 +18,6 @@ import {
 } from "lucide-react";
 import { SettingRow } from "./SettingRow";
 import { DisplaySelector } from "./DisplaySelector";
-import { RadiusSettingRow } from "./RadiusSettingRow";
-import type { Radii, RadiusPart } from "../radiusSettings";
 import { StatusWidgetConfig } from "../components/StatusWidgetConfig";
 import type { WidgetConfig } from "./types";
 import type { NotchCard, NotchPanelChoice, NotchWidthMode } from "./useSettings";
@@ -38,6 +36,8 @@ interface NotchTabProps {
 	toggleNotchBatteryPercentage: () => void;
 	notchBluetoothIndicator: boolean;
 	toggleNotchBluetoothIndicator: () => void;
+	keyboardIndicator: boolean;
+	toggleKeyboardIndicator: () => void;
 	notchMode: string;
 	setNotchModeValue: (mode: string) => void;
 	notchDisplays: string;
@@ -50,8 +50,6 @@ interface NotchTabProps {
 	handleNotchCardScaleChange: (card: NotchCard, value: number) => void;
 	notchWidths: Record<NotchWidthMode, number>;
 	handleNotchWidthChange: (mode: NotchWidthMode, value: number) => void;
-	radii: Radii;
-	handleRadiusChange: (part: RadiusPart, value: number) => void;
 	calendarMondayFirst: boolean;
 	toggleCalendarMondayFirst: () => void;
 	calendarEnabled: boolean;
@@ -106,6 +104,8 @@ export function NotchTab({
 	toggleNotchBatteryPercentage,
 	notchBluetoothIndicator,
 	toggleNotchBluetoothIndicator,
+	keyboardIndicator,
+	toggleKeyboardIndicator,
 	notchMode,
 	setNotchModeValue,
 	notchDisplays,
@@ -118,8 +118,6 @@ export function NotchTab({
 	handleNotchCardScaleChange,
 	notchWidths,
 	handleNotchWidthChange,
-	radii,
-	handleRadiusChange,
 	calendarMondayFirst,
 	toggleCalendarMondayFirst,
 	calendarEnabled,
@@ -176,13 +174,15 @@ export function NotchTab({
 		<>
 			<div className="setting-group-label">Notch</div>
 			<div className="setting-group">
+				<SettingRow icon={PanelTop} label="Keyboard language" desc="Show the active keyboard layout before the clock">
+					<label className="toggle-switch"><input type="checkbox" checked={keyboardIndicator} onChange={toggleKeyboardIndicator} /><span className="slider" /></label>
+				</SettingRow>
 				<SettingRow icon={PanelTop} label="Displays" desc="Choose where to show the notch">
 					<DisplaySelector value={notchDisplays} onChange={setNotchDisplaysValue} label="Notch displays" />
 				</SettingRow>
 				<SettingRow icon={PanelTop} label="Hide in fullscreen" desc="Reveal at the top edge on the affected display">
 					<label className="toggle-switch"><input type="checkbox" checked={notchFullscreenAutoHide} onChange={toggleNotchFullscreenAutoHide} /><span className="slider"></span></label>
 				</SettingRow>
-				<RadiusSettingRow part="notch" label="Notch corner radius" radii={radii} onChange={handleRadiusChange} />
 				<SettingRow icon={PanelTop} label="Notch Behavior" desc="Choose how the notch appears">
 					<select
 						className="settings-select"
@@ -227,7 +227,6 @@ export function NotchTab({
 							onChange={(event) => handleNotchWidthChange(mode, Number(event.target.value))} aria-label={`${mode} notch width`} />
 					</SettingRow>
 				))}
-				<RadiusSettingRow part="card" label="Expanded card radius" radii={radii} onChange={handleRadiusChange} />
 				{(["calendar", "command-center", "devices", "music"] as NotchCard[]).map((card) => (
 					<SettingRow key={card} icon={PanelTop} label={`${card === "command-center" ? "Command Center" : card[0].toUpperCase() + card.slice(1)} size`} desc={`${Math.round(notchCardScales[card] * 100)}% of normal size`}>
 						<input className="settings-slider" type="range" min="0.8" max="1.3" step="0.05" value={notchCardScales[card]} onChange={(event) => handleNotchCardScaleChange(card, Number(event.target.value))} aria-label={`${card} panel size`} />
@@ -500,11 +499,11 @@ export function NotchTab({
 
 			<div className="setting-group-label">Widgets</div>
 			<div className="setting-group">
-				<SettingRow icon={BatteryFull} label="Battery beside clock" desc="Show the computer battery and charging state in the compact notch">
+				<SettingRow icon={BatteryFull} label="Notch battery" desc="Show the computer battery in the closed and open notch">
 					<label className="toggle-switch"><input type="checkbox" checked={notchBatteryIndicator} onChange={toggleNotchBatteryIndicator} /><span className="slider" /></label>
 				</SettingRow>
 				{notchBatteryIndicator && (
-					<SettingRow icon={BatteryFull} label="Battery percentage" desc="Show the charge level beside the battery icon">
+					<SettingRow icon={BatteryFull} label="Battery percentage" desc="Show the charge level beside the battery icon in both notch views">
 						<label className="toggle-switch"><input type="checkbox" checked={notchBatteryPercentage} onChange={toggleNotchBatteryPercentage} /><span className="slider" /></label>
 					</SettingRow>
 				)}

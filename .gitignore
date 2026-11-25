@@ -32,6 +32,9 @@ dist-ssr
 
 #skills
 .agents/*
+!.agents/skills/
+.agents/skills/*
+!.agents/skills/bloom-custom-quality/
 skills-lock.json
 
 #agents

@@ -26,6 +26,75 @@ img {
 	/* No pointer-events: none here — the pill itself needs to receive mouse */
 }
 
+.keyboard-indicator {
+	position: absolute;
+	right: calc(100% + 3px);
+	top: 50%;
+	transform: translateY(-50%);
+	border: 0;
+	background: transparent;
+	color: inherit;
+	font: inherit;
+	font-size: 10px;
+	font-weight: 700;
+	cursor: pointer;
+	padding: 2px 4px;
+	white-space: nowrap;
+}
+
+.keyboard-layout-menu {
+	position: absolute;
+	top: calc(100% + 8px);
+	left: 50%;
+	transform: translateX(-50%);
+	display: flex;
+	gap: 5px;
+	padding: 6px;
+	border-radius: var(--notch-card-radius, 18px);
+	background: rgba(16, 18, 22, 0.96);
+	box-shadow: 0 8px 24px rgba(0, 0, 0, 0.4);
+	z-index: 50;
+}
+
+.keyboard-layout-menu button {
+	border: 0;
+	border-radius: 8px;
+	padding: 5px 9px;
+	background: rgba(255, 255, 255, 0.1);
+	color: white;
+	cursor: pointer;
+}
+
+.keyboard-layout-menu button.active { background: rgba(255, 255, 255, 0.28); }
+
+.expanded-battery {
+	position: absolute;
+	top: 18px;
+	right: 10px;
+	transform: translateY(-50%);
+	z-index: 20;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	gap: 4px;
+	min-height: 18px;
+	font-size: 10px;
+	line-height: 1;
+	white-space: nowrap;
+	color: var(--bloom-text, white);
+}
+
+.media-seek-row {
+	display: flex;
+	align-items: center;
+	gap: 7px;
+	width: 100%;
+	font-size: 10px;
+	opacity: .85;
+}
+
+.media-seek-row input { flex: 1; min-width: 0; accent-color: white; }
+
 /* Registered so hover and theme changes fade the notch colour: it drives the
    edge surface's mask, and a plain custom property would snap. */
 @property --notch-bg {
@@ -179,6 +248,10 @@ img {
 
 .time-center {
 	position: relative;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	min-height: 24px;
 }
 
 .notch-clock-indicators {
@@ -305,6 +378,10 @@ img {
 
 .panel-arrow.prev {
 	right: calc(100% + 4px);
+}
+
+.time-center.has-keyboard .panel-arrow.prev {
+	right: calc(100% + 34px);
 }
 
 .panel-arrow.next {

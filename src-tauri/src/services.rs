@@ -2349,12 +2349,15 @@ static MH_TOP_EDGE_ARMED: AtomicBool = AtomicBool::new(false);
 /// after the cursor has rested in the band for the configured delay. A
 /// pass-through along the bottom strip never arms it. The delay is user-tunable
 /// via `bloom-dock-edge-delay` (ms); `0` restores the old instant behavior.
-const BOTTOM_EDGE_BAND_PX: f64 = 8.0;
-const BOTTOM_EDGE_DWELL_MS: i64 = 200;
+const BOTTOM_EDGE_BAND_PX: f64 = 16.0;
+const BOTTOM_EDGE_RELEASE_PX: f64 = 24.0;
+const BOTTOM_EDGE_EXIT_GRACE_MS: i64 = 90;
+const BOTTOM_EDGE_DWELL_MS: i64 = 100;
 /// The mouse hook only fires on WM_MOUSEMOVE, so a pending dwell is completed
 /// by a watchdog that re-checks at this cadence.
 const BOTTOM_EDGE_POLL_MS: u64 = 40;
 static MH_DOCK_EDGE_ENTER_MS: AtomicI64 = AtomicI64::new(0);
+static MH_DOCK_EDGE_LAST_CONTACT_MS: AtomicI64 = AtomicI64::new(0);
 static MH_DOCK_EDGE_ARMED: AtomicBool = AtomicBool::new(false);
 
 /// Physical bounds `(x, y, width, height)` of the expanded per-app volume
@@ -2560,6 +2563,7 @@ fn apply_capture_ui_state(app: &AppHandle, active: bool) {
     MH_TOP_EDGE_ENTER_MS.store(0, Ordering::Relaxed);
     MH_TOP_EDGE_ARMED.store(false, Ordering::Relaxed);
     MH_DOCK_EDGE_ENTER_MS.store(0, Ordering::Relaxed);
+    MH_DOCK_EDGE_LAST_CONTACT_MS.store(0, Ordering::Relaxed);
     MH_DOCK_EDGE_ARMED.store(false, Ordering::Relaxed);
 }
 
@@ -2985,14 +2989,27 @@ fn dock_edge_armed_for(
         .unwrap_or((1920, 1080));
 
     let in_band = cursor.y >= (mon_y + mon_h - (BOTTOM_EDGE_BAND_PX * scale) as i32)
+        && cursor.y < mon_y + mon_h
         && cursor.x >= mon_x
-        && cursor.x <= (mon_x + mon_w);
+        && cursor.x < mon_x + mon_w;
 
     if !in_band {
-        MH_DOCK_EDGE_ENTER_MS.store(0, Ordering::Relaxed);
-        MH_DOCK_EDGE_ARMED.store(false, Ordering::Relaxed);
-        return false;
+        let in_release = cursor.y >= (mon_y + mon_h - (BOTTOM_EDGE_RELEASE_PX * scale) as i32)
+            && cursor.y < mon_y + mon_h
+            && cursor.x >= mon_x
+            && cursor.x < mon_x + mon_w;
+        if !in_release
+            || now - MH_DOCK_EDGE_LAST_CONTACT_MS.load(Ordering::Relaxed)
+                > BOTTOM_EDGE_EXIT_GRACE_MS
+        {
+            MH_DOCK_EDGE_ENTER_MS.store(0, Ordering::Relaxed);
+            MH_DOCK_EDGE_LAST_CONTACT_MS.store(0, Ordering::Relaxed);
+            MH_DOCK_EDGE_ARMED.store(false, Ordering::Relaxed);
+            return false;
+        }
+        return MH_DOCK_EDGE_ARMED.load(Ordering::Relaxed);
     }
+    MH_DOCK_EDGE_LAST_CONTACT_MS.store(now, Ordering::Relaxed);
     if MH_DOCK_EDGE_ARMED.load(Ordering::Relaxed) {
         return true;
     }
@@ -3027,6 +3044,7 @@ fn update_dock_interaction(
         // intercept input (e.g. a Snipping Tool selection ending at the
         // bottom edge), so keep it click-through.
         MH_DOCK_EDGE_ENTER_MS.store(0, Ordering::Relaxed);
+        MH_DOCK_EDGE_LAST_CONTACT_MS.store(0, Ordering::Relaxed);
         MH_DOCK_EDGE_ARMED.store(false, Ordering::Relaxed);
         if let Some(hwnd) = app_handle
             .get_webview_window("dock")
@@ -3131,8 +3149,9 @@ fn update_dock_interaction(
     let scale = dock_win.scale_factor().unwrap_or(1.0);
     let edge_armed = dock_edge_armed_for(app_handle, cursor, now, scale);
     let at_bottom_edge = cursor.y >= (mon_y + mon_h - (BOTTOM_EDGE_BAND_PX * scale) as i32)
+        && cursor.y < mon_y + mon_h
         && cursor.x >= mon_x
-        && cursor.x <= (mon_x + mon_w);
+        && cursor.x < mon_x + mon_w;
 
     if edge_armed || in_dock_hover {
         is_hovered = true;
@@ -3156,6 +3175,15 @@ fn update_dock_interaction(
     let prev = MH_LAST_EDGE_HOVER.load(Ordering::Relaxed);
     let new_val = if final_dock_hover { 1 } else { 0 };
     if prev != new_val {
+        if final_dock_hover {
+            // A maximized window can take z-order above the transparent dock
+            // while it is hidden. Raise the dock as soon as the edge arms;
+            // waiting for its hit-test region to become interactive makes it
+            // appear to respond only after the cursor reaches an icon.
+            if let Ok(hwnd) = dock_win.hwnd() {
+                re_assert_topmost(hwnd);
+            }
+        }
         let _ = app_handle.emit("dock-edge-hover", final_dock_hover);
         MH_LAST_EDGE_HOVER.store(new_val, Ordering::Relaxed);
     }
@@ -3193,6 +3221,9 @@ fn setup_dock_edge_watchdog(app_handle: AppHandle) {
         }
         let fg_fs = CURRENT_FOREGROUND_FULLSCREEN.load(Ordering::Relaxed);
         update_dock_interaction(&app_handle, pt, now_ms(), fg_fs);
+        if crate::multi_monitor::dock_edge_pending() {
+            crate::multi_monitor::update_cursor(&app_handle, pt, now_ms());
+        }
     });
 }
 
@@ -3816,6 +3847,7 @@ pub fn sync_overlays(app: &AppHandle) {
         if let Ok(hwnd) = ov_win.hwnd() {
             re_assert_topmost(hwnd);
         }
+        let _ = ov_win.show();
     }
 }
 
@@ -3999,8 +4031,13 @@ fn lock_dock_appbar() -> std::sync::MutexGuard<'static, ()> {
 }
 
 pub fn disable_dock_appbar(window: tauri::WebviewWindow) {
-    let _guard = lock_dock_appbar();
     let _ = window.hide();
+    release_dock_appbar(&window);
+}
+
+/// Give the bottom work area back without hiding the Smart/Peek dock.
+pub fn release_dock_appbar(window: &tauri::WebviewWindow) {
+    let _guard = lock_dock_appbar();
     if let Ok(hwnd) = window.hwnd() {
         unregister_appbar_native(hwnd);
     }
@@ -4009,7 +4046,10 @@ pub fn disable_dock_appbar(window: tauri::WebviewWindow) {
 
 fn register_dock_appbar_inner(window: tauri::WebviewWindow, attempt: i32) {
     // Registration retries may outlive a settings change that disabled the dock.
-    if !crate::utils::dock_enabled() {
+    if !crate::utils::dock_enabled()
+        || get_setting_str(window.app_handle(), "bloom-dock-mode").as_deref() != Some("fixed")
+        || !crate::multi_monitor::selected(window.app_handle(), "dock", 1)
+    {
         return;
     }
     if let Ok(Some(monitor)) = window.app_handle().primary_monitor() {
@@ -4040,7 +4080,10 @@ fn register_dock_appbar_inner(window: tauri::WebviewWindow, attempt: i32) {
         // Serialize with disable_dock_appbar, then check the setting again.
         // A pending registration must not outlive a dock-disable request.
         let _guard = lock_dock_appbar();
-        if !crate::utils::dock_enabled() {
+        if !crate::utils::dock_enabled()
+            || get_setting_str(window.app_handle(), "bloom-dock-mode").as_deref() != Some("fixed")
+            || !crate::multi_monitor::selected(window.app_handle(), "dock", 1)
+        {
             return;
         }
 
@@ -4510,6 +4553,7 @@ fn reposition_all_windows(app_handle: &AppHandle) {
             if get_setting_str(app_handle, "bloom-dock-mode").as_deref() == Some("fixed") {
                 register_dock_appbar(dock_win);
             } else {
+                release_dock_appbar(&dock_win);
                 // Auto-hide mode: reposition dock at bottom of screen
                 reposition_autohide_dock(app_handle, dock_win);
             }

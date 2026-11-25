@@ -7,18 +7,25 @@ export const radiusSettings = {
 	brightness: { key: "bloom-brightness-radius", default: 18, max: 40 }
 } as const;
 
+export const GLOBAL_RADIUS_KEY = "bloom-corner-radius";
+
 export type RadiusPart = keyof typeof radiusSettings;
 export type Radii = Record<RadiusPart, number>;
 export const radiusParts = Object.keys(radiusSettings) as RadiusPart[];
 
 export function readRadius(part: RadiusPart, raw: unknown): number {
-	const { max } = radiusSettings[part];
+	void part;
 	const value = Number(raw);
 	return raw == null || !Number.isFinite(value)
-		? radiusSettings[part].default
-		: Math.max(0, Math.min(max, Math.round(value)));
+		? 18
+		: Math.max(0, Math.min(60, Math.round(value)));
+}
+
+export function allRadii(raw: unknown): Radii {
+	const radius = readRadius("notch", raw);
+	return Object.fromEntries(radiusParts.map((part) => [part, radius])) as Radii;
 }
 
 export function loadLocalRadii(): Radii {
-	return Object.fromEntries(radiusParts.map((part) => [part, readRadius(part, localStorage.getItem(radiusSettings[part].key))])) as Radii;
+	return allRadii(localStorage.getItem(GLOBAL_RADIUS_KEY) ?? localStorage.getItem("bloom-notch-radius"));
 }

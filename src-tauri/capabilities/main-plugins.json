@@ -1,0 +1,12 @@
+{
+	"$schema": "../gen/schemas/desktop-schema.json",
+	"identifier": "main-plugins",
+	"description": "Plugin permissions used by the notch windows",
+	"windows": ["main", "main-secondary", "main-display-*"],
+	"permissions": [
+		"opener:default",
+		"autostart:default",
+		"drag:default",
+		"clipboard-manager:allow-write-text"
+	]
+}

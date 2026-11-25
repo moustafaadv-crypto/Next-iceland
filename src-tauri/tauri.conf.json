@@ -1,12 +1,12 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "Bloom Custom",
-  "version": "3.10.1-custom.5",
+  "version": "3.10.1-custom.8",
   "identifier": "com.bloomcustom.desktop",
   "build": {
-    "beforeDevCommand": "npm run dev",
+    "beforeDevCommand": "bun run dev",
     "devUrl": "http://localhost:1420",
-    "beforeBuildCommand": "npm run build",
+    "beforeBuildCommand": "bun run build",
     "frontendDist": "../dist"
   },
   "app": {
@@ -102,6 +102,7 @@
   },
   "bundle": {
     "active": true,
+    "useLocalToolsDir": true,
     "createUpdaterArtifacts": false,
     "targets": ["nsis"],
     "publisher": "Bloom Custom",

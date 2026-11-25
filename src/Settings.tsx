@@ -233,7 +233,6 @@ function SettingsApp() {
 							handleBrightnessChange={settings.handleBrightnessChange}
 							cornersEnabled={settings.cornersEnabled}
 							radii={settings.radii}
-							handleRadiusChange={settings.handleRadiusChange}
 							handleAllRadiusChange={settings.handleAllRadiusChange}
 							toggleCorners={settings.toggleCorners}
 							edgeShineEnabled={settings.edgeShineEnabled}
@@ -250,6 +249,8 @@ function SettingsApp() {
 							toggleNotchBatteryPercentage={settings.toggleNotchBatteryPercentage}
 							notchBluetoothIndicator={settings.notchBluetoothIndicator}
 							toggleNotchBluetoothIndicator={settings.toggleNotchBluetoothIndicator}
+							keyboardIndicator={settings.keyboardIndicator}
+							toggleKeyboardIndicator={settings.toggleKeyboardIndicator}
 							notchMode={settings.notchMode}
 							setNotchModeValue={settings.setNotchModeValue}
 							notchDisplays={settings.notchDisplays}
@@ -262,8 +263,6 @@ function SettingsApp() {
 							handleNotchCardScaleChange={settings.handleNotchCardScaleChange}
 							notchWidths={settings.notchWidths}
 							handleNotchWidthChange={settings.handleNotchWidthChange}
-							radii={settings.radii}
-							handleRadiusChange={settings.handleRadiusChange}
 							calendarMondayFirst={settings.calendarMondayFirst}
 							toggleCalendarMondayFirst={settings.toggleCalendarMondayFirst}
 							calendarEnabled={settings.calendarEnabled}
@@ -316,8 +315,6 @@ function SettingsApp() {
 							setDockDisplaysValue={settings.setDockDisplaysValue}
 							dockFullscreenAutoHide={settings.dockFullscreenAutoHide}
 							toggleDockFullscreenAutoHide={settings.toggleDockFullscreenAutoHide}
-							radii={settings.radii}
-							handleRadiusChange={settings.handleRadiusChange}
 							dockEdgeDelay={settings.dockEdgeDelay}
 							handleDockEdgeDelayChange={settings.handleDockEdgeDelayChange}
 							dockPreviewEnabled={settings.dockPreviewEnabled}
@@ -362,8 +359,10 @@ function SettingsApp() {
 							brightnessOverlayEnabled={settings.brightnessOverlayEnabled}
 							toggleBrightnessOverlay={settings.toggleBrightnessOverlay}
 							brightnessEdgeEnabled={settings.brightnessEdgeEnabled}
-							radii={settings.radii}
-							handleRadiusChange={settings.handleRadiusChange}
+							overlayEdgeDelay={settings.overlayEdgeDelay}
+							handleOverlayEdgeDelayChange={settings.handleOverlayEdgeDelayChange}
+							volumeWheelStep={settings.volumeWheelStep}
+							handleVolumeWheelStepChange={settings.handleVolumeWheelStepChange}
 							toggleBrightnessEdge={settings.toggleBrightnessEdge}
 						/>
 					)}

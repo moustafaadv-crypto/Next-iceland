@@ -10,7 +10,7 @@
 //! show their status and can be removed, but aren't connected from here.
 
 use serde::Serialize;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::mpsc::{channel, Sender};
 use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
@@ -300,6 +300,33 @@ fn audio_filters() -> HashMap<GUID, Vec<String>> {
     filters
 }
 
+/// A paired audio endpoint can remain reported as AEP-connected after its
+/// driver becomes unplugged. Active MMDevice endpoints are the live signal.
+fn active_audio_containers() -> HashSet<GUID> {
+    let mut active = HashSet::new();
+    unsafe {
+        let Ok(enumerator) =
+            CoCreateInstance::<_, IMMDeviceEnumerator>(&MMDeviceEnumerator, None, CLSCTX_ALL)
+        else {
+            return active;
+        };
+        let Ok(endpoints) = enumerator.EnumAudioEndpoints(eAll, DEVICE_STATE_ACTIVE) else {
+            return active;
+        };
+        for i in 0..endpoints.GetCount().unwrap_or(0) {
+            if let Ok(container) = endpoints
+                .Item(i)
+                .and_then(|endpoint| endpoint.OpenPropertyStore(STGM_READ))
+                .and_then(|store| store.GetValue(&PKEY_Device_ContainerId))
+                .and_then(|value| PropVariantToGUID(&value))
+            {
+                active.insert(container);
+            }
+        }
+    }
+    active
+}
+
 /// Sends a one-shot reconnect or disconnect to a Bluetooth audio filter.
 /// Fails for filters that aren't Bluetooth audio.
 fn send_oneshot(filter_id: &str, connect: bool) -> windows::core::Result<()> {
@@ -339,6 +366,8 @@ static CONTAINERS: Mutex<Option<HashMap<String, GUID>>> = Mutex::new(None);
 fn list_sync() -> Vec<BtDevice> {
     com_init();
     let audio = audio_filters();
+    let active_audio = active_audio_containers();
+    let mut active_audio_names = HashSet::new();
     let mut by_container: HashMap<GUID, BtDevice> = HashMap::new();
     let mut unknown_container = Vec::new();
     let mut containers = HashMap::new();
@@ -351,9 +380,15 @@ fn list_sync() -> Vec<BtDevice> {
         ) {
             let Ok(id) = info.Id() else { continue };
             let name = info.Name().map(|n| n.to_string()).unwrap_or_default();
-            let connected = prop::<bool>(&info, PROP_CONNECTED).unwrap_or(false);
+            let mut connected = prop::<bool>(&info, PROP_CONNECTED).unwrap_or(false);
             let container = prop::<GUID>(&info, PROP_CONTAINER);
             let (kind, form) = device_type(&id);
+            if kind == "audio" && container.is_some_and(|c| active_audio.contains(&c)) {
+                active_audio_names.insert(name.to_lowercase());
+            }
+            if kind == "audio" && container.is_some_and(|c| audio.contains_key(&c)) {
+                connected &= container.is_some_and(|c| active_audio.contains(&c));
+            }
             let device = BtDevice {
                 id: id.to_string(),
                 name,
@@ -418,6 +453,12 @@ fn list_sync() -> Vec<BtDevice> {
         }
     }
     let mut devices = merged;
+    for device in &mut devices {
+        if device.kind == "audio" && device.can_connect && !active_audio_names.contains(&device.name.to_lowercase()) {
+            device.connected = false;
+            device.battery = None;
+        }
+    }
     devices.sort_by(|a, b| {
         b.connected
             .cmp(&a.connected)

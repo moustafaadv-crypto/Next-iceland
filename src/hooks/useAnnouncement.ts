@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import { useSettingsSync } from "./useSettingsSync";
+import { settingHandler, useSettingsSync } from "./useSettingsSync";
 
 export interface Announcement {
 	id: string;
@@ -106,7 +106,10 @@ export function useAnnouncement() {
 
 	// Dismissal from any window (notch close button or settings banner).
 	useSettingsSync({
-		"bloom-announcement-dismissed": (value) => setDismissed(announcement?.id === value)
+		"bloom-announcement-dismissed": settingHandler(
+			(value) => setDismissed(announcement?.id === value),
+			() => setDismissed(false)
+		)
 	});
 
 	const dismiss = useCallback(() => {

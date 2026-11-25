@@ -1,6 +1,6 @@
 # Bloom Settings Reference
 
-All settings are stored in `settings.json` in the app config directory (`%APPDATA%/bloom/`). The file is a flat JSON object with `bloom-` prefixed keys. Bloom watches this file for external changes and applies them in real-time.
+All settings are stored in `settings.json` in the app config directory (`%APPDATA%/com.bloomcustom.desktop/`). The file is a flat JSON object with `bloom-` prefixed keys. Bloom watches this file for external changes and applies them in real-time.
 
 ## Quick Start
 
@@ -17,6 +17,8 @@ Edit `settings.json` with any text editor while Bloom is running. Changes are ap
 
 ## Settings Keys
 
+`bloom-corner-radius` (`"0"`–`"60"`, default `"18"`) sets one shared corner radius for the screen corners, notch, expanded card, dock, and overlays. Older individual radius keys are read only as a migration fallback.
+
 ### Dock
 
 | Key                                | Type                             | Default       | Description                                                                                                                                                                      |
@@ -24,7 +26,7 @@ Edit `settings.json` with any text editor while Bloom is running. Changes are ap
 | `bloom-dock-enabled`               | `"true"` / `"false"`             | `"true"`      | Show or hide the Bloom Dock (taskbar replacement).                                                                                                                               |
 | `bloom-dock-mode`                  | `"fixed"` / `"smart"` / `"peek"` | `"smart"`     | Dock visibility behavior. **fixed** = always visible as AppBar. **smart** = auto-hide when overlapped by fullscreen apps. **peek** = hidden until cursor approaches bottom edge. |
 | `bloom-dock-displays`              | comma-separated screen numbers  | `"primary"`   | Show the dock on selected connected screens, e.g. `"1,3"`. Legacy `"primary"` and `"both"` values still work. |
-| `bloom-dock-edge-delay`            | milliseconds `"0"`–`"2000"`      | `"200"`       | In smart/peek mode, how long the cursor must rest against the bottom screen edge before the dock appears. `"0"` reveals instantly.                                               |
+| `bloom-dock-edge-delay`            | milliseconds `"0"`–`"2000"`      | `"100"`       | In smart/peek mode, how long the cursor must rest against the bottom screen edge before the dock appears. `"0"` reveals instantly.                                               |
 | `bloom-dock-preview-enabled`       | `"true"` / `"false"`             | `"true"`      | Show window thumbnail previews when hovering dock icons.                                                                                                                         |
 | `bloom-dock-icon-only`             | `"true"` / `"false"`             | `"false"`     | Minimal icon-only style (no background/padding around icons).                                                                                                                    |
 | `bloom-dock-separator-enabled`     | `"true"` / `"false"`             | `"true"`      | Show a divider between pinned and unpinned dock apps when unpinned apps are present. Unpinned apps remain on the right when disabled.                                            |
@@ -49,8 +51,9 @@ Edit `settings.json` with any text editor while Bloom is running. Changes are ap
 | `bloom-notch-width-device` | `"0.7"`–`"1.5"` | `"1"` | Width multiplier for device alerts. |
 | `bloom-notch-width-music` | `"0.7"`–`"1.5"` | `"1"` | Width multiplier for the music notch. |
 | `bloom-notch-battery-indicator` | `"true"` / `"false"` | `"true"` | Show the computer battery icon beside the compact notch clock when a battery is present. The icon shows charging state. |
-| `bloom-notch-battery-percentage` | `"true"` / `"false"` | `"false"` | Show charge percentage beside the compact battery icon. |
+| `bloom-notch-battery-percentage` | `"true"` / `"false"` | `"false"` | Show charge percentage beside the battery icon in the closed and open notch. |
 | `bloom-notch-bluetooth-indicator` | `"true"` / `"false"` | `"true"` | Show a Bluetooth icon beside the clock while at least one Bluetooth device is connected. |
+| `bloom-keyboard-indicator` | `"true"` / `"false"` | `"true"` | Show the active keyboard layout before the notch clock; click to select an installed layout. |
 | `bloom-notch-edge-delay` | milliseconds `"0"`–`"2000"`      | `"200"`   | In smart/peek mode, how long the cursor must rest against the top screen edge before the notch peeks. `"0"` reveals instantly. |
 
 ### Weather
@@ -104,6 +107,8 @@ Edit `settings.json` with any text editor while Bloom is running. Changes are ap
 | `bloom-volume-overlay-enabled`     | `"true"` / `"false"` | `"true"` | Show Bloom volume HUD when volume changes (replaces native Windows OSD). |
 | `bloom-overlay-displays`           | comma-separated screen numbers | `"primary"` | Show the HUDs on selected connected screens. Legacy `"primary"` and `"both"` values still work. |
 | `bloom-volume-side`                | `"left"` / `"right"` | `"left"` | Choose the volume HUD edge; brightness uses the other edge. |
+| `bloom-overlay-edge-delay` | milliseconds `"0"`–`"800"` | `"0"` | Shared edge hover delay for volume and brightness. |
+| `bloom-volume-wheel-step` | percentage points `"1"`–`"10"` | `"2"` | Volume change per wheel notch on the HUD. |
 | `bloom-volume-edge-enabled`        | `"true"` / `"false"` | `"true"` | Trigger volume HUD by hovering the left screen edge.                     |
 | `bloom-brightness-overlay-enabled` | `"true"` / `"false"` | `"true"` | Show Bloom brightness HUD when brightness changes.                       |
 | `bloom-brightness-edge-enabled`    | `"true"` / `"false"` | `"true"` | Trigger brightness HUD by hovering the right screen edge.                |
@@ -194,15 +199,15 @@ UI re-renders with new values
 
 ```powershell
 # PowerShell: switch dock to smart mode
-$json = Get-Content "$env:APPDATA\bloom\settings.json" | ConvertFrom-Json
+$json = Get-Content "$env:APPDATA\com.bloomcustom.desktop\settings.json" | ConvertFrom-Json
 $json.'bloom-dock-mode' = 'smart'
-$json | ConvertTo-Json | Set-Content "$env:APPDATA\bloom\settings.json"
+$json | ConvertTo-Json | Set-Content "$env:APPDATA\com.bloomcustom.desktop\settings.json"
 ```
 
 ```python
 # Python: disable dock
 import json, os
-path = os.path.join(os.environ['APPDATA'], 'bloom', 'settings.json')
+path = os.path.join(os.environ['APPDATA'], 'com.bloomcustom.desktop', 'settings.json')
 with open(path) as f: settings = json.load(f)
 settings['bloom-dock-enabled'] = 'false'
 with open(path, 'w') as f: json.dump(settings, f)

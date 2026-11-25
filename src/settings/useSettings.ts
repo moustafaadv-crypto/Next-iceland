@@ -4,7 +4,7 @@ import { listen, emit } from "@tauri-apps/api/event";
 import { enable, disable, isEnabled } from "@tauri-apps/plugin-autostart";
 import { getVersion } from "@tauri-apps/api/app";
 import type { UpdateCheckResult } from "../updater";
-import { useSettingsSync } from "../hooks/useSettingsSync";
+import { settingHandler, settingState, useSettingsSync } from "../hooks/useSettingsSync";
 import { reloadIfMirrorWasStale } from "../hooks/settingsMirror";
 import { hexToHsl } from "../theme";
 import { waitForPendingSaves } from "./pendingSaves";
@@ -16,7 +16,7 @@ import {
 	DEFAULT_ENABLED_FOLDERS
 } from "../dockExtras";
 import type { WidgetConfig } from "./types";
-import { loadLocalRadii, radiusParts, radiusSettings, readRadius, type RadiusPart } from "../radiusSettings";
+import { allRadii, GLOBAL_RADIUS_KEY, loadLocalRadii } from "../radiusSettings";
 import { notchWidthKey, readNotchWidth, type NotchWidthMode } from "../notchWidths";
 export type { NotchWidthMode } from "../notchWidths";
 
@@ -60,8 +60,9 @@ export function useSettings() {
 	);
 	const [musicModeEnabled, setMusicModeEnabled] = useState(true);
 	const [notchRememberPanel, setNotchRememberPanel] = useState(
-		() => (localStorage.getItem("bloom-notch-remember-panel") ??
-			localStorage.getItem("bloom-notch-click-to-open")) !== "false"
+		() =>
+			(localStorage.getItem("bloom-notch-remember-panel") ??
+				localStorage.getItem("bloom-notch-click-to-open")) !== "false"
 	);
 	const [notchDefaultPanel, setNotchDefaultPanel] = useState<NotchPanelChoice>(() =>
 		asPanelChoice(localStorage.getItem("bloom-notch-default-panel"))
@@ -80,9 +81,17 @@ export function useSettings() {
 	const [brightnessEdgeEnabled, setBrightnessEdgeEnabled] = useState(
 		() => localStorage.getItem("bloom-brightness-edge-enabled") !== "false"
 	);
-	const [volumeSide, setVolumeSide] = useState(() => localStorage.getItem("bloom-volume-side") === "right" ? "right" : "left");
-	const [overlayDisplays, setOverlayDisplays] = useState(() =>
-		localStorage.getItem("bloom-overlay-displays") ?? "primary"
+	const [volumeSide, setVolumeSide] = useState(() =>
+		localStorage.getItem("bloom-volume-side") === "right" ? "right" : "left"
+	);
+	const [overlayDisplays, setOverlayDisplays] = useState(
+		() => localStorage.getItem("bloom-overlay-displays") ?? "primary"
+	);
+	const [overlayEdgeDelay, setOverlayEdgeDelay] = useState(() =>
+		Number(localStorage.getItem("bloom-overlay-edge-delay") ?? 0)
+	);
+	const [volumeWheelStep, setVolumeWheelStep] = useState(() =>
+		Number(localStorage.getItem("bloom-volume-wheel-step") ?? 2)
 	);
 	const [mediaAmbienceEnabled, setMediaAmbienceEnabled] = useState(true);
 	const [mediaCompactGlowEnabled, setMediaCompactGlowEnabled] = useState(true);
@@ -110,6 +119,9 @@ export function useSettings() {
 	);
 	const [notchBluetoothIndicator, setNotchBluetoothIndicator] = useState(
 		() => localStorage.getItem("bloom-notch-bluetooth-indicator") !== "false"
+	);
+	const [keyboardIndicator, setKeyboardIndicator] = useState(
+		() => localStorage.getItem("bloom-keyboard-indicator") !== "false"
 	);
 	const [tempUnitFahrenheit, setTempUnitFahrenheit] = useState(false);
 	const [cityName, setCityName] = useState("");
@@ -166,19 +178,23 @@ export function useSettings() {
 		const raw = localStorage.getItem("bloom-dock-mode") || "smart";
 		return raw === "auto-hide" ? "smart" : raw;
 	});
-	const [dockDisplays, setDockDisplays] = useState(() =>
-		localStorage.getItem("bloom-dock-displays") ?? "primary"
+	const [dockDisplays, setDockDisplays] = useState(
+		() => localStorage.getItem("bloom-dock-displays") ?? "primary"
 	);
-	const [dockFullscreenAutoHide, setDockFullscreenAutoHide] = useState(() => localStorage.getItem("bloom-dock-fullscreen-autohide") !== "false");
+	const [dockFullscreenAutoHide, setDockFullscreenAutoHide] = useState(
+		() => localStorage.getItem("bloom-dock-fullscreen-autohide") !== "false"
+	);
 	const [dockEdgeDelay, setDockEdgeDelay] = useState(() => {
 		const val = localStorage.getItem("bloom-dock-edge-delay");
-		return val !== null ? parseInt(val) : 200;
+		return val !== null ? parseInt(val) : 100;
 	});
 	const [notchMode, setNotchMode] = useState("fixed");
-	const [notchDisplays, setNotchDisplays] = useState(() =>
-		localStorage.getItem("bloom-notch-displays") ?? "primary"
+	const [notchDisplays, setNotchDisplays] = useState(
+		() => localStorage.getItem("bloom-notch-displays") ?? "primary"
 	);
-	const [notchFullscreenAutoHide, setNotchFullscreenAutoHide] = useState(() => localStorage.getItem("bloom-notch-fullscreen-autohide") !== "false");
+	const [notchFullscreenAutoHide, setNotchFullscreenAutoHide] = useState(
+		() => localStorage.getItem("bloom-notch-fullscreen-autohide") !== "false"
+	);
 	const [notchEdgeDelay, setNotchEdgeDelay] = useState(() => {
 		const val = localStorage.getItem("bloom-notch-edge-delay");
 		return val !== null ? parseInt(val) : 200;
@@ -257,8 +273,11 @@ export function useSettings() {
 			apply(getVal("bloom-notch-devices-enabled"), setDevicesPanelEnabled, readBool);
 			apply(getVal("bloom-timer-sound-enabled"), setTimerSoundEnabled, readBool);
 			apply(getVal("bloom-music-mode-enabled"), setMusicModeEnabled, readBool);
-			apply(getVal("bloom-notch-remember-panel") ?? getVal("bloom-notch-click-to-open"),
-				setNotchRememberPanel, readBool);
+			apply(
+				getVal("bloom-notch-remember-panel") ?? getVal("bloom-notch-click-to-open"),
+				setNotchRememberPanel,
+				readBool
+			);
 			apply(getVal("bloom-notch-default-panel"), setNotchDefaultPanel, asPanelChoice);
 			apply(getVal("bloom-music-compact-notch"), setMusicCompactNotch, readBool);
 			apply(getVal("bloom-shelf-persist"), setShelfPersist, readBool);
@@ -272,8 +291,10 @@ export function useSettings() {
 			setNotchBatteryIndicator(getVal("bloom-notch-battery-indicator") !== "false");
 			setNotchBatteryPercentage(getVal("bloom-notch-battery-percentage") === "true");
 			setNotchBluetoothIndicator(getVal("bloom-notch-bluetooth-indicator") !== "false");
-			setRadii(Object.fromEntries(radiusParts.map((part) => [part,
-				readRadius(part, getVal(radiusSettings[part].key))])) as typeof radii);
+			setKeyboardIndicator(getVal("bloom-keyboard-indicator") !== "false");
+			setRadii(allRadii(getVal(GLOBAL_RADIUS_KEY) ?? getVal("bloom-notch-radius")));
+			setOverlayEdgeDelay(Number(getVal("bloom-overlay-edge-delay") ?? 0));
+			setVolumeWheelStep(Number(getVal("bloom-volume-wheel-step") ?? 2));
 			setEdgeShineEnabled(getVal("bloom-edge-shine-enabled") !== "false");
 			apply(getVal("bloom-time-format-24h"), setTimeFormat24h, readBool);
 			apply(getVal("bloom-show-update-indicator"), setShowUpdateIndicator, readBool);
@@ -303,9 +324,11 @@ export function useSettings() {
 			apply(getVal("bloom-notch-displays"), setNotchDisplays, (v) => v);
 			setNotchFullscreenAutoHide(getVal("bloom-notch-fullscreen-autohide") !== "false");
 			apply(getVal("bloom-notch-edge-delay"), setNotchEdgeDelay, parseInt);
-			setNotchCardScales(Object.fromEntries(
-				NOTCH_CARDS.map((card) => [card, readCardScale(getVal(cardScaleKey(card)))])
-			) as Record<NotchCard, number>);
+			setNotchCardScales(
+				Object.fromEntries(
+					NOTCH_CARDS.map((card) => [card, readCardScale(getVal(cardScaleKey(card)))])
+				) as Record<NotchCard, number>
+			);
 			setNotchWidths({
 				resting: readNotchWidth(getVal(notchWidthKey("resting"))),
 				device: readNotchWidth(getVal(notchWidthKey("device"))),
@@ -379,7 +402,10 @@ export function useSettings() {
 
 	// Coordinates only need the backend settings file. Keep them out of the
 	// browser's localStorage mirror while preserving the same queued/error path.
-	const saveLocation = (key: "bloom-weather-lat" | "bloom-weather-lon", value: string | null): Promise<boolean> => {
+	const saveLocation = (
+		key: "bloom-weather-lat" | "bloom-weather-lon",
+		value: string | null
+	): Promise<boolean> => {
 		const operation = saveQueue.current.then(async () => {
 			if (saveFailed.current) return false;
 			try {
@@ -426,76 +452,113 @@ export function useSettings() {
 		getVersion()
 			.then((ver) => setAppVersion(ver || "3.1.2"))
 			.catch(() => setAppVersion("3.1.2"));
-
 	}, []);
 
 	// ── Sync settings from other windows ──
 	useSettingsSync({
-		"bloom-dock-mode": setDockMode,
-		"bloom-dock-displays": setDockDisplays,
-		"bloom-dock-fullscreen-autohide": setDockFullscreenAutoHide,
-		"bloom-dock-edge-delay": setDockEdgeDelay,
-		"bloom-notch-mode": setNotchMode,
-		"bloom-notch-displays": setNotchDisplays,
-		"bloom-notch-battery-indicator": setNotchBatteryIndicator,
-		"bloom-notch-battery-percentage": setNotchBatteryPercentage,
-		"bloom-notch-bluetooth-indicator": setNotchBluetoothIndicator,
-		"bloom-overlay-displays": setOverlayDisplays,
-		"bloom-volume-side": setVolumeSide,
-		"bloom-notch-fullscreen-autohide": setNotchFullscreenAutoHide,
-		"bloom-notch-edge-delay": setNotchEdgeDelay,
-		...Object.fromEntries(NOTCH_CARDS.map((card) => [cardScaleKey(card), (value: unknown) =>
-			setNotchCardScales((current) => ({ ...current, [card]: readCardScale(String(value)) }))])),
-		...Object.fromEntries((["resting", "device", "music"] as NotchWidthMode[]).map((mode) =>
-			[notchWidthKey(mode), (value: unknown) => setNotchWidths((current) => ({ ...current, [mode]: readNotchWidth(value) }))])),
-		"bloom-dock-enabled": setDockEnabled,
-		"bloom-dock-icon-only": setDockIconOnly,
-		"bloom-dock-separator-enabled": setDockSeparatorEnabled,
-		"bloom-start-icon": setStartIcon,
-		"bloom-dock-preview-enabled": setDockPreviewEnabled,
-		"bloom-dock-adaptive": setDockAdaptive,
-		"bloom-dock-win-number-enabled": setDockWinNumberEnabled,
-		"bloom-dock-extras-position": setDockExtrasPosition,
-		"bloom-dock-extras-drives": setDockExtrasDrives,
-		"bloom-dock-extras-recycle-bin": setDockExtrasRecycleBin,
-		"bloom-dock-task-view": setDockTaskView,
-		"bloom-dock-extras-hidden-drives": setDockExtrasHiddenDrives,
-		"bloom-dock-extras-folders": setDockExtrasFolders,
-		"bloom-dock-extras-custom-folders": setDockExtrasCustomFolders,
-		"bloom-weather-enabled": setWeatherEnabled,
-		"bloom-calendar-enabled": setCalendarEnabled,
-		"bloom-calendar-monday-first": setCalendarMondayFirst,
-		"bloom-notch-command-center-enabled": setControlsPanelEnabled,
-		"bloom-notch-devices-enabled": setDevicesPanelEnabled,
-		"bloom-timer-sound-enabled": setTimerSoundEnabled,
-		"bloom-music-mode-enabled": setMusicModeEnabled,
-		"bloom-notch-remember-panel": setNotchRememberPanel,
-		"bloom-notch-default-panel": (v: unknown) =>
-			setNotchDefaultPanel(asPanelChoice(v)),
-		"bloom-music-compact-notch": setMusicCompactNotch,
-		"bloom-media-ambience-enabled": setMediaAmbienceEnabled,
-		"bloom-media-compact-glow-enabled": setMediaCompactGlowEnabled,
-		"bloom-media-layout": setMediaLayout,
-		"bloom-corners-enabled": setCornersEnabled,
-		...Object.fromEntries(radiusParts.map((part) => [radiusSettings[part].key, (value: unknown) =>
-			setRadii((current) => ({ ...current, [part]: readRadius(part, value) }))])),
-		"bloom-edge-shine-enabled": setEdgeShineEnabled,
-		"bloom-show-update-indicator": setShowUpdateIndicator,
-		"bloom-time-format-24h": setTimeFormat24h,
-		"bloom-low-battery-threshold": setLowBatteryThreshold,
-		"bloom-scale": setScale,
-		"bloom-temp-unit": (v) => setTempUnitFahrenheit(v === "fahrenheit"),
-		"bloom-auto-update": setAutoUpdate,
-		"bloom-volume-overlay-enabled": setVolumeOverlayEnabled,
-		"bloom-volume-edge-enabled": setVolumeEdgeEnabled,
-		"bloom-brightness-overlay-enabled": setBrightnessOverlayEnabled,
-		"bloom-brightness-edge-enabled": setBrightnessEdgeEnabled,
-		"bloom-theme-mode": setThemeMode,
-		"bloom-theme-color": setThemeColor,
-		"bloom-theme-opacity": setThemeOpacity,
-		"bloom-theme-saturation": setThemeSaturation,
-		"bloom-theme-brightness": setThemeBrightness,
-		"bloom-weather-city": (v) => setCityName(v || "")
+		"bloom-dock-mode": settingState(setDockMode, "smart"),
+		"bloom-dock-displays": settingState(setDockDisplays, "primary"),
+		"bloom-dock-fullscreen-autohide": settingState(setDockFullscreenAutoHide, true),
+		"bloom-dock-edge-delay": settingState(setDockEdgeDelay, 100),
+		"bloom-notch-mode": settingState(setNotchMode, "fixed"),
+		"bloom-notch-displays": settingState(setNotchDisplays, "primary"),
+		"bloom-notch-battery-indicator": settingState(setNotchBatteryIndicator, true),
+		"bloom-notch-battery-percentage": settingState(setNotchBatteryPercentage, false),
+		"bloom-notch-bluetooth-indicator": settingState(setNotchBluetoothIndicator, true),
+		"bloom-keyboard-indicator": settingState(setKeyboardIndicator, true),
+		"bloom-overlay-displays": settingState(setOverlayDisplays, "primary"),
+		"bloom-overlay-edge-delay": settingState(setOverlayEdgeDelay, 0),
+		"bloom-volume-wheel-step": settingState(setVolumeWheelStep, 2),
+		"bloom-volume-side": settingState(setVolumeSide, "left"),
+		"bloom-notch-fullscreen-autohide": settingState(setNotchFullscreenAutoHide, true),
+		"bloom-notch-edge-delay": settingState(setNotchEdgeDelay, 200),
+		...Object.fromEntries(
+			NOTCH_CARDS.map((card) => [
+				cardScaleKey(card),
+				settingHandler(
+					(value: unknown) =>
+						setNotchCardScales((current) => ({
+							...current,
+							[card]: readCardScale(String(value))
+						})),
+					() =>
+						setNotchCardScales((current) => ({
+							...current,
+							[card]: readCardScale(null)
+						}))
+				)
+			])
+		),
+		...Object.fromEntries(
+			(["resting", "device", "music"] as NotchWidthMode[]).map((mode) => [
+				notchWidthKey(mode),
+				settingHandler(
+					(value: unknown) =>
+						setNotchWidths((current) => ({ ...current, [mode]: readNotchWidth(value) })),
+					() => setNotchWidths((current) => ({ ...current, [mode]: readNotchWidth(null) }))
+				)
+			])
+		),
+		"bloom-dock-enabled": settingState(setDockEnabled, true),
+		"bloom-dock-icon-only": settingState(setDockIconOnly, false),
+		"bloom-dock-separator-enabled": settingState(setDockSeparatorEnabled, true),
+		"bloom-start-icon": settingState(setStartIcon, "default"),
+		"bloom-dock-preview-enabled": settingState(setDockPreviewEnabled, true),
+		"bloom-dock-adaptive": settingState(setDockAdaptive, false),
+		"bloom-dock-win-number-enabled": settingState(setDockWinNumberEnabled, true),
+		"bloom-dock-extras-position": settingState(setDockExtrasPosition, "off"),
+		"bloom-dock-extras-drives": settingState(setDockExtrasDrives, true),
+		"bloom-dock-extras-recycle-bin": settingState(setDockExtrasRecycleBin, true),
+		"bloom-dock-task-view": settingState(setDockTaskView, false),
+		"bloom-dock-extras-hidden-drives": settingState(setDockExtrasHiddenDrives, ""),
+		"bloom-dock-extras-folders": settingState(setDockExtrasFolders, DEFAULT_ENABLED_FOLDERS),
+		"bloom-dock-extras-custom-folders": settingState(setDockExtrasCustomFolders, "[]"),
+		"bloom-weather-enabled": settingState(setWeatherEnabled, true),
+		"bloom-calendar-enabled": settingState(setCalendarEnabled, true),
+		"bloom-calendar-monday-first": settingState(setCalendarMondayFirst, false),
+		"bloom-notch-command-center-enabled": settingState(setControlsPanelEnabled, true),
+		"bloom-notch-devices-enabled": settingState(setDevicesPanelEnabled, false),
+		"bloom-timer-sound-enabled": settingState(setTimerSoundEnabled, true),
+		"bloom-music-mode-enabled": settingState(setMusicModeEnabled, true),
+		"bloom-notch-remember-panel": settingHandler(setNotchRememberPanel, () =>
+			setNotchRememberPanel(localStorage.getItem("bloom-notch-click-to-open") !== "false")
+		),
+		"bloom-notch-default-panel": settingHandler(
+			(v: unknown) => setNotchDefaultPanel(asPanelChoice(v)),
+			() => setNotchDefaultPanel(asPanelChoice(null))
+		),
+		"bloom-music-compact-notch": settingState(setMusicCompactNotch, true),
+		"bloom-media-ambience-enabled": settingState(setMediaAmbienceEnabled, true),
+		"bloom-media-compact-glow-enabled": settingState(setMediaCompactGlowEnabled, true),
+		"bloom-media-layout": settingState(setMediaLayout, "classic"),
+		"bloom-corners-enabled": settingState(setCornersEnabled, false),
+		[GLOBAL_RADIUS_KEY]: settingHandler(
+			(value: unknown) => setRadii(allRadii(value)),
+			() => setRadii(allRadii(localStorage.getItem("bloom-notch-radius")))
+		),
+		"bloom-edge-shine-enabled": settingState(setEdgeShineEnabled, true),
+		"bloom-show-update-indicator": settingState(setShowUpdateIndicator, true),
+		"bloom-time-format-24h": settingState(setTimeFormat24h, false),
+		"bloom-low-battery-threshold": settingState(setLowBatteryThreshold, 20),
+		"bloom-scale": settingState(setScale, 1),
+		"bloom-temp-unit": settingHandler(
+			(v) => setTempUnitFahrenheit(v === "fahrenheit"),
+			() => setTempUnitFahrenheit(false)
+		),
+		"bloom-auto-update": settingState(setAutoUpdate, false),
+		"bloom-volume-overlay-enabled": settingState(setVolumeOverlayEnabled, true),
+		"bloom-volume-edge-enabled": settingState(setVolumeEdgeEnabled, true),
+		"bloom-brightness-overlay-enabled": settingState(setBrightnessOverlayEnabled, true),
+		"bloom-brightness-edge-enabled": settingState(setBrightnessEdgeEnabled, true),
+		"bloom-theme-mode": settingState(setThemeMode, "dark"),
+		"bloom-theme-color": settingState(setThemeColor, "#007aff"),
+		"bloom-theme-opacity": settingState(setThemeOpacity, 0.8),
+		"bloom-theme-saturation": settingState(setThemeSaturation, 0.5),
+		"bloom-theme-brightness": settingState(setThemeBrightness, 0.15),
+		"bloom-weather-city": settingHandler(
+			(v) => setCityName(v || ""),
+			() => setCityName("")
+		)
 	});
 
 	// ── Listen for system accent changes (adaptive theme) ──
@@ -925,15 +988,22 @@ export function useSettings() {
 		setNotchWidths((current) => ({ ...current, [mode]: width }));
 		saveSetting(notchWidthKey(mode), String(width));
 	};
-	const handleRadiusChange = (part: RadiusPart, value: number) => {
-		const radius = readRadius(part, value);
-		setRadii((current) => ({ ...current, [part]: radius }));
-		saveSetting(radiusSettings[part].key, String(radius));
-	};
 	const handleAllRadiusChange = (value: number) => {
-		const next = Object.fromEntries(radiusParts.map((part) => [part, readRadius(part, value)])) as typeof radii;
-		setRadii(next);
-		for (const part of radiusParts) saveSetting(radiusSettings[part].key, String(next[part]));
+		setRadii(allRadii(value));
+		saveSetting(GLOBAL_RADIUS_KEY, String(value));
+	};
+	const toggleKeyboardIndicator = () => {
+		const next = !keyboardIndicator;
+		setKeyboardIndicator(next);
+		saveSetting("bloom-keyboard-indicator", String(next));
+	};
+	const handleOverlayEdgeDelayChange = (value: number) => {
+		setOverlayEdgeDelay(value);
+		saveSetting("bloom-overlay-edge-delay", String(value));
+	};
+	const handleVolumeWheelStepChange = (value: number) => {
+		setVolumeWheelStep(value);
+		saveSetting("bloom-volume-wheel-step", String(value));
 	};
 
 	const handleThresholdChange = (val: number) => {
@@ -1135,7 +1205,6 @@ export function useSettings() {
 		handleScaleChange,
 		cornersEnabled,
 		radii,
-		handleRadiusChange,
 		handleAllRadiusChange,
 		toggleCorners,
 		edgeShineEnabled,
@@ -1160,6 +1229,8 @@ export function useSettings() {
 		toggleNotchBatteryPercentage,
 		notchBluetoothIndicator,
 		toggleNotchBluetoothIndicator,
+		keyboardIndicator,
+		toggleKeyboardIndicator,
 		notchMode,
 		setNotchModeValue,
 		notchDisplays,
@@ -1258,6 +1329,10 @@ export function useSettings() {
 
 		// Overlays
 		overlayDisplays,
+		overlayEdgeDelay,
+		handleOverlayEdgeDelayChange,
+		volumeWheelStep,
+		handleVolumeWheelStepChange,
 		setOverlayDisplaysValue,
 		volumeSide,
 		setVolumeSideValue,

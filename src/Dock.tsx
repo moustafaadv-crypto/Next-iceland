@@ -6,9 +6,9 @@ import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 import "./Dock.css";
 import { EdgeSurface } from "./components/EdgeSurface";
 import { initTheme } from "./theme";
-import { useSettingsSync } from "./hooks/useSettingsSync";
+import { settingHandler, settingState, useSettingsSync } from "./hooks/useSettingsSync";
 import { reloadIfMirrorWasStale } from "./hooks/settingsMirror";
-import { readRadius } from "./radiusSettings";
+import { GLOBAL_RADIUS_KEY, readRadius } from "./radiusSettings";
 import { dockOverlapSpan } from "./dockGeometry";
 
 import {
@@ -162,8 +162,12 @@ function WindowDots({ count, background }: { count: number; background?: boolean
 }
 
 const Dock = memo(function Dock() {
-	const isSecondaryDock = getCurrentWebviewWindow().label === "dock-secondary" || getCurrentWebviewWindow().label.startsWith("dock-display-");
-	const dockDisplayIndex = Number(getCurrentWebviewWindow().label.match(/^dock-display-(\d+)$/)?.[1] || 0);
+	const isSecondaryDock =
+		getCurrentWebviewWindow().label === "dock-secondary" ||
+		getCurrentWebviewWindow().label.startsWith("dock-display-");
+	const dockDisplayIndex = Number(
+		getCurrentWebviewWindow().label.match(/^dock-display-(\d+)$/)?.[1] || 0
+	);
 	useEffect(() => {
 		return initTheme();
 	}, []);
@@ -208,13 +212,15 @@ const Dock = memo(function Dock() {
 	const [isMaximized, setIsMaximized] = useState(false);
 	const [previewData, setPreviewData] = useState<{
 		id: string;
-		previews: { hwnd: number; title: string; image: string }[];
+		previews: { hwnd: number; title: string; image: string; unavailable?: boolean }[];
 	} | null>(null);
 	const [isDockHovered, setIsDockHovered] = useState(false);
 	const [isEdgeHovered, setIsEdgeHovered] = useState(false);
 	const [isOverlapped, setIsOverlapped] = useState(false);
 	const [fullscreenActive, setFullscreenActive] = useState(false);
-	const [fullscreenAutoHide, setFullscreenAutoHide] = useState(() => localStorage.getItem("bloom-dock-fullscreen-autohide") !== "false");
+	const [fullscreenAutoHide, setFullscreenAutoHide] = useState(
+		() => localStorage.getItem("bloom-dock-fullscreen-autohide") !== "false"
+	);
 	const [shellInteraction, setShellInteraction] = useState(false);
 	const isVisible = true;
 	const [showAddPopup, setShowAddPopup] = useState(false);
@@ -247,7 +253,12 @@ const Dock = memo(function Dock() {
 	const [scale, setScale] = useState(() =>
 		parseFloat(localStorage.getItem("bloom-scale") || "1.0")
 	);
-	const [dockRadius, setDockRadius] = useState(() => readRadius("dock", localStorage.getItem("bloom-dock-radius")));
+	const [dockRadius, setDockRadius] = useState(() =>
+		readRadius(
+			"dock",
+			localStorage.getItem(GLOBAL_RADIUS_KEY) ?? localStorage.getItem("bloom-notch-radius")
+		)
+	);
 	const [viewportWidth, setViewportWidth] = useState(() => window.innerWidth);
 
 	useEffect(() => {
@@ -284,11 +295,11 @@ const Dock = memo(function Dock() {
 		}
 	}, [isAnyInteraction]);
 
+	const isIdle = interactionState === "none" && !isAnyInteraction;
 	const isHidden = fullscreenActive
-		? fullscreenAutoHide && interactionState === "none"
+		? fullscreenAutoHide && isIdle
 		: !startupAnimating &&
-			((dockMode === "smart" && isOverlapped && interactionState === "none") ||
-				(dockMode === "peek" && interactionState === "none"));
+			((dockMode === "smart" && isOverlapped && isIdle) || (dockMode === "peek" && isIdle));
 
 	// Adaptive mode (fixed dock only): stretch into a full-width taskbar while a
 	// standard maximized window is in the foreground, so the reserved strip no
@@ -405,7 +416,7 @@ const Dock = memo(function Dock() {
 			const preview = getVal("bloom-dock-preview-enabled", "true");
 			setDockPreviewEnabled(preview === "true");
 			setEdgeShineEnabled(getVal("bloom-edge-shine-enabled", "true") !== "false");
-			setDockRadius(readRadius("dock", getVal("bloom-dock-radius")));
+			setDockRadius(readRadius("dock", getVal(GLOBAL_RADIUS_KEY) ?? getVal("bloom-notch-radius")));
 			setFullscreenAutoHide(getVal("bloom-dock-fullscreen-autohide", "true") !== "false");
 
 			const iconOnly = getVal("bloom-dock-icon-only", "false");
@@ -494,15 +505,21 @@ const Dock = memo(function Dock() {
 		const unlistenSecondaryFullscreen = listen<boolean>("secondary-fullscreen-change", (event) => {
 			if (getCurrentWebviewWindow().label === "dock-secondary") setFullscreenActive(event.payload);
 		});
-		const unlistenDisplayFullscreen = listen<{ screen: number; active: boolean }>("display-fullscreen-change", (event) => {
-			if (dockDisplayIndex === event.payload.screen) setFullscreenActive(event.payload.active);
-		});
+		const unlistenDisplayFullscreen = listen<{ screen: number; active: boolean }>(
+			"display-fullscreen-change",
+			(event) => {
+				if (dockDisplayIndex === event.payload.screen) setFullscreenActive(event.payload.active);
+			}
+		);
 		const unlistenSecondaryEdge = listen<boolean>("secondary-dock-edge-hover", (event) => {
 			if (getCurrentWebviewWindow().label === "dock-secondary") setIsEdgeHovered(event.payload);
 		});
-		const unlistenDisplayEdge = listen<{ screen: number; hovered: boolean }>("display-dock-edge-hover", (event) => {
-			if (dockDisplayIndex === event.payload.screen) setIsEdgeHovered(event.payload.hovered);
-		});
+		const unlistenDisplayEdge = listen<{ screen: number; hovered: boolean }>(
+			"display-dock-edge-hover",
+			(event) => {
+				if (dockDisplayIndex === event.payload.screen) setIsEdgeHovered(event.payload.hovered);
+			}
+		);
 
 		const unlistenMaximized = listen<boolean>("dock-maximized", (event) => {
 			if (!isSecondaryDock) setIsMaximized(event.payload);
@@ -525,23 +542,41 @@ const Dock = memo(function Dock() {
 	}, []);
 
 	useSettingsSync({
-		"bloom-dock-mode": setDockMode,
-		"bloom-dock-preview-enabled": setDockPreviewEnabled,
-		"bloom-edge-shine-enabled": setEdgeShineEnabled,
-		"bloom-dock-icon-only": setDockIconOnly,
-		"bloom-dock-separator-enabled": setDockSeparatorEnabled,
-		"bloom-dock-adaptive": setDockAdaptive,
-		"bloom-dock-task-view": setDockTaskView,
-		"bloom-start-icon": setStartIcon,
-		"bloom-scale": setScale,
-		"bloom-dock-radius": (value: unknown) => setDockRadius(readRadius("dock", value)),
-		"bloom-dock-fullscreen-autohide": setFullscreenAutoHide,
-		"bloom-dock-extras-position": setDockExtrasPosition,
-		"bloom-dock-extras-drives": () => setDockExtrasRevision((r) => r + 1),
-		"bloom-dock-extras-recycle-bin": () => setDockExtrasRevision((r) => r + 1),
-		"bloom-dock-extras-hidden-drives": () => setDockExtrasRevision((r) => r + 1),
-		"bloom-dock-extras-folders": () => setDockExtrasRevision((r) => r + 1),
-		"bloom-dock-extras-custom-folders": () => setDockExtrasRevision((r) => r + 1)
+		"bloom-dock-mode": settingState(setDockMode, "smart"),
+		"bloom-dock-preview-enabled": settingState(setDockPreviewEnabled, true),
+		"bloom-edge-shine-enabled": settingState(setEdgeShineEnabled, true),
+		"bloom-dock-icon-only": settingState(setDockIconOnly, false),
+		"bloom-dock-separator-enabled": settingState(setDockSeparatorEnabled, true),
+		"bloom-dock-adaptive": settingState(setDockAdaptive, false),
+		"bloom-dock-task-view": settingState(setDockTaskView, false),
+		"bloom-start-icon": settingState(setStartIcon, "default"),
+		"bloom-scale": settingState(setScale, 1),
+		[GLOBAL_RADIUS_KEY]: settingHandler(
+			(value: unknown) => setDockRadius(readRadius("dock", value)),
+			() => setDockRadius(readRadius("dock", localStorage.getItem("bloom-notch-radius")))
+		),
+		"bloom-dock-fullscreen-autohide": settingState(setFullscreenAutoHide, true),
+		"bloom-dock-extras-position": settingState(setDockExtrasPosition, "off"),
+		"bloom-dock-extras-drives": settingHandler(
+			() => setDockExtrasRevision((r) => r + 1),
+			() => setDockExtrasRevision((r) => r + 1)
+		),
+		"bloom-dock-extras-recycle-bin": settingHandler(
+			() => setDockExtrasRevision((r) => r + 1),
+			() => setDockExtrasRevision((r) => r + 1)
+		),
+		"bloom-dock-extras-hidden-drives": settingHandler(
+			() => setDockExtrasRevision((r) => r + 1),
+			() => setDockExtrasRevision((r) => r + 1)
+		),
+		"bloom-dock-extras-folders": settingHandler(
+			() => setDockExtrasRevision((r) => r + 1),
+			() => setDockExtrasRevision((r) => r + 1)
+		),
+		"bloom-dock-extras-custom-folders": settingHandler(
+			() => setDockExtrasRevision((r) => r + 1),
+			() => setDockExtrasRevision((r) => r + 1)
+		)
 	});
 
 	useEffect(() => {
@@ -683,6 +718,13 @@ const Dock = memo(function Dock() {
 		const file = e.target.files?.[0];
 		const target = iconPickerTargetRef.current;
 		if (!file || !target) return;
+		if (file.size > 8 * 1024 * 1024) {
+			if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+			setToast("Icon file must be 8 MB or smaller");
+			toastTimerRef.current = setTimeout(() => setToast(null), 4000);
+			e.target.value = "";
+			return;
+		}
 
 		const reader = new FileReader();
 		reader.onload = async () => {
@@ -892,9 +934,7 @@ const Dock = memo(function Dock() {
 	const hideTaskView = () => {
 		setDockTaskView(false);
 		localStorage.setItem("bloom-dock-task-view", "false");
-		invoke("save_setting", { key: "bloom-dock-task-view", value: "false" }).catch(
-			showActionError
-		);
+		invoke("save_setting", { key: "bloom-dock-task-view", value: "false" }).catch(showActionError);
 		closeMenu();
 	};
 
@@ -942,9 +982,12 @@ const Dock = memo(function Dock() {
 
 	const sendDockRegion = useMemo(
 		() =>
-			createRegionSender((rects) => {
-				invoke("set_window_region", { rects }).catch(() => {});
-			}),
+			createRegionSender(
+				(rects) => {
+					invoke("set_window_region", { rects }).catch(() => {});
+				},
+				isSecondaryDock ? 0 : 700
+			),
 		[]
 	);
 
@@ -954,7 +997,13 @@ const Dock = memo(function Dock() {
 	useEffect(() => {
 		const bar = dockRef.current?.getBoundingClientRect();
 		const wanted: RegionRect[] = [];
-		if (bar && !isHidden && isVisible) wanted.push(padRect({ x: bar.left, y: bar.top, width: bar.width, height: bar.height }, 42 * scale));
+		if (bar && !isHidden && isVisible)
+			wanted.push(
+				padRect(
+					{ x: bar.left, y: bar.top, width: bar.width, height: bar.height },
+					(isSecondaryDock ? 16 : 42) * scale
+				)
+			);
 		if (isDragging) {
 			wanted.push({ x: 0, y: 0, width: window.innerWidth, height: window.innerHeight });
 		}
@@ -1109,7 +1158,9 @@ const Dock = memo(function Dock() {
 			.map((id) => activeApps.find((a) => appIdentity(a.path, a.executable, a.name) === id))
 			.filter(
 				(a): a is AppInfo =>
-					!!a && !matchedRunningKeys.has(appIdentity(a.path, a.executable, a.name))
+					!!a &&
+					!a.is_background &&
+					!matchedRunningKeys.has(appIdentity(a.path, a.executable, a.name))
 			);
 
 		return [...pinned, ...unpinned];
@@ -1208,6 +1259,8 @@ const Dock = memo(function Dock() {
 	}, []);
 
 	useEffect(() => {
+		let cancelled = false;
+		let unavailableTimer: ReturnType<typeof setTimeout> | undefined;
 		if (previewTimerRef.current) clearTimeout(previewTimerRef.current);
 		isPreviewHoveredRef.current = false;
 		hoveredAppRef.current = hoveredApp;
@@ -1222,51 +1275,94 @@ const Dock = memo(function Dock() {
 			if (app && app.is_running && !app.is_background) {
 				const hwndsToCapture = app.all_hwnds || (app.hwnd ? [[app.hwnd, app.name]] : []);
 
-				previewTimerRef.current = setTimeout(async () => {
-					try {
-						const results = await Promise.all(
-							hwndsToCapture.map(async ([hwnd, title]) => {
-								try {
-									const res = await invoke<[string, number] | null>("capture_window_thumbnail", {
-										hwnd,
-										maxWidth: 320,
-										maxHeight: 200
-									});
-									if (res) {
-										const [image, lastFocused] = res;
-										return { hwnd, title, image, lastFocused };
+				previewTimerRef.current = setTimeout(() => {
+					const id = itemKey(app);
+					if (hoveredAppRef.current !== id) return;
+					setPreviewData({
+						id,
+						previews: hwndsToCapture.map(([hwnd, title]) => ({ hwnd, title, image: "" }))
+					});
+					unavailableTimer = setTimeout(() => {
+						if (cancelled || hoveredAppRef.current !== id) return;
+						setPreviewData((current) =>
+							current?.id === id
+								? {
+										...current,
+										previews: current.previews.map((preview) =>
+											preview.image ? preview : { ...preview, unavailable: true }
+										)
 									}
-								} catch {}
-								return null;
-							})
+								: current
 						);
-
-						const captured = results
-							.filter(
-								(r): r is { hwnd: number; title: string; image: string; lastFocused: number } =>
-									r !== null
-							)
-							.sort((a, b) => b.lastFocused - a.lastFocused)
-							.map(({ hwnd, title, image }) => ({ hwnd, title, image }));
-
-						const currentHovered = hoveredAppRef.current;
-						if (captured.length > 0 && currentHovered === itemKey(app)) {
-							setPreviewData({ id: itemKey(app), previews: captured });
-						} else if (currentHovered === itemKey(app)) {
-							setPreviewData(null);
+					}, 2500);
+					const update = (hwnd: number, image: string | null) => {
+						if (cancelled || hoveredAppRef.current !== id) return;
+						setPreviewData((current) =>
+							current?.id === id
+								? {
+										...current,
+										previews: current.previews.map((preview) =>
+											preview.hwnd === hwnd
+												? {
+														...preview,
+														image: image ?? preview.image,
+														unavailable: !image && !preview.image
+													}
+												: preview
+										)
+									}
+								: current
+						);
+					};
+					const captureQueue: number[] = [];
+					let activeCaptures = 0;
+					const pumpCaptures = () => {
+						while (
+							activeCaptures < 3 &&
+							captureQueue.length &&
+							!cancelled &&
+							hoveredAppRef.current === id
+						) {
+							const hwnd = captureQueue.shift()!;
+							activeCaptures++;
+							void invoke<[string, number] | null>("capture_window_thumbnail", {
+								hwnd,
+								maxWidth: 320,
+								maxHeight: 200
+							})
+								.then((result) => update(hwnd, result?.[0] ?? null))
+								.catch(() => update(hwnd, null))
+								.finally(() => {
+									activeCaptures--;
+									pumpCaptures();
+								});
 						}
-					} catch (e) {
-						console.error("Failed to capture thumbnails:", e);
-						setPreviewData(null);
+					};
+					for (const [hwnd] of hwndsToCapture) {
+						void invoke<[string, number] | null>("get_cached_window_thumbnail", { hwnd })
+							.then((cached) => {
+								if (cancelled || hoveredAppRef.current !== id) return;
+								if (cached) update(hwnd, cached[0]);
+								if (!cached || Date.now() - cached[1] >= 1500) {
+									captureQueue.push(hwnd);
+									pumpCaptures();
+								}
+							})
+							.catch(() => {
+								captureQueue.push(hwnd);
+								pumpCaptures();
+							});
 					}
-				}, 300);
+				}, 40);
 			} else {
 				setPreviewData(null);
 			}
 		}
 
 		return () => {
+			cancelled = true;
 			if (previewTimerRef.current) clearTimeout(previewTimerRef.current);
+			if (unavailableTimer) clearTimeout(unavailableTimer);
 		};
 	}, [hoveredApp, isDragging, dockItems]);
 
@@ -1331,7 +1427,7 @@ const Dock = memo(function Dock() {
 				<motion.div
 					ref={dockRef}
 					layout
-					className={`dock ${isExpanded && !isHidden ? "dock-expanded" : ""} ${isImpacted && !isExpanded && !isHidden ? "dock-impacted" : ""} ${dockIconOnly ? "dock-icon-only" : ""} ${isAdaptive ? "dock-adaptive" : ""}`}
+					className={`dock ${isExpanded && isVisible ? "dock-expanded" : ""} ${isImpacted && !isExpanded && !isHidden ? "dock-impacted" : ""} ${dockIconOnly ? "dock-icon-only" : ""} ${isAdaptive ? "dock-adaptive" : ""}`}
 					onMouseEnter={() => setIsDockHovered(true)}
 					onMouseLeave={() => {
 						setIsDockHovered(false);
@@ -1350,18 +1446,21 @@ const Dock = memo(function Dock() {
 					}}
 					animate={{
 						y: !isReady ? -800 : isVisible ? (isHidden ? 100 : 0) : 150,
-						width:
-							isExpanded && !isHidden && isVisible ? (isAdaptive ? adaptiveWidth : "auto") : 34,
-						height: isExpanded && !isHidden && isVisible ? "auto" : 34,
+						width: isExpanded && isVisible ? (isAdaptive ? adaptiveWidth : "auto") : 34,
+						height: isExpanded && isVisible ? "auto" : 34,
 						borderTopLeftRadius: dockRadius,
 						borderTopRightRadius: dockRadius,
-						borderBottomLeftRadius: (isImpacted || isExpanded) && !isHidden && isVisible ? 0 : dockRadius,
-						borderBottomRightRadius: (isImpacted || isExpanded) && !isHidden && isVisible ? 0 : dockRadius,
+						borderBottomLeftRadius: (isImpacted || isExpanded) && isVisible ? 0 : dockRadius,
+						borderBottomRightRadius: (isImpacted || isExpanded) && isVisible ? 0 : dockRadius,
 						opacity: isVisible ? 1 : 0,
 						scale: scale
 					}}
 					transition={{
-						y: { type: "spring", stiffness: 400, damping: 35, mass: 0.8 },
+						y: {
+							type: "tween",
+							duration: isReady ? (isHidden ? 0.16 : 0.12) : 0.25,
+							ease: "easeOut"
+						},
 						width: { type: "spring", stiffness: 250, damping: 22, mass: 0.8 },
 						height: { type: "spring", stiffness: 250, damping: 22, mass: 0.8 },
 						layout: isDragging ? { duration: 0 } : { type: "spring", stiffness: 300, damping: 25 },
@@ -1372,10 +1471,21 @@ const Dock = memo(function Dock() {
 						opacity: { type: "tween", duration: 0.2 },
 						scale: { duration: 0 }
 					}}
-					style={{ originX: 0.5, originY: 1, minWidth: 34, "--dock-radius": `${dockRadius}px` } as React.CSSProperties}
+					style={
+						{
+							originX: 0.5,
+							originY: 1,
+							minWidth: 34,
+							"--dock-radius": `${dockRadius}px`
+						} as React.CSSProperties
+					}
 					onContextMenu={(e) => handleContextMenu(e, null)}
 				>
-					<EdgeSurface edge="bottom" flares={isExpanded && !isHidden} reflective={edgeShineEnabled} />
+					<EdgeSurface
+						edge="bottom"
+						flares={isExpanded && !isHidden}
+						reflective={edgeShineEnabled}
+					/>
 					<AnimatePresence>
 						{isExpanded && (
 							<motion.div
@@ -1562,7 +1672,15 @@ const Dock = memo(function Dock() {
 																			className="preview-item"
 																			onClick={() => invoke("focus_window", { hwnd: prev.hwnd })}
 																		>
-																			<img src={prev.image} alt={`Preview ${idx}`} />
+																			{prev.image ? (
+																				<img src={prev.image} alt={`Preview ${idx}`} />
+																			) : (
+																				<div className="preview-placeholder">
+																					{prev.unavailable
+																						? "Preview unavailable"
+																						: "Loading preview…"}
+																				</div>
+																			)}
 																			<div className="preview-label">{prev.title || app.name}</div>
 																			<button
 																				className="preview-close-btn"
@@ -1647,7 +1765,7 @@ const Dock = memo(function Dock() {
 														);
 													})()}
 												</motion.div>
-												{app.is_running && (
+												{app.is_running && !app.is_background && (
 													<WindowDots
 														count={app.all_hwnds?.length ?? 1}
 														background={app.is_background}
@@ -1727,7 +1845,15 @@ const Dock = memo(function Dock() {
 																	className="preview-item"
 																	onClick={() => invoke("focus_window", { hwnd: prev.hwnd })}
 																>
-																	<img src={prev.image} alt={`Preview ${idx}`} />
+																	{prev.image ? (
+																		<img src={prev.image} alt={`Preview ${idx}`} />
+																	) : (
+																		<div className="preview-placeholder">
+																			{prev.unavailable
+																				? "Preview unavailable"
+																				: "Loading preview…"}
+																		</div>
+																	)}
 																	<div className="preview-label">{prev.title || app.name}</div>
 																	<button
 																		className="preview-close-btn"
@@ -1805,7 +1931,7 @@ const Dock = memo(function Dock() {
 												);
 											})()}
 										</motion.div>
-										{app.is_running && (
+										{app.is_running && !app.is_background && (
 											<WindowDots
 												count={app.all_hwnds?.length ?? 1}
 												background={app.is_background}
@@ -1845,42 +1971,42 @@ const Dock = memo(function Dock() {
 					{!contextMenu.extra &&
 						!contextMenu.taskView &&
 						(!contextMenu.app || contextMenu.app.path === "start") && (
-						<div
-							style={{
-								maxHeight: Math.max(64, window.innerHeight / scale - 200),
-								overflowY: "auto"
-							}}
-						>
-							{(contextMenu.app
-								? [
-										["installed-apps", "Installed Apps"],
-										["power-options", "Power Options"],
-										["device-manager", "Device Manager"],
-										["network-connections", "Network Connections"],
-										["disk-management", "Disk Management"],
-										["computer-management", "Computer Management"],
-										["task-manager", "Task Manager"],
-										["settings", "Settings"]
-									]
-								: [
-										["task-manager", "Task Manager"],
-										["taskbar-settings", "Taskbar Settings"]
-									]
-							).map(([action, label]) => (
-								<div
-									key={action}
-									className="menu-item"
-									onClick={() => {
-										closeMenu();
-										invoke("open_system_action", { action }).catch(showActionError);
-									}}
-								>
-									{label}
-								</div>
-							))}
-							<div className="menu-divider" />
-						</div>
-					)}
+							<div
+								style={{
+									maxHeight: Math.max(64, window.innerHeight / scale - 200),
+									overflowY: "auto"
+								}}
+							>
+								{(contextMenu.app
+									? [
+											["installed-apps", "Installed Apps"],
+											["power-options", "Power Options"],
+											["device-manager", "Device Manager"],
+											["network-connections", "Network Connections"],
+											["disk-management", "Disk Management"],
+											["computer-management", "Computer Management"],
+											["task-manager", "Task Manager"],
+											["settings", "Settings"]
+										]
+									: [
+											["task-manager", "Task Manager"],
+											["taskbar-settings", "Taskbar Settings"]
+										]
+								).map(([action, label]) => (
+									<div
+										key={action}
+										className="menu-item"
+										onClick={() => {
+											closeMenu();
+											invoke("open_system_action", { action }).catch(showActionError);
+										}}
+									>
+										{label}
+									</div>
+								))}
+								<div className="menu-divider" />
+							</div>
+						)}
 					{contextMenu.extra ? (
 						<>
 							<div

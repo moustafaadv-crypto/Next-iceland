@@ -63,6 +63,46 @@ interface ResolvedLocation {
 	city?: string;
 }
 
+export function parseWeatherTemperature(value: unknown): number | null {
+	return typeof value === "number" && Number.isFinite(value) ? Math.round(value) : null;
+}
+
+export type WeatherSettingUpdate =
+	| { kind: "temp-unit"; value: "celsius" | "fahrenheit" }
+	| { kind: "city-name"; value: string };
+
+export function readWeatherSettingUpdate(key: string, value: unknown): WeatherSettingUpdate | null {
+	if (key === "bloom-temp-unit") {
+		return { kind: "temp-unit", value: value === "fahrenheit" ? "fahrenheit" : "celsius" };
+	}
+	if (key === "bloom-weather-city") {
+		return { kind: "city-name", value: value == null ? "" : String(value) };
+	}
+	return null;
+}
+
+export function listenForWeatherSettings(onUpdate: (update: WeatherSettingUpdate) => void) {
+	const applyWeatherSetting = (event: { payload: { key: string; value: any } }) => {
+		const { key, value } = event.payload;
+		const update = readWeatherSettingUpdate(key, value);
+		if (update) onUpdate(update);
+	};
+
+	const unlistenChanged = listen<{ key: string; value: any }>(
+		"settings-changed",
+		applyWeatherSetting
+	);
+	const unlistenExternal = listen<{ key: string; value: any }>(
+		"settings-external-changed",
+		applyWeatherSetting
+	);
+
+	return () => {
+		unlistenChanged.then((unlisten) => unlisten());
+		unlistenExternal.then((unlisten) => unlisten());
+	};
+}
+
 function getWeatherIcon(condition: string, isDay = true): ComponentType<LucideProps> {
 	switch (condition) {
 		case "Clear":
@@ -90,7 +130,7 @@ function getWeatherIcon(condition: string, isDay = true): ComponentType<LucidePr
 	}
 }
 
-async function fetchWeatherForCoords(
+export async function fetchWeatherForCoords(
 	latitude: number,
 	longitude: number,
 	unit: string
@@ -106,11 +146,11 @@ async function fetchWeatherForCoords(
 
 	const data = await response.json();
 
-	if (!data?.current?.temperature_2m) {
+	const temp = parseWeatherTemperature(data?.current?.temperature_2m);
+	if (temp === null) {
 		throw new Error("Invalid weather API response shape");
 	}
 
-	const temp = Math.round(data.current.temperature_2m);
 	const code = data.current.weather_code;
 	const condition = WMO_CODES[code] || "Unknown";
 	const isDay = data.current.is_day === 1;
@@ -148,7 +188,12 @@ async function resolveLocation(): Promise<ResolvedLocation> {
 			const data = await res.json();
 			const lat = Number(data.latitude ?? data.lat);
 			const lon = Number(data.longitude ?? data.lon);
-			if (Number.isFinite(lat) && Math.abs(lat) <= 90 && Number.isFinite(lon) && Math.abs(lon) <= 180) {
+			if (
+				Number.isFinite(lat) &&
+				Math.abs(lat) <= 90 &&
+				Number.isFinite(lon) &&
+				Math.abs(lon) <= 180
+			) {
 				return { lat, lon, city: data.city || undefined };
 			}
 		}
@@ -163,7 +208,13 @@ async function resolveLocation(): Promise<ResolvedLocation> {
 			const data = await res.json();
 			const lat = Number(data.latitude);
 			const lon = Number(data.longitude);
-			if (data.success && Number.isFinite(lat) && Math.abs(lat) <= 90 && Number.isFinite(lon) && Math.abs(lon) <= 180) {
+			if (
+				data.success &&
+				Number.isFinite(lat) &&
+				Math.abs(lat) <= 90 &&
+				Number.isFinite(lon) &&
+				Math.abs(lon) <= 180
+			) {
 				return { lat, lon, city: data.city || undefined };
 			}
 		}
@@ -247,6 +298,16 @@ export function useWeather(enabled: boolean) {
 		[]
 	);
 
+	const applyTempUnit = useCallback(
+		(nextUnit: "celsius" | "fahrenheit") => {
+			const changed = tempUnitRef.current !== nextUnit;
+			tempUnitRef.current = nextUnit;
+			setTempUnit(nextUnit);
+			if (changed && enabledRef.current) doFetch(true);
+		},
+		[doFetch]
+	);
+
 	// Load cached values from Tauri settings on mount
 	useEffect(() => {
 		invoke("load_settings")
@@ -266,7 +327,7 @@ export function useWeather(enabled: boolean) {
 				}
 				const savedUnit = settings["bloom-temp-unit"] ?? localStorage.getItem("bloom-temp-unit");
 				if (savedUnit) {
-					setTempUnit(String(savedUnit));
+					applyTempUnit(savedUnit === "fahrenheit" ? "fahrenheit" : "celsius");
 				}
 				const savedCity =
 					settings["bloom-weather-city"] ?? localStorage.getItem("bloom-weather-city");
@@ -275,30 +336,16 @@ export function useWeather(enabled: boolean) {
 				}
 			})
 			.catch(() => {});
-	}, []);
+	}, [applyTempUnit]);
 
-	// Listen for temp unit changes
+	// Settings events always use bloom-prefixed keys. Handle both UI saves and
+	// external file edits through the same contract so every WebView stays live.
 	useEffect(() => {
-		const unlisten = listen<{ key: string; value: any }>("settings-changed", (event) => {
-			const { key, value } = event.payload;
-			if (key === "temp-unit") {
-				setTempUnit(value ? "fahrenheit" : "celsius");
-			}
+		return listenForWeatherSettings((update) => {
+			if (update.kind === "temp-unit") applyTempUnit(update.value);
+			else setCityName(update.value);
 		});
-		const unlistenExternal = listen<{ key: string; value: any }>(
-			"settings-external-changed",
-			(event) => {
-				const { key, value } = event.payload;
-				if (key === "bloom-temp-unit") {
-					setTempUnit(String(value));
-				}
-			}
-		);
-		return () => {
-			unlisten.then((fn) => fn());
-			unlistenExternal.then((fn) => fn());
-		};
-	}, []);
+	}, [applyTempUnit]);
 
 	// Listen for instant refresh from Settings (direct Tauri event with coords)
 	useEffect(() => {
@@ -317,19 +364,6 @@ export function useWeather(enabled: boolean) {
 		};
 	}, [enabled, doFetch]);
 
-	// Listen for city name changes from Settings
-	useEffect(() => {
-		const unlisten = listen<{ key: string; value: any }>("settings-changed", (event) => {
-			const { key, value } = event.payload;
-			if (key === "weather-city") {
-				setCityName(String(value || ""));
-			}
-		});
-		return () => {
-			unlisten.then((fn) => fn());
-		};
-	}, []);
-
 	// Initial fetch + 30-min interval
 	useEffect(() => {
 		if (!enabled) return;
@@ -339,12 +373,6 @@ export function useWeather(enabled: boolean) {
 		const interval = setInterval(() => doFetch(false), REFRESH_INTERVAL_MS);
 		return () => clearInterval(interval);
 	}, [enabled, doFetch]);
-
-	// Re-fetch when temperature unit changes (without resetting interval)
-	useEffect(() => {
-		if (!enabled) return;
-		doFetch(true);
-	}, [tempUnit, enabled, doFetch]);
 
 	return {
 		temperature,

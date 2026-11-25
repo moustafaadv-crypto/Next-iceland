@@ -28,6 +28,30 @@ static OTHER_BOUNDS: LazyLock<Mutex<HashMap<usize, (i32, i32, i32, i32)>>> =
     LazyLock::new(|| Mutex::new(HashMap::new()));
 static OTHER_HOVERS: LazyLock<Mutex<HashMap<usize, (bool, bool)>>> =
     LazyLock::new(|| Mutex::new(HashMap::new()));
+#[derive(Default)]
+struct DockEdgeDwell {
+    entered_ms: i64,
+    last_contact_ms: i64,
+    armed: bool,
+}
+impl DockEdgeDwell {
+    fn update(&mut self, in_band: bool, in_release: bool, now: i64, delay: i64) -> bool {
+        if in_band {
+            if self.entered_ms == 0 {
+                self.entered_ms = now;
+            }
+            self.last_contact_ms = now;
+            if now - self.entered_ms >= delay {
+                self.armed = true;
+            }
+        } else if !in_release || now - self.last_contact_ms > 90 {
+            *self = Self::default();
+        }
+        self.armed && in_release
+    }
+}
+static DOCK_EDGE_DWELLS: LazyLock<Mutex<HashMap<usize, DockEdgeDwell>>> =
+    LazyLock::new(|| Mutex::new(HashMap::new()));
 static OTHER_OVERLAY_HOVERS: LazyLock<Mutex<HashMap<usize, (bool, bool)>>> =
     LazyLock::new(|| Mutex::new(HashMap::new()));
 type MonitorBounds = (i32, i32, i32, i32);
@@ -56,7 +80,7 @@ pub fn set_secondary_fullscreen(app: &AppHandle, active: bool) {
 
 pub fn update_cursor(app: &AppHandle, cursor: windows::Win32::Foundation::POINT, now: i64) {
     update_overlay_cursor(app, cursor, now);
-    update_other_display_cursor(app, cursor);
+    update_other_display_cursor(app, cursor, now);
     let bounds = *SECONDARY_BOUNDS
         .lock()
         .unwrap_or_else(|error| error.into_inner());
@@ -68,10 +92,19 @@ pub fn update_cursor(app: &AppHandle, cursor: windows::Win32::Foundation::POINT,
         && app.get_webview_window("main-secondary").is_some()
         && cursor.y >= y
         && cursor.y <= y + 8;
-    let bottom = within
-        && app.get_webview_window("dock-secondary").is_some()
-        && cursor.y >= y + height - 9
-        && cursor.y < y + height;
+    let secondary_dock = app.get_webview_window("dock-secondary");
+    let bottom = dock_edge_hover(
+        app,
+        2,
+        cursor,
+        (x, y, width, height),
+        within && secondary_dock.is_some(),
+        secondary_dock
+            .as_ref()
+            .and_then(|window| window.scale_factor().ok())
+            .unwrap_or(1.0),
+        now,
+    );
     if SECONDARY_TOP_HOVER.swap(top, Ordering::Relaxed) != top {
         if top {
             if let Some(hwnd) = app
@@ -96,7 +129,53 @@ pub fn update_cursor(app: &AppHandle, cursor: windows::Win32::Foundation::POINT,
     }
 }
 
-fn update_other_display_cursor(app: &AppHandle, cursor: windows::Win32::Foundation::POINT) {
+/// Finish a pending dwell while the cursor is stationary on another monitor.
+pub fn dock_edge_pending() -> bool {
+    DOCK_EDGE_DWELLS.lock().is_ok_and(|states| {
+        states
+            .values()
+            .any(|state| state.entered_ms != 0 && !state.armed)
+    })
+}
+
+fn dock_edge_hover(
+    app: &AppHandle,
+    index: usize,
+    cursor: windows::Win32::Foundation::POINT,
+    bounds: MonitorBounds,
+    enabled: bool,
+    scale: f64,
+    now: i64,
+) -> bool {
+    let mut states = DOCK_EDGE_DWELLS
+        .lock()
+        .unwrap_or_else(|error| error.into_inner());
+    if !enabled {
+        states.remove(&index);
+        return false;
+    }
+    let (x, y, width, height) = bounds;
+    let within_x = cursor.x >= x && cursor.x < x + width;
+    let distance = y + height - 1 - cursor.y;
+    let band = (16.0 * scale).round() as i32;
+    let release = (24.0 * scale).round() as i32;
+    let in_band = within_x && (0..band).contains(&distance);
+    let in_release = within_x && (0..release).contains(&distance);
+    let delay = crate::utils::get_setting_str(app, "bloom-dock-edge-delay")
+        .and_then(|value| value.parse::<i64>().ok())
+        .unwrap_or(100)
+        .clamp(0, 2000);
+    states
+        .entry(index)
+        .or_default()
+        .update(in_band, in_release, now, delay)
+}
+
+fn update_other_display_cursor(
+    app: &AppHandle,
+    cursor: windows::Win32::Foundation::POINT,
+    now: i64,
+) {
     let bounds = OTHER_BOUNDS
         .lock()
         .unwrap_or_else(|error| error.into_inner())
@@ -115,10 +194,19 @@ fn update_other_display_cursor(app: &AppHandle, cursor: windows::Win32::Foundati
             && app.get_webview_window(&label("main", index)).is_some()
             && cursor.y >= y
             && cursor.y <= y + 8;
-        let bottom = within
-            && app.get_webview_window(&label("dock", index)).is_some()
-            && cursor.y >= y + height - 9
-            && cursor.y < y + height;
+        let dock_window = app.get_webview_window(&label("dock", index));
+        let bottom = dock_edge_hover(
+            app,
+            index,
+            cursor,
+            (x, y, width, height),
+            within && dock_window.is_some(),
+            dock_window
+                .as_ref()
+                .and_then(|window| window.scale_factor().ok())
+                .unwrap_or(1.0),
+            now,
+        );
         let old = hovers
             .insert(index, (top, bottom))
             .unwrap_or((false, false));
@@ -174,6 +262,14 @@ fn update_other_display_cursor(app: &AppHandle, cursor: windows::Win32::Foundati
                 || previous.1 && in_card && cursor.x >= x + width - 42 && cursor.x < x + width);
         overlay_hovers.insert(index, (left, right));
         if left != previous.0 {
+            if left {
+                if let Some(hwnd) = app
+                    .get_webview_window(&label("overlay", index))
+                    .and_then(|w| w.hwnd().ok())
+                {
+                    crate::utils::re_assert_topmost(hwnd);
+                }
+            }
             let kind = if volume_on_right {
                 "brightness"
             } else {
@@ -185,6 +281,14 @@ fn update_other_display_cursor(app: &AppHandle, cursor: windows::Win32::Foundati
             );
         }
         if right != previous.1 {
+            if right {
+                if let Some(hwnd) = app
+                    .get_webview_window(&label("overlay", index))
+                    .and_then(|w| w.hwnd().ok())
+                {
+                    crate::utils::re_assert_topmost(hwnd);
+                }
+            }
             let kind = if volume_on_right {
                 "volume"
             } else {
@@ -246,6 +350,14 @@ fn update_overlay_cursor(app: &AppHandle, cursor: windows::Win32::Foundation::PO
     let left_hover = enabled && now < SECONDARY_LEFT_EXPIRY_MS.load(Ordering::Relaxed);
     let right_hover = enabled && now < SECONDARY_RIGHT_EXPIRY_MS.load(Ordering::Relaxed);
     if SECONDARY_LEFT_HOVER.swap(left_hover, Ordering::Relaxed) != left_hover {
+        if left_hover {
+            if let Some(hwnd) = app
+                .get_webview_window("overlay-secondary")
+                .and_then(|w| w.hwnd().ok())
+            {
+                crate::utils::re_assert_topmost(hwnd);
+            }
+        }
         let _ = app.emit(
             if volume_on_right {
                 "secondary-brightness-edge-hover"
@@ -256,6 +368,14 @@ fn update_overlay_cursor(app: &AppHandle, cursor: windows::Win32::Foundation::PO
         );
     }
     if SECONDARY_RIGHT_HOVER.swap(right_hover, Ordering::Relaxed) != right_hover {
+        if right_hover {
+            if let Some(hwnd) = app
+                .get_webview_window("overlay-secondary")
+                .and_then(|w| w.hwnd().ok())
+            {
+                crate::utils::re_assert_topmost(hwnd);
+            }
+        }
         let _ = app.emit(
             if volume_on_right {
                 "secondary-volume-edge-hover"
@@ -384,6 +504,17 @@ fn ensure_window(
     // Window regions keep transparent areas click-through; painted controls on
     // the secondary display must remain interactive without the primary hook.
     let _ = window.set_ignore_cursor_events(false);
+    // Start with no hit-test area while WebView2 is loading. The frontend
+    // replaces this region as soon as it measures the actual controls.
+    if let Ok(hwnd) = window.hwnd() {
+        unsafe {
+            use windows::Win32::Graphics::Gdi::{CreateRectRgn, DeleteObject, SetWindowRgn};
+            let empty = CreateRectRgn(0, 0, 0, 0);
+            if SetWindowRgn(hwnd, Some(empty), false) == 0 {
+                let _ = DeleteObject(empty.into());
+            }
+        }
+    }
     if template == "overlay" {
         // A hidden WebView2 window does not always accept its first move.
         let _ = window.show();
@@ -540,6 +671,10 @@ pub fn sync(app: &AppHandle) {
         .lock()
         .unwrap_or_else(|error| error.into_inner())
         .retain(|index, _| *index <= all.len());
+    DOCK_EDGE_DWELLS
+        .lock()
+        .unwrap_or_else(|error| error.into_inner())
+        .retain(|index, _| *index <= all.len());
     OTHER_OVERLAY_HOVERS
         .lock()
         .unwrap_or_else(|error| error.into_inner())
@@ -605,6 +740,7 @@ pub fn sync(app: &AppHandle) {
                     let size = monitor.size();
                     let _ = window.set_position(tauri::PhysicalPosition::new(origin.x, origin.y));
                     let _ = window.set_size(tauri::PhysicalSize::new(size.width, size.height));
+                    let _ = window.show();
                     if let Ok(hwnd) = window.hwnd() {
                         crate::utils::re_assert_topmost(hwnd);
                     }
@@ -691,7 +827,20 @@ pub fn forget_appbars_after_explorer_restart() {
 
 #[cfg(test)]
 mod tests {
-    use super::{display_index_in_bounds, selected_from_setting};
+    use super::{display_index_in_bounds, selected_from_setting, DockEdgeDwell};
+
+    #[test]
+    fn dock_edge_waits_once_and_tolerates_small_cursor_jitter() {
+        let mut dwell = DockEdgeDwell::default();
+        assert!(!dwell.update(true, true, 1_000, 100));
+        assert!(!dwell.update(false, true, 1_040, 100));
+        assert!(!dwell.update(true, true, 1_080, 100));
+        assert!(dwell.update(true, true, 1_100, 100));
+        assert!(dwell.update(false, true, 1_140, 100));
+        assert!(!dwell.update(false, false, 1_141, 100));
+        assert!(!dwell.update(true, true, 1_150, 100));
+        assert!(dwell.update(true, true, 1_150, 0));
+    }
 
     #[test]
     fn display_selection_supports_legacy_and_individual_screens() {

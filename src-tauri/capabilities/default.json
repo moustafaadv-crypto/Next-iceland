@@ -5,17 +5,12 @@
 	"windows": ["main", "main-secondary", "main-display-*", "overlay", "overlay-secondary", "overlay-display-*", "settings", "dock", "dock-secondary", "dock-display-*"],
 	"permissions": [
 		"core:default",
-		"opener:default",
 		"core:window:default",
 		"core:window:allow-show",
 		"core:window:allow-hide",
 		"core:window:allow-set-focus",
 		"core:window:allow-start-dragging",
 		"core:event:default",
-		"autostart:default",
-		"core:app:default",
-		"dialog:default",
-		"drag:default",
-		"clipboard-manager:allow-write-text"
+		"core:app:default"
 	]
 }

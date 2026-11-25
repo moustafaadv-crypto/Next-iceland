@@ -22,8 +22,6 @@ import {
 } from "lucide-react";
 import { SettingRow } from "./SettingRow";
 import { DisplaySelector } from "./DisplaySelector";
-import { RadiusSettingRow } from "./RadiusSettingRow";
-import type { Radii, RadiusPart } from "../radiusSettings";
 import {
 	KNOWN_FOLDER_OPTIONS,
 	driveLetter,
@@ -113,8 +111,6 @@ interface DockTabProps {
 	setDockDisplaysValue: (value: string) => void;
 	dockFullscreenAutoHide: boolean;
 	toggleDockFullscreenAutoHide: () => void;
-	radii: Radii;
-	handleRadiusChange: (part: RadiusPart, value: number) => void;
 	dockEdgeDelay: number;
 	handleDockEdgeDelayChange: (val: number) => void;
 	dockPreviewEnabled: boolean;
@@ -155,8 +151,6 @@ export function DockTab({
 	setDockDisplaysValue,
 	dockFullscreenAutoHide,
 	toggleDockFullscreenAutoHide,
-	radii,
-	handleRadiusChange,
 	dockEdgeDelay,
 	handleDockEdgeDelayChange,
 	dockPreviewEnabled,
@@ -211,7 +205,6 @@ export function DockTab({
 
 				{dockEnabled && (
 					<>
-						<RadiusSettingRow part="dock" label="Dock corner radius" radii={radii} onChange={handleRadiusChange} />
 						<SettingRow icon={Monitor} label="Displays" desc="Choose where to show the dock">
 							<DisplaySelector value={dockDisplays} onChange={setDockDisplaysValue} label="Dock displays" />
 						</SettingRow>

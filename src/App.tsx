@@ -6,12 +6,7 @@ import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 import { getVersion } from "@tauri-apps/api/app";
 import type { UpdateCheckResult } from "./updater";
 import { batteryTooltip, type BatteryDetails } from "./batteryTooltip";
-import {
-	createRegionSender,
-	measureElements,
-	notchPillBox,
-	type RegionRect
-} from "./windowRegion";
+import { createRegionSender, measureElements, notchPillBox, type RegionRect } from "./windowRegion";
 import "./App.css";
 import { initTheme } from "./theme";
 import {
@@ -26,11 +21,11 @@ import {
 } from "./icons";
 import { CompactMediaPlayer } from "./CompactMediaPlayer";
 import { useWeather } from "./hooks/useWeather";
-import { useSettingsSync } from "./hooks/useSettingsSync";
+import { settingHandler, settingState, useSettingsSync } from "./hooks/useSettingsSync";
 import { useTrailingThrottle } from "./hooks/useTrailingThrottle";
 import { useAnnouncement } from "./hooks/useAnnouncement";
 import { reloadIfMirrorWasStale } from "./hooks/settingsMirror";
-import { loadLocalRadii, radiusParts, radiusSettings, readRadius } from "./radiusSettings";
+import { allRadii, GLOBAL_RADIUS_KEY, loadLocalRadii } from "./radiusSettings";
 import { readNotchWidth } from "./notchWidths";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { writeText } from "@tauri-apps/plugin-clipboard-manager";
@@ -45,6 +40,7 @@ import { deviceArtFor } from "./devices/deviceArtFor";
 import { deviceLookFor } from "./devices/deviceLooks";
 import type { BudLevel, BudsBattery } from "./devices/connectedDevices";
 import { ConnectedDevicesPanel } from "./components/ConnectedDevicesPanel";
+import { MediaSeek } from "./components/MediaSeek";
 import { Calendar, calendarRows } from "./components/Calendar";
 import { useConnectedDevices } from "./hooks/useConnectedDevices";
 import { isWiredAudio, usbArtFor, usbDisplayName, type UsbIdentity } from "./devices/usbArtFor";
@@ -660,6 +656,26 @@ function App() {
 	const [notchBluetoothIndicator, setNotchBluetoothIndicator] = useState(
 		() => localStorage.getItem("bloom-notch-bluetooth-indicator") !== "false"
 	);
+	const [keyboardIndicator, setKeyboardIndicator] = useState(
+		() => localStorage.getItem("bloom-keyboard-indicator") !== "false"
+	);
+	const [keyboardLayouts, setKeyboardLayouts] = useState<
+		Array<{ id: string; label: string; active: boolean }>
+	>([]);
+	const [keyboardMenuOpen, setKeyboardMenuOpen] = useState(false);
+	useEffect(() => {
+		if (!isOpen) setKeyboardMenuOpen(false);
+	}, [isOpen]);
+	useEffect(() => {
+		if (!keyboardIndicator) return;
+		const refresh = () =>
+			void invoke<Array<{ id: string; label: string; active: boolean }>>("keyboard_layouts")
+				.then(setKeyboardLayouts)
+				.catch(() => {});
+		refresh();
+		const timer = window.setInterval(refresh, 750);
+		return () => window.clearInterval(timer);
+	}, [keyboardIndicator]);
 	// Fetched when the pointer reaches the battery widget, for its tooltip.
 	const [batteryDetails, setBatteryDetails] = useState<BatteryDetails | null>(null);
 	// The status widget whose tooltip is open, the side of the pill it hangs
@@ -773,7 +789,8 @@ function App() {
 	});
 
 	const [windowLabel, setWindowLabel] = useState<string>("");
-	const isSecondaryNotch = windowLabel === "main-secondary" || windowLabel.startsWith("main-display-");
+	const isSecondaryNotch =
+		windowLabel === "main-secondary" || windowLabel.startsWith("main-display-");
 	const notchDisplayIndex = Number(windowLabel.match(/^main-display-(\d+)$/)?.[1] || 0);
 	const isNotchWindow = windowLabel === "main" || isSecondaryNotch;
 	useEffect(() => {
@@ -838,7 +855,10 @@ function App() {
 	// The height the Connected devices panel's content needs; the open notch
 	// follows it up to DEVICES_MAX_HEIGHT, past which the list scrolls.
 	const [devicesContentHeight, setDevicesContentHeight] = useState(DEVICES_MAX_HEIGHT);
-	const devicesPanelHeight = Math.min(DEVICES_MAX_HEIGHT, Math.max(DEVICES_MIN_HEIGHT, devicesContentHeight));
+	const devicesPanelHeight = Math.min(
+		DEVICES_MAX_HEIGHT,
+		Math.max(DEVICES_MIN_HEIGHT, devicesContentHeight)
+	);
 	// True from an alert appearing until its exit animation has finished, so
 	// the clock row only comes back once the alert has faded out.
 	const [deviceAlertOnScreen, setDeviceAlertOnScreen] = useState(false);
@@ -858,7 +878,9 @@ function App() {
 
 	const isVisible = true;
 	const [fullscreenActive, setFullscreenActive] = useState(false);
-	const [fullscreenAutoHide, setFullscreenAutoHide] = useState(() => localStorage.getItem("bloom-notch-fullscreen-autohide") !== "false");
+	const [fullscreenAutoHide, setFullscreenAutoHide] = useState(
+		() => localStorage.getItem("bloom-notch-fullscreen-autohide") !== "false"
+	);
 	const [notchWidths, setNotchWidths] = useState(() => ({
 		resting: readNotchWidth(localStorage.getItem("bloom-notch-width-resting")),
 		device: readNotchWidth(localStorage.getItem("bloom-notch-width-device")),
@@ -894,9 +916,12 @@ function App() {
 	const pillTargetRef = useRef<RegionRect | null>(null);
 	const sendNotchRegion = useMemo(
 		() =>
-			createRegionSender((rects) => {
-				invoke("set_window_region", { rects }).catch(() => {});
-			}),
+			createRegionSender(
+				(rects) => {
+					invoke("set_window_region", { rects }).catch(() => {});
+				},
+				isSecondaryNotch ? 0 : 700
+			),
 		[]
 	);
 
@@ -913,7 +938,8 @@ function App() {
 			...measureElements([
 				[".activity-bubble", 16],
 				[".status-tooltip", 28],
-				[".screen-corner", 0]
+				[".screen-corner", 0],
+				[".keyboard-layout-menu", 8]
 			])
 		);
 		sendNotchRegion(wanted);
@@ -1119,13 +1145,14 @@ function App() {
 		() => localStorage.getItem("bloom-music-mode-enabled") !== "false"
 	);
 	const [rememberPanelEnabled, setRememberPanelEnabled] = useState(
-		() => (localStorage.getItem("bloom-notch-remember-panel") ??
-			localStorage.getItem("bloom-notch-click-to-open")) !== "false"
+		() =>
+			(localStorage.getItem("bloom-notch-remember-panel") ??
+				localStorage.getItem("bloom-notch-click-to-open")) !== "false"
 	);
 	const rememberPanelEnabledRef = useRef(rememberPanelEnabled);
 	rememberPanelEnabledRef.current = rememberPanelEnabled;
-	const [defaultPanel, setDefaultPanel] = useState<NotchPanel>(() =>
-		asNotchPanel(localStorage.getItem("bloom-notch-default-panel")) ?? "calendar"
+	const [defaultPanel, setDefaultPanel] = useState<NotchPanel>(
+		() => asNotchPanel(localStorage.getItem("bloom-notch-default-panel")) ?? "calendar"
 	);
 	// The panel the open notch was last left on. Opening the notch returns to it,
 	// across restarts too (bloom-notch-last-panel).
@@ -1196,7 +1223,8 @@ function App() {
 				setSettingsTimerSoundEnabled(getVal("bloom-timer-sound-enabled", "true") !== "false");
 				setSettingsMusicModeEnabled(getVal("bloom-music-mode-enabled", "true") !== "false");
 				setRememberPanelEnabled(
-					(getVal("bloom-notch-remember-panel") ?? getVal("bloom-notch-click-to-open", "true")) !== "false"
+					(getVal("bloom-notch-remember-panel") ?? getVal("bloom-notch-click-to-open", "true")) !==
+						"false"
 				);
 				setDefaultPanel(asNotchPanel(getVal("bloom-notch-default-panel")) ?? "calendar");
 				setShelfPersist(getVal("bloom-shelf-persist", "false") === "true");
@@ -1212,18 +1240,18 @@ function App() {
 				);
 				setSettingsCornersEnabled(getVal("bloom-corners-enabled", "false") === "true");
 				setFullscreenAutoHide(getVal("bloom-notch-fullscreen-autohide", "true") !== "false");
-			setNotchWidths({
-				resting: readNotchWidth(getVal("bloom-notch-width-resting")),
-				device: readNotchWidth(getVal("bloom-notch-width-device")),
-				music: readNotchWidth(getVal("bloom-notch-width-music"))
-			});
-				setRadii(Object.fromEntries(radiusParts.map((part) => [part,
-					readRadius(part, getVal(radiusSettings[part].key))])) as typeof radii);
+				setNotchWidths({
+					resting: readNotchWidth(getVal("bloom-notch-width-resting")),
+					device: readNotchWidth(getVal("bloom-notch-width-device")),
+					music: readNotchWidth(getVal("bloom-notch-width-music"))
+				});
+				setRadii(allRadii(getVal(GLOBAL_RADIUS_KEY) ?? getVal("bloom-notch-radius")));
 				setEdgeShineEnabled(getVal("bloom-edge-shine-enabled", "true") !== "false");
 				setTimeFormat24h(getVal("bloom-time-format-24h") === "true");
 				setNotchBatteryIndicator(getVal("bloom-notch-battery-indicator", "true") !== "false");
 				setNotchBatteryPercentage(getVal("bloom-notch-battery-percentage", "false") === "true");
 				setNotchBluetoothIndicator(getVal("bloom-notch-bluetooth-indicator", "true") !== "false");
+				setKeyboardIndicator(getVal("bloom-keyboard-indicator", "true") !== "false");
 
 				const thresholdStr = getVal("bloom-low-battery-threshold", "20");
 				if (thresholdStr) setLowBatteryThreshold(parseInt(thresholdStr as string));
@@ -1264,9 +1292,11 @@ function App() {
 
 				const scaleVal = getVal("bloom-scale");
 				if (scaleVal !== null) setScale(parseFloat(scaleVal));
-				setNotchCardScales(Object.fromEntries(
-					NOTCH_CARDS.map((card) => [card, readCardScale(getVal(cardScaleKey(card)))])
-				) as Record<NotchCard, number>);
+				setNotchCardScales(
+					Object.fromEntries(
+						NOTCH_CARDS.map((card) => [card, readCardScale(getVal(cardScaleKey(card)))])
+					) as Record<NotchCard, number>
+				);
 
 				const widgetsVal = getVal("bloom-status-widgets");
 				if (widgetsVal) {
@@ -1298,15 +1328,21 @@ function App() {
 		const unlistenSecondaryFullscreen = listen<boolean>("secondary-fullscreen-change", (event) => {
 			if (windowLabel === "main-secondary") setFullscreenActive(event.payload);
 		});
-		const unlistenDisplayFullscreen = listen<{ screen: number; active: boolean }>("display-fullscreen-change", (event) => {
-			if (notchDisplayIndex === event.payload.screen) setFullscreenActive(event.payload.active);
-		});
+		const unlistenDisplayFullscreen = listen<{ screen: number; active: boolean }>(
+			"display-fullscreen-change",
+			(event) => {
+				if (notchDisplayIndex === event.payload.screen) setFullscreenActive(event.payload.active);
+			}
+		);
 		const unlistenSecondaryEdge = listen<boolean>("secondary-notch-edge-hover", (event) => {
 			if (windowLabel === "main-secondary") setIsEdgeHovered(event.payload);
 		});
-		const unlistenDisplayEdge = listen<{ screen: number; hovered: boolean }>("display-notch-edge-hover", (event) => {
-			if (notchDisplayIndex === event.payload.screen) setIsEdgeHovered(event.payload.hovered);
-		});
+		const unlistenDisplayEdge = listen<{ screen: number; hovered: boolean }>(
+			"display-notch-edge-hover",
+			(event) => {
+				if (notchDisplayIndex === event.payload.screen) setIsEdgeHovered(event.payload.hovered);
+			}
+		);
 
 		const unlistenNotchOverlap = listen<boolean>("notch-overlap", (event) => {
 			if (windowLabel === "main") setIsOverlapped(event.payload);
@@ -1339,52 +1375,99 @@ function App() {
 	// Settings sync — consolidated dispatch for all settings events
 	useSettingsSync(
 		{
-			"bloom-weather-enabled": setSettingsWeatherEnabled,
-			"bloom-calendar-enabled": setSettingsCalendarEnabled,
-			"bloom-calendar-monday-first": setCalendarMondayFirst,
-			"bloom-notch-command-center-enabled": setSettingsControlsPanelEnabled,
-			"bloom-notch-devices-enabled": setSettingsDevicesPanelEnabled,
-			"bloom-timer-sound-enabled": setSettingsTimerSoundEnabled,
-			"bloom-music-mode-enabled": setSettingsMusicModeEnabled,
-			"bloom-notch-remember-panel": setRememberPanelEnabled,
-			"bloom-notch-default-panel": (v: unknown) =>
-				setDefaultPanel(asNotchPanel(v) ?? "calendar"),
-			"bloom-shelf-persist": setShelfPersist,
-			"bloom-music-compact-notch": setSettingsMusicCompactNotch,
-			"bloom-notch-last-panel": (v: unknown) => setLastPanel(asNotchPanel(v)),
-			"bloom-media-visualizer-enabled": setSettingsVisualizerEnabled,
-			"bloom-visualizer-enabled": setSettingsVisualizerEnabled,
-			"bloom-media-album-art-enabled": setSettingsAlbumArtEnabled,
-			"bloom-media-ambience-enabled": setSettingsAmbienceEnabled,
-			"bloom-media-compact-glow-enabled": setSettingsCompactGlowEnabled,
-			"bloom-media-layout": setMediaLayout,
-			"bloom-corners-enabled": setSettingsCornersEnabled,
-			"bloom-notch-fullscreen-autohide": setFullscreenAutoHide,
-			...Object.fromEntries((["resting", "device", "music"] as const).map((mode) =>
-				[`bloom-notch-width-${mode}`, (value: unknown) => setNotchWidths((current) => ({ ...current, [mode]: readNotchWidth(value) }))])),
-			...Object.fromEntries(radiusParts.map((part) => [radiusSettings[part].key, (value: unknown) =>
-				setRadii((current) => ({ ...current, [part]: readRadius(part, value) }))])),
-			"bloom-edge-shine-enabled": setEdgeShineEnabled,
-			"bloom-scale": setScale,
-			...Object.fromEntries(NOTCH_CARDS.map((card) => [cardScaleKey(card), (value: unknown) =>
-				setNotchCardScales((current) => ({ ...current, [card]: readCardScale(value) }))])),
-			"bloom-low-battery-threshold": setLowBatteryThreshold,
-			"bloom-dock-enabled": setDockEnabled,
-			"bloom-dock-mode": setDockMode,
-			"bloom-notch-mode": setNotchMode,
-			"bloom-status-widgets": (value) => {
-				try {
-					const parsed = JSON.parse(value);
-					if (parsed && Array.isArray(parsed.left) && Array.isArray(parsed.right)) {
-						setStatusWidgets(parsed);
-					}
-				} catch {}
-			},
-			"bloom-notch-battery-indicator": setNotchBatteryIndicator,
-			"bloom-notch-battery-percentage": setNotchBatteryPercentage,
-			"bloom-notch-bluetooth-indicator": setNotchBluetoothIndicator,
-			"bloom-show-update-indicator": (value) => setShowUpdateIndicator(String(value) === "true"),
-			"bloom-time-format-24h": setTimeFormat24h
+			"bloom-weather-enabled": settingState(setSettingsWeatherEnabled, true),
+			"bloom-calendar-enabled": settingState(setSettingsCalendarEnabled, true),
+			"bloom-calendar-monday-first": settingState(setCalendarMondayFirst, false),
+			"bloom-notch-command-center-enabled": settingState(setSettingsControlsPanelEnabled, true),
+			"bloom-notch-devices-enabled": settingState(setSettingsDevicesPanelEnabled, false),
+			"bloom-timer-sound-enabled": settingState(setSettingsTimerSoundEnabled, true),
+			"bloom-music-mode-enabled": settingState(setSettingsMusicModeEnabled, true),
+			"bloom-notch-remember-panel": settingHandler(setRememberPanelEnabled, () =>
+				setRememberPanelEnabled(localStorage.getItem("bloom-notch-click-to-open") !== "false")
+			),
+			"bloom-notch-default-panel": settingHandler(
+				(v: unknown) => setDefaultPanel(asNotchPanel(v) ?? "calendar"),
+				() => setDefaultPanel("calendar")
+			),
+			"bloom-shelf-persist": settingState(setShelfPersist, false),
+			"bloom-music-compact-notch": settingState(setSettingsMusicCompactNotch, true),
+			"bloom-notch-last-panel": settingHandler(
+				(v: unknown) => setLastPanel(asNotchPanel(v)),
+				() => setLastPanel(null)
+			),
+			"bloom-media-visualizer-enabled": settingHandler(setSettingsVisualizerEnabled, () =>
+				setSettingsVisualizerEnabled(localStorage.getItem("bloom-visualizer-enabled") !== "false")
+			),
+			"bloom-visualizer-enabled": settingHandler(setSettingsVisualizerEnabled, () =>
+				setSettingsVisualizerEnabled(
+					localStorage.getItem("bloom-media-visualizer-enabled") !== "false"
+				)
+			),
+			"bloom-media-album-art-enabled": settingState(setSettingsAlbumArtEnabled, true),
+			"bloom-media-ambience-enabled": settingState(setSettingsAmbienceEnabled, true),
+			"bloom-media-compact-glow-enabled": settingState(setSettingsCompactGlowEnabled, true),
+			"bloom-media-layout": settingState(setMediaLayout, "classic"),
+			"bloom-corners-enabled": settingState(setSettingsCornersEnabled, false),
+			"bloom-notch-fullscreen-autohide": settingState(setFullscreenAutoHide, true),
+			...Object.fromEntries(
+				(["resting", "device", "music"] as const).map((mode) => [
+					`bloom-notch-width-${mode}`,
+					settingHandler(
+						(value: unknown) =>
+							setNotchWidths((current) => ({ ...current, [mode]: readNotchWidth(value) })),
+						() => setNotchWidths((current) => ({ ...current, [mode]: readNotchWidth(null) }))
+					)
+				])
+			),
+			[GLOBAL_RADIUS_KEY]: settingHandler(
+				(value: unknown) => setRadii(allRadii(value)),
+				() => setRadii(allRadii(localStorage.getItem("bloom-notch-radius")))
+			),
+			"bloom-edge-shine-enabled": settingState(setEdgeShineEnabled, true),
+			"bloom-scale": settingHandler(
+				(value) => {
+					setScale(value);
+					if (windowLabel === "main") invoke("sync_appbar").catch(console.error);
+				},
+				() => {
+					setScale(1);
+					if (windowLabel === "main") invoke("sync_appbar").catch(console.error);
+				}
+			),
+			...Object.fromEntries(
+				NOTCH_CARDS.map((card) => [
+					cardScaleKey(card),
+					settingHandler(
+						(value: unknown) =>
+							setNotchCardScales((current) => ({ ...current, [card]: readCardScale(value) })),
+						() => setNotchCardScales((current) => ({ ...current, [card]: readCardScale(null) }))
+					)
+				])
+			),
+			"bloom-low-battery-threshold": settingState(setLowBatteryThreshold, 20),
+			"bloom-dock-enabled": settingState(setDockEnabled, true),
+			"bloom-dock-mode": settingState(setDockMode, "smart"),
+			"bloom-notch-mode": settingState(setNotchMode, "fixed"),
+			"bloom-status-widgets": settingHandler(
+				(value) => {
+					try {
+						const parsed = JSON.parse(value);
+						if (parsed && Array.isArray(parsed.left) && Array.isArray(parsed.right)) {
+							setStatusWidgets(parsed);
+						}
+					} catch {}
+				},
+				() => setStatusWidgets({ left: ["weather"], right: ["battery"] })
+			),
+			"bloom-notch-battery-indicator": settingState(setNotchBatteryIndicator, true),
+			"bloom-notch-battery-percentage": settingState(setNotchBatteryPercentage, false),
+			"bloom-notch-bluetooth-indicator": settingState(setNotchBluetoothIndicator, true),
+			"bloom-keyboard-indicator": settingState(setKeyboardIndicator, true),
+			"bloom-show-update-indicator": settingHandler(
+				(value) => setShowUpdateIndicator(String(value) === "true"),
+				() => setShowUpdateIndicator(true)
+			),
+			"bloom-time-format-24h": settingState(setTimeFormat24h, false)
 		},
 		[windowLabel]
 	);
@@ -2020,9 +2103,10 @@ function App() {
 		if (bloomMode === "announcement") return false;
 		const panels = NOTCH_PANELS.filter(panelAvailable);
 		const currentIndex = panels.indexOf(bloomMode as NotchPanel);
-		const nextMode = currentIndex === -1
-			? openingPanel()
-			: panels[(currentIndex + direction + panels.length) % panels.length];
+		const nextMode =
+			currentIndex === -1
+				? openingPanel()
+				: panels[(currentIndex + direction + panels.length) % panels.length];
 		setIsOpen(true);
 		setBloomMode(nextMode);
 		return true;
@@ -2231,7 +2315,10 @@ function App() {
 	// its own bubble beside it.
 	const timerActive = timerSeconds > 0 || isTimerFinished;
 	const musicActivity =
-		settingsMusicModeEnabled && settingsMusicCompactNotch && mediaInfo.has_media && musicActivityVisible;
+		settingsMusicModeEnabled &&
+		settingsMusicCompactNotch &&
+		mediaInfo.has_media &&
+		musicActivityVisible;
 	const collapsedMode = musicActivity && !timerActive ? "music" : "status";
 	const showMusicBubble = musicActivity && timerActive && !isOpen && isVisible && !isHidden;
 	const showShelfBubble =
@@ -2242,7 +2329,7 @@ function App() {
 	// A click opens the last-used panel when memory is enabled, otherwise the
 	// selected default. If that panel is turned off, the first one that's on.
 	const openingPanel = (): NotchPanel => {
-		const preferred = rememberPanelEnabled ? lastPanel ?? defaultPanel : defaultPanel;
+		const preferred = rememberPanelEnabled ? (lastPanel ?? defaultPanel) : defaultPanel;
 		if (panelAvailable(preferred)) return preferred;
 		return NOTCH_PANELS.find(panelAvailable) ?? "command-center";
 	};
@@ -2352,35 +2439,45 @@ function App() {
 
 	useEffect(() => {
 		if (windowLabel !== "main") return;
-		const unlistenConnection = listen<BluetoothConnection>("bluetooth-connection", ({ payload }) => {
-			showDeviceAlert({
-				id: payload.id,
-				art: deviceLookFor(payload.name) ?? deviceArtFor(payload),
-				name: payload.name,
-				connected: payload.connected,
-				battery: payload.battery
-			});
-			// A disconnected device's bud levels are out of date by its next connect.
-			if (!payload.connected) {
-				setBudsById((all) => {
-					if (!(payload.id in all)) return all;
-					const { [payload.id]: _gone, ...rest } = all;
-					return rest;
+		const unlistenConnection = listen<BluetoothConnection>(
+			"bluetooth-connection",
+			({ payload }) => {
+				showDeviceAlert({
+					id: payload.id,
+					art: deviceLookFor(payload.name) ?? deviceArtFor(payload),
+					name: payload.name,
+					connected: payload.connected,
+					battery: payload.battery
 				});
+				// A disconnected device's bud levels are out of date by its next connect.
+				if (!payload.connected) {
+					setBudsById((all) => {
+						if (!(payload.id in all)) return all;
+						const { [payload.id]: _gone, ...rest } = all;
+						return rest;
+					});
+				}
 			}
-		});
+		);
 		// Windows often reports a battery level a moment after the device
 		// connects; fill it into the alert if that device is still showing.
-		const unlistenBattery = listen<{ id: string; battery: number }>("bluetooth-battery", ({ payload }) => {
-			setDeviceAlert((alert) =>
-				alert && alert.id === payload.id && alert.connected ? { ...alert, battery: payload.battery } : alert
-			);
-		});
+		const unlistenBattery = listen<{ id: string; battery: number }>(
+			"bluetooth-battery",
+			({ payload }) => {
+				setDeviceAlert((alert) =>
+					alert && alert.id === payload.id && alert.connected
+						? { ...alert, battery: payload.battery }
+						: alert
+				);
+			}
+		);
 		// Earbuds that report each bud's and the case's level send them a
 		// moment after connecting.
 		const unlistenBuds = listen<BudsBattery & { id: string }>("bluetooth-buds", ({ payload }) => {
 			const { id, ...buds } = payload;
-			setDeviceAlert((alert) => (alert && alert.id === id && alert.connected ? { ...alert, buds } : alert));
+			setDeviceAlert((alert) =>
+				alert && alert.id === id && alert.connected ? { ...alert, buds } : alert
+			);
 			setBudsById((all) => ({ ...all, [id]: buds }));
 		});
 		// USB devices, and what's plugged into the 3.5 mm jack. A wired audio
@@ -2413,8 +2510,12 @@ function App() {
 	useEffect(() => {
 		if (!import.meta.env.DEV) return;
 		const w = window as unknown as Record<string, unknown>;
-		w.__bloomDeviceAlert = (art: DeviceArtKey, name: string, connected = true, battery: number | null = null) =>
-			showDeviceAlert({ id: "dev", art, name, connected, battery });
+		w.__bloomDeviceAlert = (
+			art: DeviceArtKey,
+			name: string,
+			connected = true,
+			battery: number | null = null
+		) => showDeviceAlert({ id: "dev", art, name, connected, battery });
 		// __bloomUsb("disk", "SanDisk Cruzer Blade USB Device", true, "a")
 		// stands in for the backend's usb-connection event.
 		w.__bloomUsb = (kind: string, name: string, connected = true, id = "usb-dev") =>
@@ -2441,7 +2542,9 @@ function App() {
 					: alert
 			);
 		w.__bloomDeviceBattery = (id: string, battery: number) =>
-			setDeviceAlert((alert) => (alert && alert.id === id && alert.connected ? { ...alert, battery } : alert));
+			setDeviceAlert((alert) =>
+				alert && alert.id === id && alert.connected ? { ...alert, battery } : alert
+			);
 	}, [showDeviceAlert]);
 
 	// The clock row normally returns when the alert's exit animation ends.
@@ -2526,18 +2629,23 @@ function App() {
 	useEffect(() => {
 		let cancelled = false;
 		const refresh = () => {
-			invoke<BatteryDetails>("get_battery_details").then((details) => {
-				if (cancelled) return;
-				setBatteryPresent(details.present);
-				if (details.present) {
-					if (details.percent !== null) setBatteryLevel(details.percent);
-					setIsCharging(details.charging);
-				}
-			}).catch(() => {});
+			invoke<BatteryDetails>("get_battery_details")
+				.then((details) => {
+					if (cancelled) return;
+					setBatteryPresent(details.present);
+					if (details.present) {
+						if (details.percent !== null) setBatteryLevel(details.percent);
+						setIsCharging(details.charging);
+					}
+				})
+				.catch(() => {});
 		};
 		refresh();
 		const timer = setInterval(refresh, 30000);
-		return () => { cancelled = true; clearInterval(timer); };
+		return () => {
+			cancelled = true;
+			clearInterval(timer);
+		};
 	}, []);
 
 	// Listen for Volume Changes
@@ -2663,21 +2771,25 @@ function App() {
 		const widgets = new Set([...statusWidgets.left, ...statusWidgets.right]);
 		if (!["cpu", "ram", "disk", "net"].some((widget) => widgets.has(widget))) return;
 		const fetchMetrics = () => {
-			if (widgets.has("cpu")) invoke<number>("get_cpu_usage")
-				.then(setCpuUsage)
-				.catch((e) => console.warn("CPU:", e));
-			if (widgets.has("ram")) invoke<number>("get_ram_usage")
-				.then(setRamUsage)
-				.catch((e) => console.warn("RAM:", e));
-			if (widgets.has("disk")) invoke<number>("get_disk_space")
-				.then(setDiskSpace)
-				.catch((e) => console.warn("Disk:", e));
-			if (widgets.has("net")) invoke<[number, number]>("get_network_speed")
-				.then(([up, down]) => {
-					setNetUpSpeed(up);
-					setNetDownSpeed(down);
-				})
-				.catch(() => {});
+			if (widgets.has("cpu"))
+				invoke<number>("get_cpu_usage")
+					.then(setCpuUsage)
+					.catch((e) => console.warn("CPU:", e));
+			if (widgets.has("ram"))
+				invoke<number>("get_ram_usage")
+					.then(setRamUsage)
+					.catch((e) => console.warn("RAM:", e));
+			if (widgets.has("disk"))
+				invoke<number>("get_disk_space")
+					.then(setDiskSpace)
+					.catch((e) => console.warn("Disk:", e));
+			if (widgets.has("net"))
+				invoke<[number, number]>("get_network_speed")
+					.then(([up, down]) => {
+						setNetUpSpeed(up);
+						setNetDownSpeed(down);
+					})
+					.catch(() => {});
 		};
 		fetchMetrics();
 		const interval = setInterval(fetchMetrics, 3000);
@@ -3101,6 +3213,7 @@ function App() {
 					</>
 				);
 			case "battery":
+				if (isOpen) return null;
 				return statusWidget(
 					"battery",
 					batteryTooltip(
@@ -3109,12 +3222,14 @@ function App() {
 						batterySaverEnabled
 					),
 					<>
-						<motion.span layoutId="notch-battery-icon" style={{ display: "inline-flex" }}><BatteryIcon
-							charging={isCharging}
-							level={batteryLevel}
-							threshold={lowBatteryThreshold}
-						/></motion.span>
-						<span className="label">{batteryLevel}%</span>
+						<motion.span layoutId="notch-battery-icon" style={{ display: "inline-flex" }}>
+							<BatteryIcon
+								charging={isCharging}
+								level={batteryLevel}
+								threshold={lowBatteryThreshold}
+							/>
+						</motion.span>
+						{notchBatteryPercentage && <span className="label">{batteryLevel}%</span>}
 					</>,
 					refreshBatteryDetails
 				);
@@ -3172,19 +3287,32 @@ function App() {
 	// A media session remains reachable on hover after its activity fades, or
 	// whenever the compact music display is disabled.
 	const showMusicOnStatusHover =
-		!isOpen && isHovered && bloomMode === "status" && settingsMusicModeEnabled &&
-		mediaInfo.has_media && (!musicActivityVisible || !settingsMusicCompactNotch);
+		!isOpen &&
+		isHovered &&
+		bloomMode === "status" &&
+		settingsMusicModeEnabled &&
+		mediaInfo.has_media &&
+		(!musicActivityVisible || !settingsMusicCompactNotch);
 	const showCompactMusicIcons = isMusicMode || showMusicOnStatusHover;
 
 	// The 24-hour clock is ~16px narrower than the 12-hour one.
 	const clock24hTrim = timeFormat24h ? 16 : 0;
 	// The battery changes places when status widgets open; never draw both copies.
-	const showClockBattery = notchBatteryIndicator && batteryPresent &&
-		!(!showCompactMusicIcons && isHovered &&
-			[...statusWidgets.left, ...statusWidgets.right].includes("battery"));
-	const showClockBluetooth = notchBluetoothIndicator && bluetoothEnabled && btConnectedNames.length > 0;
-	const indicatorWidth = (showClockBattery ? 20 + (notchBatteryPercentage ? 27 : 0) : 0)
-		+ (showClockBluetooth ? 15 : 0) + (showClockBattery && showClockBluetooth ? 5 : 0);
+	const showClockBattery =
+		notchBatteryIndicator &&
+		batteryPresent &&
+		!isOpen &&
+		!(
+			!showCompactMusicIcons &&
+			isHovered &&
+			[...statusWidgets.left, ...statusWidgets.right].includes("battery")
+		);
+	const showClockBluetooth =
+		notchBluetoothIndicator && bluetoothEnabled && btConnectedNames.length > 0;
+	const indicatorWidth =
+		(showClockBattery ? 20 + (notchBatteryPercentage ? 27 : 0) : 0) +
+		(showClockBluetooth ? 15 : 0) +
+		(showClockBattery && showClockBluetooth ? 5 : 0);
 
 	// Calculate width dynamically based on enabled features
 	const getDynamicWidth = () => {
@@ -3200,12 +3328,15 @@ function App() {
 		}
 		if (bloomMode === "status" && isHovered) {
 			const totalWidgets = statusWidgets.left.length + statusWidgets.right.length;
-			return Math.max(Math.min(200 + totalWidgets * 50, 380) - clock24hTrim + indicatorWidth * 2, statusFitWidth + indicatorWidth * 2);
+			return Math.max(
+				Math.min(200 + totalWidgets * 50, 380) - clock24hTrim + indicatorWidth * 2,
+				statusFitWidth + indicatorWidth * 2
+			);
 		}
 		if (isMusicMode && isOpen) return mediaLayout === "compact" ? 300 : 340;
 		if ((showPowerPulse || showLowBatteryPulse || showUpdatePulse) && !isHovered) return 200;
 
-		let w = 140 - clock24hTrim + indicatorWidth * 2;
+		let w = 140 - clock24hTrim + indicatorWidth * 2 + (keyboardIndicator ? 28 : 0);
 		if (isMusicMode) {
 			if (settingsVisualizerEnabled && isPlaying) w += 30;
 			if (settingsAlbumArtEnabled) w += 30;
@@ -3225,7 +3356,8 @@ function App() {
 		// Device alert: the drawing, with room for its motion.
 		if (bloomMode === "device" && deviceAlert) return 76;
 		// Sized to the calendar's week-row count plus the timer's fixed content.
-		if (bloomMode === "calendar") return 112 + calendarRows(calendarMonth, calendarMondayFirst) * 30;
+		if (bloomMode === "calendar")
+			return 112 + calendarRows(calendarMonth, calendarMondayFirst) * 30;
 		// Shelf expands on mode alone (no hover needed: there is no cursor
 		// hover during an OS drag) and is sized to exactly one row of tiles,
 		// plus room for the scrollbar once the tiles overflow it.
@@ -3251,9 +3383,10 @@ function App() {
 	};
 
 	const isCalendarMode = bloomMode === "calendar";
-	const cardScale = isOpen && (NOTCH_CARDS as string[]).includes(bloomMode)
-		? notchCardScales[bloomMode as NotchCard]
-		: 1;
+	const cardScale =
+		isOpen && (NOTCH_CARDS as string[]).includes(bloomMode)
+			? notchCardScales[bloomMode as NotchCard]
+			: 1;
 	// Arrows switch between the two tool panels; wheel/swipe can also open one
 	// directly from the collapsed pill or a live activity.
 	const showPanelArrows =
@@ -3270,7 +3403,14 @@ function App() {
 	// window region below is cut from it, so the region is already at the
 	// final size while the pill animates.
 	const pillTargetY = !isReady ? 250 : isVisible ? (isHidden ? -100 : 0) : -150;
-	const notchWidthFactor = bloomMode === "device" ? notchWidths.device : isMusicMode ? notchWidths.music : bloomMode === "status" ? notchWidths.resting : 1;
+	const notchWidthFactor =
+		bloomMode === "device"
+			? notchWidths.device
+			: isMusicMode
+				? notchWidths.music
+				: bloomMode === "status"
+					? notchWidths.resting
+					: 1;
 	const pillTargetWidth = !isReady
 		? 34
 		: isExpanded && isVisible && !isHidden
@@ -3286,7 +3426,7 @@ function App() {
 		pillTargetY,
 		pillTargetWidth,
 		pillTargetHeight,
-		24
+		isSecondaryNotch ? 13 : 24
 	);
 
 	// Clip the notch window to what it draws (see window_region.rs): outside
@@ -3300,7 +3440,16 @@ function App() {
 	const leftCornerClip = `path("M 0 0 L ${screenRadius} 0 C ${screenRadius / 2} 0, 0 ${screenRadius / 2}, 0 ${screenRadius} Z")`;
 	const rightCornerClip = `path("M ${screenRadius} 0 L 0 0 C ${screenRadius / 2} 0, ${screenRadius} ${screenRadius / 2}, ${screenRadius} ${screenRadius} Z")`;
 	return (
-		<div className="screen" style={{ overflow: "hidden", "--notch-radius": `${radii.notch}px`, "--notch-card-radius": `${radii.card}px` } as React.CSSProperties}>
+		<div
+			className="screen"
+			style={
+				{
+					overflow: "hidden",
+					"--notch-radius": `${radii.notch}px`,
+					"--notch-card-radius": `${radii.card}px`
+				} as React.CSSProperties
+			}
+		>
 			{/* Screen Corners (Top) */}
 			<AnimatePresence>
 				{isVisible && !fullscreenActive && settingsCornersEnabled && (
@@ -3390,6 +3539,25 @@ function App() {
 					}}
 				>
 					<EdgeSurface edge="top" flares={isImpacted} reflective={edgeShineEnabled} />
+					{keyboardMenuOpen && keyboardIndicator && (
+						<div className="keyboard-layout-menu" onClick={(event) => event.stopPropagation()}>
+							{keyboardLayouts.map((layout) => (
+								<button
+									key={layout.id}
+									type="button"
+									className={layout.active ? "active" : ""}
+									onClick={() => {
+										void invoke("select_keyboard_layout", { id: layout.id })
+											.then(() => setKeyboardMenuOpen(false))
+											.catch(() => {});
+									}}
+								>
+									{layout.label}
+									{layout.active ? " ✓" : ""}
+								</button>
+							))}
+						</div>
+					)}
 					<AnimatePresence>
 						{isMusicMode && settingsAmbienceEnabled && albumArtUrl && isOpen && !isCalendarMode && (
 							<motion.div
@@ -3433,6 +3601,21 @@ function App() {
 								}}
 							>
 								{/* Faster Waiting Transition Area */}
+								{isOpen && notchBatteryIndicator && batteryPresent && (
+									<div
+										className="expanded-battery"
+										aria-label={`Computer battery ${batteryLevel}%`}
+									>
+										<motion.span layoutId="notch-battery-icon" style={{ display: "inline-flex" }}>
+											<BatteryIcon
+												charging={isCharging}
+												level={batteryLevel}
+												threshold={lowBatteryThreshold}
+											/>
+										</motion.span>
+										{notchBatteryPercentage && <span>{batteryLevel}%</span>}
+									</div>
+								)}
 								<AnimatePresence mode="wait">
 									{isOpen && isMusicMode && !isCalendarMode ? (
 										<motion.div
@@ -3691,6 +3874,13 @@ function App() {
 															</div>
 															<VolumeHighIcon size={14} style={{ opacity: 0.5 }} />
 														</div>
+														<MediaSeek
+															positionMs={mediaInfo.position_ms ?? 0}
+															durationMs={mediaInfo.duration_ms ?? 0}
+															updatedAt={mediaInfo.position_updated_at ?? 0}
+															playing={isPlaying}
+															seekEnabled={mediaInfo.seek_enabled ?? false}
+														/>
 													</div>
 												</div>
 											)}
@@ -3707,7 +3897,11 @@ function App() {
 											<div
 												className="main-row"
 												// A device alert covers the whole pill.
-												style={bloomMode === "device" || deviceAlertOnScreen ? { visibility: "hidden" } : undefined}
+												style={
+													bloomMode === "device" || deviceAlertOnScreen
+														? { visibility: "hidden" }
+														: undefined
+												}
 											>
 												<AnimatePresence mode="wait">
 													{(showPowerPulse || showLowBatteryPulse || showUpdatePulse) &&
@@ -3775,7 +3969,9 @@ function App() {
 																			</motion.div>
 																		)}
 																	</AnimatePresence>
-																) : !showCompactMusicIcons && isHovered && statusWidgets.left.length > 0 ? (
+																) : !showCompactMusicIcons &&
+																  isHovered &&
+																  statusWidgets.left.length > 0 ? (
 																	<motion.div
 																		key="left-widgets"
 																		ref={leftWidgetsRef}
@@ -3791,7 +3987,24 @@ function App() {
 															</div>
 
 															{/* Center - Time (always visible) */}
-															<div className="time-center" ref={timeCenterRef}>
+															<div
+																className={`time-center${keyboardIndicator ? " has-keyboard" : ""}`}
+																ref={timeCenterRef}
+															>
+																{keyboardIndicator && (
+																	<button
+																		type="button"
+																		className="keyboard-indicator"
+																		aria-label="Keyboard language"
+																		onClick={(event) => {
+																			event.stopPropagation();
+																			if (!isOpen) openNotch(openingPanel());
+																			setKeyboardMenuOpen((open) => !open);
+																		}}
+																	>
+																		{keyboardLayouts.find((layout) => layout.active)?.label ?? "EN"}
+																	</button>
+																)}
 																<AnimatePresence>
 																	{showPanelArrows && (
 																		<motion.button
@@ -3846,21 +4059,36 @@ function App() {
 																		)}
 																	</AnimatePresence>
 																</div>
-														{(showClockBattery || showClockBluetooth) && (
-															<div className="notch-clock-indicators">
-																{showClockBattery && (
-																	<span className="notch-clock-battery" aria-label={`Computer battery ${batteryLevel}%, ${isCharging ? "charging" : "not charging"}`}>
-														<motion.span layoutId="notch-battery-icon" style={{ display: "inline-flex" }}><BatteryIcon charging={isCharging} level={batteryLevel} threshold={lowBatteryThreshold} /></motion.span>
-																		{notchBatteryPercentage && <span>{batteryLevel}%</span>}
-																	</span>
+																{(showClockBattery || showClockBluetooth) && (
+																	<div className="notch-clock-indicators">
+																		{showClockBattery && (
+																			<span
+																				className="notch-clock-battery"
+																				aria-label={`Computer battery ${batteryLevel}%, ${isCharging ? "charging" : "not charging"}`}
+																			>
+																				<motion.span
+																					layoutId="notch-battery-icon"
+																					style={{ display: "inline-flex" }}
+																				>
+																					<BatteryIcon
+																						charging={isCharging}
+																						level={batteryLevel}
+																						threshold={lowBatteryThreshold}
+																					/>
+																				</motion.span>
+																				{notchBatteryPercentage && <span>{batteryLevel}%</span>}
+																			</span>
+																		)}
+																		{showClockBluetooth && (
+																			<span
+																				className="notch-clock-bluetooth"
+																				aria-label={`Bluetooth connected: ${btConnectedNames.join(", ")}`}
+																			>
+																				<BluetoothIcon />
+																			</span>
+																		)}
+																	</div>
 																)}
-																{showClockBluetooth && (
-																	<span className="notch-clock-bluetooth" aria-label={`Bluetooth connected: ${btConnectedNames.join(", ")}`}>
-																		<BluetoothIcon />
-																	</span>
-																)}
-															</div>
-														)}
 																<AnimatePresence>
 																	{showPanelArrows && (
 																		<motion.button
@@ -3888,7 +4116,8 @@ function App() {
 
 															{/* Right: album art on a retained music session, otherwise status widgets */}
 															<div className="side-content right">
-																{showCompactMusicIcons && (settingsAlbumArtEnabled || showMusicOnStatusHover) ? (
+																{showCompactMusicIcons &&
+																(settingsAlbumArtEnabled || showMusicOnStatusHover) ? (
 																	<AnimatePresence mode="wait">
 																		<motion.div
 																			key="album-art"
@@ -3898,14 +4127,16 @@ function App() {
 																			exit={{ opacity: 0, y: -20, scale: 0.8, filter: "blur(8px)" }}
 																			transition={{ duration: 0.12 }}
 																		>
-																			{settingsAlbumArtEnabled && albumArtUrl && settingsCompactGlowEnabled && (
-																				<img
-																					src={albumArtUrl}
-																					alt=""
-																					className="album-art-glow-bg"
-																					draggable={false}
-																				/>
-																			)}
+																			{settingsAlbumArtEnabled &&
+																				albumArtUrl &&
+																				settingsCompactGlowEnabled && (
+																					<img
+																						src={albumArtUrl}
+																						alt=""
+																						className="album-art-glow-bg"
+																						draggable={false}
+																					/>
+																				)}
 																			<button
 																				className={`album-art album-art-activity${!isPlaying ? " paused" : ""}`}
 																				aria-label="Open music"
@@ -3954,7 +4185,9 @@ function App() {
 																			</button>
 																		</motion.div>
 																	</AnimatePresence>
-																) : !showCompactMusicIcons && isHovered && statusWidgets.right.length > 0 ? (
+																) : !showCompactMusicIcons &&
+																  isHovered &&
+																  statusWidgets.right.length > 0 ? (
 																	<motion.div
 																		key="right-widgets"
 																		ref={rightWidgetsRef}
@@ -4354,14 +4587,20 @@ function App() {
 											<div className="device-alert-text">
 												<span className="device-alert-name">{deviceAlert.name}</span>
 												<span className="device-alert-status">
-													{deviceAlertStatus(deviceAlert.art, deviceAlert.connected, deviceAlert.usb)}
+													{deviceAlertStatus(
+														deviceAlert.art,
+														deviceAlert.connected,
+														deviceAlert.usb
+													)}
 												</span>
 											</div>
 											{deviceAlert.connected && deviceAlert.buds ? (
 												<DeviceBudsBattery buds={deviceAlert.buds} />
 											) : (
 												deviceAlert.connected &&
-												deviceAlert.battery !== null && <DeviceBatteryRing level={deviceAlert.battery} />
+												deviceAlert.battery !== null && (
+													<DeviceBatteryRing level={deviceAlert.battery} />
+												)
 											)}
 										</motion.div>
 									)}
@@ -4424,7 +4663,11 @@ function App() {
 											transition={{ type: "spring", stiffness: 400, damping: 30 }}
 										>
 											<div className="calendar-column">
-												<Calendar mondayFirst={calendarMondayFirst} month={calendarMonth} onMonthChange={setCalendarMonth} />
+												<Calendar
+													mondayFirst={calendarMondayFirst}
+													month={calendarMonth}
+													onMonthChange={setCalendarMonth}
+												/>
 											</div>
 
 											<div className="timer-column">
@@ -4658,8 +4901,18 @@ function App() {
 							aria-label={`Open shelf: ${shelfItems.length} item${shelfItems.length === 1 ? "" : "s"}`}
 							// Anchored at the pill's centre, offset past its left edge.
 							style={{ right: "50%" }}
-							initial={{ opacity: 0, scale: 0.4, x: 28, marginRight: getDynamicWidth() * notchWidthFactor / 2 + 8 }}
-							animate={{ opacity: 1, scale: 1, x: 0, marginRight: getDynamicWidth() * notchWidthFactor / 2 + 8 }}
+							initial={{
+								opacity: 0,
+								scale: 0.4,
+								x: 28,
+								marginRight: (getDynamicWidth() * notchWidthFactor) / 2 + 8
+							}}
+							animate={{
+								opacity: 1,
+								scale: 1,
+								x: 0,
+								marginRight: (getDynamicWidth() * notchWidthFactor) / 2 + 8
+							}}
 							exit={{ opacity: 0, scale: 0.4, x: 28 }}
 							transition={{
 								type: "spring",
@@ -4690,8 +4943,18 @@ function App() {
 							aria-label={mediaInfo.title ? `Open music: ${mediaInfo.title}` : "Open music"}
 							// Anchored at the pill's centre, offset past its right edge.
 							style={{ left: "50%" }}
-							initial={{ opacity: 0, scale: 0.4, x: -28, marginLeft: getDynamicWidth() * notchWidthFactor / 2 + 8 }}
-							animate={{ opacity: 1, scale: 1, x: 0, marginLeft: getDynamicWidth() * notchWidthFactor / 2 + 8 }}
+							initial={{
+								opacity: 0,
+								scale: 0.4,
+								x: -28,
+								marginLeft: (getDynamicWidth() * notchWidthFactor) / 2 + 8
+							}}
+							animate={{
+								opacity: 1,
+								scale: 1,
+								x: 0,
+								marginLeft: (getDynamicWidth() * notchWidthFactor) / 2 + 8
+							}}
 							exit={{ opacity: 0, scale: 0.4, x: -28 }}
 							transition={{
 								type: "spring",

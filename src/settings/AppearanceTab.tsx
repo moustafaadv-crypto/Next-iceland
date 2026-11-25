@@ -1,7 +1,6 @@
 import { Palette, Droplet, Contrast, Droplets, Sun, Square, Maximize2, Sparkles } from "lucide-react";
 import { SettingRow } from "./SettingRow";
-import { RadiusSettingRow } from "./RadiusSettingRow";
-import type { Radii, RadiusPart } from "../radiusSettings";
+import type { Radii } from "../radiusSettings";
 
 interface AppearanceTabProps {
 	themeMode: string;
@@ -17,7 +16,6 @@ interface AppearanceTabProps {
 	cornersEnabled: boolean;
 	toggleCorners: () => void;
 	radii: Radii;
-	handleRadiusChange: (part: RadiusPart, value: number) => void;
 	handleAllRadiusChange: (value: number) => void;
 	edgeShineEnabled: boolean;
 	toggleEdgeShine: () => void;
@@ -39,7 +37,6 @@ export function AppearanceTab({
 	cornersEnabled,
 	toggleCorners,
 	radii,
-	handleRadiusChange,
 	handleAllRadiusChange,
 	edgeShineEnabled,
 	toggleEdgeShine,
@@ -142,7 +139,7 @@ export function AppearanceTab({
 			<div className="setting-group-label">Display</div>
 			<div className="setting-group">
 				<SettingRow icon={Square} label="All corner radii" desc={`${radii.notch} px across the screen, notch, dock and overlays`}>
-					<input className="settings-slider" type="range" min="0" max="40" step="1" value={radii.notch}
+					<input className="settings-slider" type="range" min="0" max="60" step="1" value={radii.notch}
 						aria-label="All corner radii" onChange={(event) => handleAllRadiusChange(Number(event.target.value))} />
 				</SettingRow>
 				<SettingRow icon={Sparkles} label="Edge shine" desc="Soft reflections around the dock and notch">
@@ -157,7 +154,6 @@ export function AppearanceTab({
 						<span className="slider"></span>
 					</label>
 				</SettingRow>
-				{cornersEnabled && <RadiusSettingRow part="screen" label="Screen corner radius" radii={radii} onChange={handleRadiusChange} />}
 
 				<SettingRow
 					icon={Maximize2}

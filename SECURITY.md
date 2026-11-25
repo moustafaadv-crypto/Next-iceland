@@ -1,35 +1,17 @@
-# Security Policy
+# Bloom Custom security policy
 
-## Supported versions
+## Supported version
 
-Only the latest release of Bloom receives security fixes.
-
-| Version        | Supported |
-| -------------- | --------- |
-| Latest release | ✅        |
-| Older releases | ❌        |
+Security fixes target the latest Bloom Custom release only. This fork is maintained separately from upstream Bloom.
 
 ## Reporting a vulnerability
 
-Please do not report security vulnerabilities in public issues or discussions.
+Do not put exploit details, credentials, or private data in a public issue or discussion. This repository is currently private, so GitHub's public-repository private vulnerability reporting form is not available to outside reporters.
 
-Report privately through GitHub's private vulnerability reporting:
+If you have access to this repository, contact its owner privately and ask them to open a draft advisory under **Security → Advisories**. If you do not have a private contact channel, open an issue asking for one without including vulnerability details. Do not send Bloom Custom reports to the upstream Bloom repository.
 
-https://github.com/SehajveerSingh2005/bloom/security/advisories/new
-
-Include as much of the following as you can:
-
-- A description of the issue and its impact
-- Steps to reproduce, or a proof of concept
-- Bloom version (Settings → About) and Windows version
-- Any suggested fix
-
-You can expect an initial response within a few days. When a fix is ready, a release will be published and you will be credited unless you prefer to stay anonymous.
+Please include the affected Bloom Custom and Windows versions, reproduction steps, impact, and any suggested fix. The maintainers will coordinate disclosure and a patched installer when a fix is ready.
 
 ## Scope
 
-Bloom runs as a desktop app with system-level access (window management, media controls, autostart). Reports about privilege escalation, arbitrary code execution, unsafe IPC between the webview and the Rust core, and supply-chain issues are especially appreciated.
-
-## Safe harbor
-
-Good-faith security research on Bloom is welcome. Do not access, modify, or delete other people's data, and do not disrupt the project or its users. If you are unsure whether something is in scope, report it privately first.
+Bloom Custom can manage windows, launch applications, control media and devices, and start with Windows. Reports about unsafe webview-to-Rust IPC, arbitrary file access or code execution, privilege escalation, installer integrity, and dependency supply-chain issues are especially relevant.

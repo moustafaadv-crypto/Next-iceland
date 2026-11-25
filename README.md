@@ -1,4 +1,4 @@
-> **Bloom Custom:** This repository contains the customized Windows build. Download the installer from the **Artifacts** section of the [Windows installer workflow](https://github.com/moustafaadv-crypto/The-Iseland/actions/workflows/build-custom-installer.yml), then read the [Arabic installation and feature guide](README_CUSTOM_AR.md). The installer is unsigned and the multi-monitor behavior still needs desktop testing.
+> **Bloom Custom:** This repository contains the customized Windows build. Download the installer from the **Artifacts** section of the [Windows installer workflow](https://github.com/Atomic-Spheres-US-EG/The-Iseland/actions/workflows/build-custom-installer.yml), then read the [Arabic installation and feature guide](README_CUSTOM_AR.md). The installer is unsigned and the multi-monitor behavior still needs desktop testing.
 
 <div align="center">
 

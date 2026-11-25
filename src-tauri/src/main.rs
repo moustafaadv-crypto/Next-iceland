@@ -117,6 +117,8 @@ fn main() {
         ))
         .invoke_handler(tauri::generate_handler![
             hide_native_osd,
+            keyboard_layouts,
+            select_keyboard_layout,
             multi_monitor::get_display_count,
             open_settings_window,
             close_settings_window,
@@ -185,6 +187,7 @@ fn main() {
             save_setting,
             load_settings,
             settings_file_readable,
+            get_cached_window_thumbnail,
             capture_window_thumbnail,
             get_wifi_status,
             set_wifi_state,

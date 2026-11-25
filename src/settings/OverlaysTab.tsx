@@ -1,8 +1,6 @@
-import { Volume2, Sun, ArrowLeftToLine, ArrowRightToLine } from "lucide-react";
+import { Volume2, Sun, ArrowLeftToLine, ArrowRightToLine, Timer } from "lucide-react";
 import { SettingRow } from "./SettingRow";
 import { DisplaySelector } from "./DisplaySelector";
-import { RadiusSettingRow } from "./RadiusSettingRow";
-import type { Radii, RadiusPart } from "../radiusSettings";
 
 interface OverlaysTabProps {
 	overlayDisplays: string;
@@ -17,8 +15,10 @@ interface OverlaysTabProps {
 	toggleBrightnessOverlay: () => void;
 	brightnessEdgeEnabled: boolean;
 	toggleBrightnessEdge: () => void;
-	radii: Radii;
-	handleRadiusChange: (part: RadiusPart, value: number) => void;
+	overlayEdgeDelay: number;
+	handleOverlayEdgeDelayChange: (value: number) => void;
+	volumeWheelStep: number;
+	handleVolumeWheelStepChange: (value: number) => void;
 }
 
 export function OverlaysTab({
@@ -34,8 +34,10 @@ export function OverlaysTab({
 	toggleBrightnessOverlay,
 	brightnessEdgeEnabled,
 	toggleBrightnessEdge,
-	radii,
-	handleRadiusChange
+	overlayEdgeDelay,
+	handleOverlayEdgeDelayChange,
+	volumeWheelStep,
+	handleVolumeWheelStepChange
 }: OverlaysTabProps) {
 	return (
 		<>
@@ -56,7 +58,9 @@ export function OverlaysTab({
 						<span className="slider"></span>
 					</label>
 				</SettingRow>
-				{volumeOverlayEnabled && <RadiusSettingRow part="volume" label="Volume HUD radius" radii={radii} onChange={handleRadiusChange} />}
+				<SettingRow icon={Volume2} label="Volume wheel step" desc={`${volumeWheelStep}% per wheel notch`}>
+					<input className="settings-slider" type="range" min="1" max="10" step="1" value={volumeWheelStep} onChange={(event) => handleVolumeWheelStepChange(Number(event.target.value))} />
+				</SettingRow>
 
 				{volumeOverlayEnabled && (
 					<SettingRow
@@ -81,7 +85,9 @@ export function OverlaysTab({
 						<span className="slider"></span>
 					</label>
 				</SettingRow>
-				{brightnessOverlayEnabled && <RadiusSettingRow part="brightness" label="Brightness HUD radius" radii={radii} onChange={handleRadiusChange} />}
+				<SettingRow icon={Timer} label="Edge hover delay" desc={overlayEdgeDelay === 0 ? "Show volume and brightness instantly" : `Show volume and brightness after ${overlayEdgeDelay} ms`}>
+					<input className="settings-slider" type="range" min="0" max="800" step="50" value={overlayEdgeDelay} onChange={(event) => handleOverlayEdgeDelayChange(Number(event.target.value))} />
+				</SettingRow>
 
 				{brightnessOverlayEnabled && (
 					<SettingRow

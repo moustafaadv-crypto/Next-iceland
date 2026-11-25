@@ -70,8 +70,7 @@ body {
 	box-shadow: 0 15px 35px rgba(0, 0, 0, 0.5);
 	pointer-events: auto;
 	z-index: 100;
-	min-width: 160px;
-	min-height: 100px;
+	max-width: calc(100vw - 24px);
 	transform-origin: bottom center;
 }
 
@@ -86,17 +85,21 @@ body {
 }
 
 .preview-tooltip.multi {
-	min-width: auto;
-	max-width: 85vw;
+	max-width: calc(100vw - 24px);
 }
 
 .preview-items {
 	display: flex;
-	flex-direction: row;
+	flex-wrap: wrap;
+	justify-content: center;
 	gap: 12px;
-	max-width: 100%;
-	overflow-x: auto;
+	width: max-content;
+	max-width: min(calc(100vw - 40px), 680px);
+	max-height: min(55vh, 520px);
+	overflow-y: auto;
+	overflow-x: hidden;
 	padding: 4px;
+	box-sizing: border-box;
 }
 
 .preview-item {
@@ -111,6 +114,9 @@ body {
 	border-radius: 8px;
 	pointer-events: auto;
 	border: 2px solid transparent;
+	flex: 0 0 216px;
+	width: 216px;
+	box-sizing: border-box;
 }
 
 .preview-close-btn {
@@ -169,6 +175,12 @@ body {
 	background: rgba(255, 255, 255, 0.12);
 	transform: translateY(-4px);
 	border-color: rgba(59, 130, 246, 0.6);
+	z-index: 3;
+}
+
+.preview-item:hover img {
+	transform: scale(1.25);
+	box-shadow: 0 18px 40px rgba(0, 0, 0, 0.65);
 }
 
 .preview-item:active {
@@ -177,12 +189,24 @@ body {
 }
 
 .preview-item img {
-	max-width: 220px;
-	max-height: 130px;
+	width: 200px;
+	height: 112px;
 	border-radius: 6px;
-	object-fit: cover;
+	object-fit: contain;
 	background: rgba(0, 0, 0, 0.5);
 	box-shadow: 0 4px 12px rgba(0, 0, 0, 0.3);
+	transition: transform 0.15s ease, box-shadow 0.15s ease;
+}
+
+.preview-placeholder {
+	width: 200px;
+	height: 112px;
+	border-radius: 6px;
+	background: rgba(255, 255, 255, 0.08);
+	display: grid;
+	place-items: center;
+	font-size: 11px;
+	color: rgba(255, 255, 255, 0.65);
 }
 
 .preview-label {

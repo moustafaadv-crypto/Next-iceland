@@ -5,8 +5,8 @@ use windows::Win32::Foundation::{HWND, LPARAM};
 use windows::Win32::UI::WindowsAndMessaging::EnumWindows;
 
 use crate::services::{
-    disable_dock_appbar, enum_windows_proc, register_dock_appbar, sync_overlays,
-    unregister_appbar_native,
+    disable_dock_appbar, enum_windows_proc, register_dock_appbar, release_dock_appbar,
+    sync_overlays, unregister_appbar_native,
 };
 use crate::state::*;
 use crate::types::{
@@ -227,6 +227,7 @@ pub async fn init_dock(app: AppHandle, mode: String) {
             // register_dock_appbar calls show() internally too, and handles retries
             register_dock_appbar(dock_win.clone());
         } else {
+            release_dock_appbar(&dock_win);
             // Auto-hide mode: position at bottom of screen.
             // Retry until primary_monitor() is available (can fail on autostart before shell).
             let dock_clone = dock_win.clone();
@@ -367,9 +368,13 @@ pub async fn sync_appbar(app: AppHandle) {
     crate::services::reconcile_main_appbar(&app);
     if let Some(dock_win) = app.get_webview_window("dock") {
         // Skip dock re-registration if dock is disabled in settings.
-        if dock_enabled() && DOCK_APPBAR_REGISTERED.load(Ordering::Relaxed) {
+        if dock_enabled()
+            && crate::utils::get_setting_str(&app, "bloom-dock-mode").as_deref() == Some("fixed")
+            && crate::multi_monitor::selected(&app, "dock", 1)
+        {
             register_dock_appbar(dock_win);
         } else {
+            release_dock_appbar(&dock_win);
             if let Ok(hwnd) = dock_win.hwnd() {
                 re_assert_topmost(hwnd);
             }
@@ -391,13 +396,8 @@ pub async fn change_dock_mode(app: AppHandle, mode: String) {
             register_dock_appbar(dock_win.clone());
         } else {
             let _ = dock_win.show();
-            if let Ok(hwnd) = dock_win.hwnd() {
-                let hwnd_val = hwnd.0 as isize;
-                tauri::async_runtime::spawn_blocking(move || {
-                    unregister_appbar_native(HWND(hwnd_val as *mut _));
-                });
-                DOCK_APPBAR_REGISTERED.store(false, Ordering::Relaxed);
-
+            release_dock_appbar(&dock_win);
+            if dock_win.hwnd().is_ok() {
                 // Retry primary_monitor() — can fail on autostart before shell initializes
                 let dock_clone = dock_win.clone();
                 tauri::async_runtime::spawn(async move {
@@ -2079,12 +2079,31 @@ pub async fn set_custom_icon(
         &icon_data
     };
 
+    const MAX_ICON_BYTES: usize = 8 * 1024 * 1024;
+    // Reject before base64 decoding allocates an unbounded byte buffer.
+    if b64_str.len() > MAX_ICON_BYTES.div_ceil(3) * 4 {
+        return Err("Icon file must be 8 MB or smaller".into());
+    }
+
     let raw_bytes = base64::engine::general_purpose::STANDARD
         .decode(b64_str)
         .map_err(|e| format!("Invalid base64: {}", e))?;
+    if raw_bytes.len() > MAX_ICON_BYTES {
+        return Err("Icon file must be 8 MB or smaller".into());
+    }
 
-    // Decode image to validate and get dimensions
-    let img = image::load_from_memory(&raw_bytes).map_err(|e| format!("Invalid image: {}", e))?;
+    // A compressed image may expand far beyond its file size.
+    let mut limits = image::Limits::default();
+    limits.max_image_width = Some(4096);
+    limits.max_image_height = Some(4096);
+    limits.max_alloc = Some(128 * 1024 * 1024);
+    let mut reader = image::ImageReader::new(std::io::Cursor::new(raw_bytes.as_slice()))
+        .with_guessed_format()
+        .map_err(|e| format!("Invalid image: {}", e))?;
+    reader.limits(limits);
+    let img = reader
+        .decode()
+        .map_err(|e| format!("Invalid image: {}", e))?;
 
     let (w, h) = img.dimensions();
     if w < 16 || h < 16 {
@@ -3206,6 +3225,8 @@ fn re_register_appbars(app: &AppHandle, settings: &HashMap<String, serde_json::V
             .unwrap_or(false);
         if is_fixed {
             crate::services::register_dock_appbar(dock_win);
+        } else {
+            crate::services::release_dock_appbar(&dock_win);
         }
     }
 }
@@ -3270,6 +3291,22 @@ pub fn settings_file_readable(app: AppHandle) -> bool {
         let path = dir.join("settings.json");
         path.exists() && crate::utils::read_settings_file(&path).is_ok()
     })
+}
+
+#[tauri::command]
+pub fn get_cached_window_thumbnail(hwnd: isize) -> Option<(String, i64)> {
+    use windows::Win32::Foundation::HWND;
+    use windows::Win32::UI::WindowsAndMessaging::IsWindow;
+
+    if !unsafe { IsWindow(Some(HWND(hwnd as *mut _))).as_bool() } {
+        return None;
+    }
+    crate::state::THUMBNAIL_CACHE
+        .get()?
+        .lock()
+        .ok()?
+        .get(&hwnd)
+        .cloned()
 }
 
 #[tauri::command]
@@ -4536,4 +4573,77 @@ pub async fn activate_tray_icon(tray_id: String) -> Result<(), String> {
     tauri::async_runtime::spawn_blocking(move || crate::tray::interact(&tray_id, false))
         .await
         .map_err(|e| e.to_string())?
+}
+#[derive(serde::Serialize)]
+pub struct KeyboardLayoutEntry {
+    id: String,
+    label: String,
+    active: bool,
+}
+
+static LAST_KEYBOARD_TARGET: std::sync::atomic::AtomicIsize =
+    std::sync::atomic::AtomicIsize::new(0);
+
+#[link(name = "user32")]
+unsafe extern "system" {
+    fn GetForegroundWindow() -> isize;
+    fn GetWindowThreadProcessId(hwnd: isize, process_id: *mut u32) -> u32;
+    fn GetKeyboardLayout(thread_id: u32) -> isize;
+    fn GetKeyboardLayoutList(count: i32, layouts: *mut isize) -> i32;
+    fn PostMessageW(hwnd: isize, message: u32, wparam: usize, lparam: isize) -> i32;
+}
+
+#[tauri::command]
+pub fn keyboard_layouts() -> Vec<KeyboardLayoutEntry> {
+    use std::sync::atomic::Ordering;
+    let hwnd = unsafe { GetForegroundWindow() };
+    let mut process_id = 0;
+    let thread_id = unsafe { GetWindowThreadProcessId(hwnd, &mut process_id) };
+    if hwnd != 0 && process_id != std::process::id() {
+        LAST_KEYBOARD_TARGET.store(hwnd, Ordering::Relaxed);
+    }
+    let target = LAST_KEYBOARD_TARGET.load(Ordering::Relaxed);
+    let target_thread = if target != 0 {
+        unsafe { GetWindowThreadProcessId(target, &mut process_id) }
+    } else {
+        thread_id
+    };
+    let active = unsafe { GetKeyboardLayout(target_thread) };
+    let count = unsafe { GetKeyboardLayoutList(0, std::ptr::null_mut()) };
+    if count <= 0 {
+        return Vec::new();
+    }
+    let mut layouts = vec![0isize; count as usize];
+    let copied = unsafe { GetKeyboardLayoutList(count, layouts.as_mut_ptr()) }.max(0) as usize;
+    layouts.truncate(copied);
+    layouts
+        .into_iter()
+        .map(|layout| {
+            let language = (layout as usize & 0xFFFF) as u16;
+            let label = match language & 0x03FF {
+                0x01 => "AR".to_string(),
+                0x09 => "EN".to_string(),
+                _ => format!("{:04X}", language),
+            };
+            KeyboardLayoutEntry {
+                id: format!("{:X}", layout as usize),
+                label,
+                active: layout == active,
+            }
+        })
+        .collect()
+}
+
+#[tauri::command]
+pub fn select_keyboard_layout(id: String) -> Result<(), String> {
+    use std::sync::atomic::Ordering;
+    let target = LAST_KEYBOARD_TARGET.load(Ordering::Relaxed);
+    if target == 0 {
+        return Err("No active app window".into());
+    }
+    let layout = usize::from_str_radix(&id, 16).map_err(|e| e.to_string())?;
+    if unsafe { PostMessageW(target, 0x0050, 0, layout as isize) } == 0 {
+        return Err("Could not switch keyboard layout".into());
+    }
+    Ok(())
 }
