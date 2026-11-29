@@ -1,4 +1,6 @@
-> **Bloom Custom:** This repository contains the customized Windows build. Download the installer from the **Artifacts** section of the [Windows installer workflow](https://github.com/Atomic-Spheres-US-EG/The-Iseland/actions/workflows/build-custom-installer.yml), then read the [Arabic installation and feature guide](README_CUSTOM_AR.md). The installer is unsigned and the multi-monitor behavior still needs desktop testing.
+> **Bloom Next — development repository.** Independent Next source and the isolated Launcher/Clipboard UX Concept Lab. Start with [the Next guide](README_NEXT_AR.md), [UX V03](ux-concept-lab/README_V03.md), and [the interaction contract](ux-concept-lab/PRODUCT_BEHAVIOR_V03.md). No production design is integrated and no Next installer/release is published. The inherited Bloom documentation below is upstream background, not a Next download page.
+
+> Next repository: https://github.com/moustafaadv-crypto/Next-iceland · Source heritage and original licensing remain preserved.
 
 <div align="center">
 

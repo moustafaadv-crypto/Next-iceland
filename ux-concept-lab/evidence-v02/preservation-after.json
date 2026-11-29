@@ -1,0 +1,12 @@
+{
+  "frozen_files_checked": 335,
+  "changed": [],
+  "missing": [],
+  "git_status_unchanged": true,
+  "existing_files_allowed_to_change": [
+    "ux-concept-lab/assets/comparison.css",
+    "ux-concept-lab/assets/comparison.js",
+    "ux-concept-lab/index.html"
+  ],
+  "new_files_outside_lab": []
+}

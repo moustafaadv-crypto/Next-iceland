@@ -53,6 +53,16 @@ struct PersistedUpdateState {
     attempted_at: i64,
 }
 
+fn distribution_enabled(app: &AppHandle) -> bool {
+    app.config().plugins.0.get("updater").is_some_and(|config| {
+        config.get("active").and_then(serde_json::Value::as_bool) == Some(true)
+            && config
+                .get("endpoints")
+                .and_then(serde_json::Value::as_array)
+                .is_some_and(|endpoints| !endpoints.is_empty())
+    })
+}
+
 fn now_secs() -> i64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -137,6 +147,9 @@ fn install_attempted_recently(state: &PersistedUpdateState, version: &str, now: 
 /// is set. Development builds skip the automatic network check because their
 /// version never tracks releases; manual checks still work.
 pub async fn check(app: &AppHandle, force: bool) -> Result<UpdateCheckResult, String> {
+    if !distribution_enabled(app) {
+        return Ok(UpdateCheckResult::default());
+    }
     if !force {
         if let Some(cached) = cached_result(app) {
             return Ok(cached);
@@ -201,6 +214,9 @@ pub async fn check(app: &AppHandle, force: bool) -> Result<UpdateCheckResult, St
 /// launches the NSIS installer and terminates this process, which then
 /// relaunches the app; on other platforms this returns after restarting.
 pub async fn install(app: &AppHandle) -> Result<(), String> {
+    if !distribution_enabled(app) {
+        return Err("Updates are disabled in the Bloom Next development channel.".into());
+    }
     if UPDATE_BUSY.swap(true, Ordering::SeqCst) {
         return Err("an update is already in progress".to_string());
     }
@@ -365,6 +381,9 @@ pub async fn install_update(app: AppHandle) -> Result<(), String> {
 
 #[tauri::command]
 pub fn get_update_state(app: AppHandle) -> UpdateCheckResult {
+    if !distribution_enabled(&app) {
+        return UpdateCheckResult::default();
+    }
     if let Ok(cached) = LAST_CHECK.lock() {
         if let Some(result) = cached.as_ref() {
             return result.clone();

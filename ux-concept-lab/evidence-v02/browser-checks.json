@@ -1,0 +1,283 @@
+[
+  {
+    "check": "D island to keyboard entry uses one search context",
+    "before": {
+      "query": "photo",
+      "range": [
+        0,
+        5
+      ],
+      "selected": "d-result-photoshop"
+    },
+    "after": {
+      "active": "d-query",
+      "modal": true,
+      "preview": false,
+      "query": "photo",
+      "range": [
+        0,
+        5
+      ],
+      "selected": "d-result-photoshop"
+    },
+    "compactSize": {
+      "height": 342.875,
+      "width": 432
+    }
+  },
+  {
+    "check": "D simulated Photoshop action restores original editor selection",
+    "before": [
+      0,
+      20,
+      "backward"
+    ],
+    "after": {
+      "active": "draft",
+      "feedback": "محاكاة فتح Adobe Photoshop. لم يتم تشغيل برنامج.",
+      "range": [
+        0,
+        20,
+        "backward"
+      ]
+    }
+  },
+  {
+    "check": "D keyboard entry and Arabic alias",
+    "result": {
+      "active": "d-query",
+      "entry": "command",
+      "height": 284.28125,
+      "rows": 1,
+      "selected": "d-result-photoshop"
+    }
+  },
+  {
+    "check": "D island unpin",
+    "pressed": "false"
+  },
+  {
+    "check": "D island delete filtered last result",
+    "rows": 0,
+    "disabled": true,
+    "undoVisible": true
+  },
+  {
+    "check": "D undo in command restores deletion from island and pin state",
+    "rows": 1,
+    "pinned": "true",
+    "selected": "d-result-brief"
+  },
+  {
+    "check": "D clipboard copy simulation",
+    "text": "محاكاة نسخ «ملخص المشروع». حافظة جهازك لم تتغير.",
+    "active": "draft"
+  },
+  {
+    "check": "D meaningful optional preview selects approved version",
+    "result": {
+      "bottom": 704,
+      "entry": "island",
+      "height": 604,
+      "selected": "d-result-delivery-final",
+      "text": "Bloom / Interface handoff\n\nالحالة: معتمد للتسليم.\nالنطاق: بحث البرامج وحافظة النصوص.\nالمطلوب: إرسال النص العربي بعد مراجعة ترتيب الاختصارات واتجاهها.\nموعد التسليم التجريبي: الخميس، 14:00.\n\nملاحظة: احتفظ بالبحث والعنصر المختار عند الانتقال بين الجزيرة ولوحة الأوامر. المعاينة اختيارية؛ لا تفتح تلقائيًا عند اختيار برنامج.",
+      "viewport": 720
+    }
+  },
+  {
+    "check": "D Escape from preview keeps command search open",
+    "open": "",
+    "previewVisible": false,
+    "query": "تسليم"
+  },
+  {
+    "check": "D approved item simulated copy",
+    "text": "محاكاة نسخ «تسليم الواجهة · معتمد». حافظة جهازك لم تتغير."
+  },
+  {
+    "check": "D empty query does not execute",
+    "open": "",
+    "executeDisabled": true,
+    "previewDisabled": true
+  },
+  {
+    "check": "D revised optional preview fits viewport with selected context row",
+    "result": {
+      "bottom": 695.6875,
+      "height": 595.6875,
+      "middleScroll": 0,
+      "previewHeight": 178,
+      "selected": "d-result-delivery-final",
+      "viewport": 720
+    }
+  },
+  {
+    "check": "D command photo dimensions",
+    "result": {
+      "height": 342.875,
+      "width": 548
+    }
+  },
+  {
+    "check": "D island clipboard copy",
+    "text": "محاكاة نسخ «ملخص المشروع». حافظة جهازك لم تتغير."
+  },
+  {
+    "check": "D command pin clipboard item",
+    "pressed": "true"
+  },
+  {
+    "check": "D command delete and undo",
+    "selected": "d-result-handoff",
+    "pinned": "true"
+  },
+  {
+    "check": "D full-history empty state",
+    "before": 8,
+    "rows": 0,
+    "text": "الحافظة التجريبية فاضية.\n\nتقدر تتراجع عن آخر حذف من الزر تحت.",
+    "disabled": true
+  },
+  {
+    "check": "D full-history undo is one-level",
+    "rows": 1
+  },
+  {
+    "concept": "A",
+    "shape": {
+      "height": 349,
+      "modal": false,
+      "width": 420
+    },
+    "selected": "result-photoshop",
+    "launch": "محاكاة فتح Adobe Photoshop. لم يتم تشغيل أي برنامج.",
+    "arabic": "محاكاة فتح Adobe Photoshop. لم يتم تشغيل أي برنامج.",
+    "clipboard": "محاكاة نسخ «ملخص المشروع». حافظة جهازك لم تتغير.",
+    "context": {
+      "active": "draft",
+      "range": [
+        0,
+        23,
+        "backward"
+      ]
+    },
+    "inline": {
+      "availableWidth": 307,
+      "clipped": false,
+      "text": "Keep the query, selection and caret when changing surfaces."
+    },
+    "dedicatedPreview": false,
+    "structuralActions": {
+      "english": 4,
+      "arabic": 3,
+      "clipboard": 4,
+      "dismissFromOpen": 1,
+      "inspection": "inline only"
+    }
+  },
+  {
+    "concept": "B",
+    "shape": {
+      "height": 446,
+      "modal": true,
+      "width": 602
+    },
+    "selected": "result-photoshop",
+    "launch": "محاكاة فتح Adobe Photoshop. لم يتم تشغيل أي برنامج.",
+    "arabic": "محاكاة فتح Adobe Photoshop. لم يتم تشغيل أي برنامج.",
+    "clipboard": "محاكاة نسخ «ملخص المشروع». حافظة جهازك لم تتغير.",
+    "context": {
+      "active": "draft",
+      "range": [
+        0,
+        23,
+        "backward"
+      ]
+    },
+    "inline": {
+      "availableWidth": 381,
+      "clipped": false,
+      "text": "Keep the query, selection and caret when changing surfaces."
+    },
+    "dedicatedPreview": false,
+    "structuralActions": {
+      "english": 4,
+      "arabic": 3,
+      "clipboard": 4,
+      "dismissFromOpen": 1,
+      "inspection": "inline only"
+    }
+  },
+  {
+    "concept": "D command",
+    "shape": {
+      "height": 342.875,
+      "modal": true,
+      "width": 548
+    },
+    "selected": "d-result-photoshop",
+    "launch": "محاكاة فتح Adobe Photoshop. لم يتم تشغيل برنامج.",
+    "arabic": "محاكاة فتح Adobe Photoshop. لم يتم تشغيل برنامج.",
+    "clipboard": "محاكاة نسخ «ملخص المشروع». حافظة جهازك لم تتغير.",
+    "context": {
+      "active": "draft",
+      "range": [
+        0,
+        23,
+        "backward"
+      ]
+    },
+    "inline": {
+      "availableWidth": 443,
+      "clipped": false,
+      "text": "Keep the query, selection and caret when changing surfaces."
+    },
+    "dedicatedPreview": true,
+    "structuralActions": {
+      "english": 4,
+      "arabic": 3,
+      "clipboard": 4,
+      "dismissFromOpen": 1,
+      "inspection": "optional +1"
+    }
+  },
+  {
+    "check": "Final expanded command layout",
+    "result": {
+      "middleOverflow": 0,
+      "panel": {
+        "bottom": 695.6875,
+        "height": 595.6875,
+        "left": 314,
+        "right": 966,
+        "top": 100,
+        "width": 652,
+        "x": 314,
+        "y": 100
+      },
+      "previewText": "Bloom / Interface handoff\n\nالحالة: معتمد للتسليم.\nالنطاق: بحث البرامج وحافظة النصوص.\nالمطلوب: إرسال النص العربي بعد مراجعة ترتيب الاختصارات واتجاهها.\nموعد التسليم التجريبي: الخميس، 14:00.\n\nملاحظة: احتفظ بالبحث والعنصر المختار عند الانتقال بين الجزيرة ولوحة الأوامر. المعاينة اختيارية؛ لا تفتح تلقائيًا عند اختيار برنامج.",
+      "selected": "d-result-delivery-final",
+      "viewport": [
+        1280,
+        720
+      ]
+    }
+  },
+  {
+    "check": "Preview full text accepts keyboard scrolling",
+    "result": {
+      "active": "d-preview-content",
+      "remaining": 62,
+      "scrollTop": 62
+    }
+  },
+  {
+    "check": "Comparison A/B/C/D switching retains D query",
+    "query": "فوتوشوب"
+  },
+  {
+    "check": "Comparison D restart resets only that frame",
+    "query": "",
+    "count": 4
+  }
+]

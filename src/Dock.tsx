@@ -1751,7 +1751,7 @@ const Dock = memo(function Dock() {
 														const isBloomOrSettings =
 															app.name.toLowerCase() === "settings" ||
 															app.name.toLowerCase() === "bloom" ||
-															app.path.toLowerCase().includes("bloom.exe");
+															app.path.toLowerCase().includes("bloom-next.exe");
 
 														return icon ? (
 															<img
@@ -1918,7 +1918,7 @@ const Dock = memo(function Dock() {
 												const isBloomOrSettings =
 													app.name.toLowerCase() === "settings" ||
 													app.name.toLowerCase() === "bloom" ||
-													app.path.toLowerCase().includes("bloom.exe");
+													app.path.toLowerCase().includes("bloom-next.exe");
 												return icon ? (
 													<img
 														src={icon}

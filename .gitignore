@@ -39,3 +39,7 @@ skills-lock.json
 
 #agents
 .mimocode
+
+# Machine-local Next build tools (not source or release artifacts)
+/.tools/
+/.next-tools.local.json

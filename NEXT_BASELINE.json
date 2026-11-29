@@ -1,0 +1,16 @@
+{
+  "channel": "Bloom Next",
+  "createdOn": "2026-11-29",
+  "sourcePath": "E:\\Mine\\Work\\Projects\\Custom Island\\bloom-publish",
+  "sourceCommit": "794c39b9e3fb4e189f6a3af376ab8538cd69f827",
+  "sourceBranch": "main",
+  "developmentBranch": "next",
+  "canonicalRemote": "https://github.com/Atomic-Spheres-US-EG/The-Iseland.git",
+  "identifier": "com.bloomcustom.next",
+  "productVersion": "3.10.1-next.0",
+  "binary": "bloom-next.exe",
+  "devPort": 1430,
+  "hmrPort": 1431,
+  "runtimeBaselineMeasured": false,
+  "sourceWorkingTreeCleanAtClone": true
+}

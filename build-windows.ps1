@@ -1,4 +1,5 @@
 $ErrorActionPreference = 'Stop'
+throw 'Bloom Next is a development channel. Installer builds are not enabled. Use bun run build and cargo check --locked; run bun run tauri dev only after closing the stable dock.'
 Set-Location -LiteralPath $PSScriptRoot
 
 foreach ($tool in @('bun', 'cargo')) {

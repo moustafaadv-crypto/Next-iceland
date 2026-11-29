@@ -727,7 +727,10 @@ fn is_bloom_launch_target(target: &str, identifier: &str) -> bool {
         || target.eq_ignore_ascii_case(identifier)
         || std::path::Path::new(target)
             .file_name()
-            .is_some_and(|name| name.to_string_lossy().eq_ignore_ascii_case("bloom.exe"))
+            .is_some_and(|name| {
+                name.to_string_lossy()
+                    .eq_ignore_ascii_case(crate::runtime_identity::EXECUTABLE_NAME)
+            })
 }
 
 /// Launches another instance of an app instead of focusing an existing window.
@@ -4283,15 +4286,20 @@ mod pwa_icon_tests {
 
     #[test]
     fn bloom_launch_targets_reuse_the_running_settings_window() {
-        let identifier = "com.sehaz.bloom";
+        let identifier = crate::runtime_identity::APP_ID;
         assert!(is_bloom_launch_target(identifier, identifier));
         assert!(is_bloom_launch_target("bloom-settings", identifier));
         assert!(is_bloom_launch_target(
-            "C:\\Users\\test\\AppData\\Local\\bloom\\bloom.exe",
+            "C:\\Users\\test\\AppData\\Local\\bloom-next\\bloom-next.exe",
             identifier
         ));
         assert!(!is_bloom_launch_target("C:\\Apps\\Discord.exe", identifier));
         assert!(!is_bloom_launch_target("com.other.app", identifier));
+        assert!(!is_bloom_launch_target(
+            "com.bloomcustom.desktop",
+            identifier
+        ));
+        assert!(!is_bloom_launch_target("C:\\Apps\\bloom.exe", identifier));
     }
 
     #[test]

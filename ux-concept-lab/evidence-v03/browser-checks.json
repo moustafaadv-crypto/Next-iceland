@@ -1,0 +1,169 @@
+[
+  {
+    "check": "Original timer and media coexist with independent launcher",
+    "host": {
+      "focus": "d-query",
+      "media": "تعمل تجريبيًا",
+      "source": "notch-reference-v03.html",
+      "timer": "5:00",
+      "top": 116
+    },
+    "notch": "EN\n4:59\n82%"
+  },
+  {
+    "check": "Photoshop simulated execution and draft restoration",
+    "result": {
+      "active": "draft",
+      "feedback": "محاكاة فتح Adobe Photoshop. لم يتم تشغيل برنامج.",
+      "range": [
+        0,
+        19,
+        "backward"
+      ]
+    }
+  },
+  {
+    "check": "Clipboard unpin",
+    "value": "false"
+  },
+  {
+    "check": "Clipboard delete and empty matching results",
+    "rows": 0,
+    "executeDisabled": true
+  },
+  {
+    "check": "Clipboard copy simulation",
+    "text": "محاكاة نسخ «ملخص المشروع». حافظة جهازك لم تتغير."
+  },
+  {
+    "check": "Preview full text keyboard read",
+    "position": {
+      "active": "d-preview-content",
+      "scrollTop": 74,
+      "text": "Bloom / Interface handoff\n\nالحالة: معتمد للتسليم.\nالنطاق: بحث البرامج وحافظة النصوص.\nالمطلوب: إرسال النص العربي بعد مراجعة ترتيب الاختصارات واتجاهها.\nموعد التسليم التجريبي: الخميس، 14:00.\n\nملاحظة: احتفظ بالبحث والعنصر المختار عند الانتقال بين الجزيرة ولوحة الأوامر. المعاينة اختيارية؛ لا تفتح تلقائيًا عند اختيار برنامج."
+    }
+  },
+  {
+    "check": "First Escape closes preview only",
+    "open": "",
+    "preview": false
+  },
+  {
+    "check": "Timer and media survive launcher/clipboard/preview/close",
+    "notch": "EN\n3:47\n82%",
+    "mediaIndicator": "تعمل تجريبيًا",
+    "active": "draft"
+  },
+  {
+    "check": "Original existing devices panel accessible through original navigation",
+    "text": "82%\n22°C\nEN\n3:29\nConnected devices\nTHIS PC\nThis PC\n4 h left\n82%\nAUDIO\nStudio headphones\nConnected\n76%"
+  },
+  {
+    "check": "Last panel memory survives launcher use",
+    "text": "82%\n22°C\nEN\n3:29\nConnected devices\nTHIS PC\nThis PC\n4 h left\n82%\nAUDIO\nStudio headphones\nConnected\n76%",
+    "lastPanel": "calendar"
+  },
+  {
+    "check": "Launcher shortcut forwarded while original Notch has keyboard focus",
+    "active": "d-query",
+    "open": ""
+  },
+  {
+    "check": "Dismissal restores focus to original reference",
+    "hostActive": "original-notch",
+    "referenceActive": {
+      "label": "Keyboard language",
+      "tag": "BUTTON"
+    },
+    "lastPanel": "calendar"
+  },
+  {
+    "check": "Conflicting shortcut rejected without replacing previous value",
+    "text": "تعارض تجريبي. لم يُطبّق الاختصار؛ الإعداد السابق ما زال فعالًا."
+  },
+  {
+    "check": "Configured alternate launcher shortcut works",
+    "active": "d-query",
+    "open": ""
+  },
+  {
+    "check": "Duplicate launcher and clipboard shortcut rejected",
+    "text": "الاختصاران متطابقان. اختر اختصارين مختلفين؛ الإعداد السابق ما زال فعالًا."
+  },
+  {
+    "check": "Simulated app failure preserves search and focus",
+    "text": "تعذر الفتح التجريبي. لم يتم تشغيل برنامج؛ البحث والاختيار محفوظان.إعادة المحاولة كمحاكاة ناجحة",
+    "open": ""
+  },
+  {
+    "check": "No app results disables action without executing",
+    "disabled": true,
+    "open": ""
+  },
+  {
+    "check": "Empty clipboard history and one-level undo",
+    "deleted": 8,
+    "text": "الحافظة التجريبية فاضية.\n\nتقدر تتراجع عن آخر حذف من الزر تحت.",
+    "restoredCount": 1
+  },
+  {
+    "check": "Timer still running after clipboard mutations and shortcut/error tests",
+    "text": "82%\n22°C\nEN\n1:37\nConnected devices\nTHIS PC\nThis PC\n4 h left\n82%\nAUDIO\nStudio headphones\nConnected\n76%"
+  },
+  {
+    "check": "Original visualizer remains animated during launcher use",
+    "barsBefore": [
+      "20px",
+      "20px",
+      "20px",
+      "20px",
+      "20px"
+    ],
+    "barsAfter": [
+      "20px",
+      "20px",
+      "20px",
+      "20px",
+      "20px"
+    ],
+    "frameSource": "notch-reference-v03.html",
+    "transformsBefore": [
+      "matrix(1, 0, 0, 0.619924, 0, 0)",
+      "matrix(1, 0, 0, 0.721299, 0, 0)",
+      "matrix(1, 0, 0, 0.766304, 0, 0)",
+      "matrix(1, 0, 0, 0.750649, 0, 0)",
+      "matrix(1, 0, 0, 0.675828, 0, 0)"
+    ],
+    "transformsAfter": [
+      "matrix(1, 0, 0, 0.74917, 0, 0)",
+      "matrix(1, 0, 0, 0.765107, 0, 0)",
+      "matrix(1, 0, 0, 0.720499, 0, 0)",
+      "matrix(1, 0, 0, 0.619594, 0, 0)",
+      "matrix(1, 0, 0, 0.472016, 0, 0)"
+    ],
+    "changed": true
+  },
+  {
+    "check": "Shared photo keyboard route compared in B, D V02 and V03",
+    "actions": 4,
+    "b": {
+      "height": 446,
+      "width": 602
+    },
+    "dV02": {
+      "height": 342.875,
+      "width": 548
+    },
+    "dV03": {
+      "height": 344.875,
+      "modal": false,
+      "width": 548
+    }
+  },
+  {
+    "check": "Panel revisit after pointer leave and launcher cycle",
+    "beforeLeave": "bloom expanded is-impacted ",
+    "afterLeave": "bloom  is-impacted ",
+    "body": "82%\n22°C\nEN\n19:56\nConnected devices\nTHIS PC\nThis PC\n4 h left\n82%\nAUDIO\nStudio headphones\nConnected\n76%"
+  }
+]

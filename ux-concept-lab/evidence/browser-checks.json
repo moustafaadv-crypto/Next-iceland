@@ -1,0 +1,156 @@
+[
+  {
+    "concept": "A",
+    "check": "English keyboard launch and editor selection restoration",
+    "before": [
+      0,
+      17,
+      "backward"
+    ],
+    "after": {
+      "active": "draft",
+      "feedback": "محاكاة فتح Adobe Photoshop. لم يتم تشغيل أي برنامج.",
+      "range": [
+        0,
+        17,
+        "backward"
+      ]
+    }
+  },
+  {
+    "concept": "A",
+    "check": "Arabic search and empty state",
+    "emptyDisabled": true
+  },
+  {
+    "concept": "A",
+    "check": "Progressive disclosure",
+    "rows": 12,
+    "note": "The initial role count of 12 also included two monitor select options; exact results count is 10, confirmed by scoped count."
+  },
+  {
+    "concept": "A",
+    "check": "Outside dismissal",
+    "open": null
+  },
+  {
+    "concept": "A",
+    "check": "Clipboard simulated copy",
+    "feedback": "محاكاة نسخ «ملخص المشروع». حافظة جهازك لم تتغير."
+  },
+  {
+    "concept": "B",
+    "check": "English keyboard launch + context",
+    "result": {
+      "active": "draft",
+      "caret": 9,
+      "feedback": "محاكاة فتح Adobe Photoshop. لم يتم تشغيل أي برنامج."
+    }
+  },
+  {
+    "concept": "B",
+    "check": "Empty disabled",
+    "disabled": true
+  },
+  {
+    "concept": "B",
+    "check": "Tab stays inside modal",
+    "inside": true
+  },
+  {
+    "concept": "B",
+    "check": "Simulated clipboard copy",
+    "feedback": "محاكاة نسخ «ملخص المشروع». حافظة جهازك لم تتغير."
+  },
+  {
+    "concept": "B",
+    "check": "Escape context",
+    "active": "draft"
+  },
+  {
+    "concept": "C",
+    "check": "Quick-workspace-quick preserves selection and query caret",
+    "before": {
+      "caret": [
+        0,
+        5
+      ],
+      "query": "photo",
+      "selected": "result-photoshop"
+    },
+    "wide": {
+      "caret": [
+        0,
+        5
+      ],
+      "modal": true,
+      "query": "photo",
+      "selected": "result-photoshop"
+    },
+    "quick": {
+      "caret": [
+        0,
+        5
+      ],
+      "modal": false,
+      "query": "photo",
+      "selected": "result-photoshop"
+    }
+  },
+  {
+    "concept": "C",
+    "check": "Keyboard simulated launch restores editor selection",
+    "result": {
+      "active": "draft",
+      "feedback": "محاكاة فتح Adobe Photoshop. لم يتم تشغيل أي برنامج.",
+      "range": [
+        0,
+        18
+      ]
+    }
+  },
+  {
+    "concept": "C",
+    "check": "Arabic app search",
+    "text": "Ps\nAdobe Photoshop\nفوتوشوب · برنامج تجريبي\n↵"
+  },
+  {
+    "concept": "C",
+    "check": "Empty disabled",
+    "disabled": true
+  },
+  {
+    "concept": "C",
+    "check": "Deep selection visible after collapse",
+    "text": "▱\nFile Explorer\nمستكشف الملفات · برنامج تجريبي\n≡\nNotepad\nالمفكرة · برنامج تجريبي\n>_\nWindows Terminal\nالطرفية · برنامج تجريبي\n↵"
+  },
+  {
+    "concept": "C",
+    "check": "Second Escape restores editor",
+    "active": "draft"
+  },
+  {
+    "concept": "C",
+    "check": "Clipboard copy",
+    "text": "محاكاة نسخ «ملخص المشروع». حافظة جهازك لم تتغير."
+  },
+  {
+    "concept": "C",
+    "check": "Fullscreen explicit invocation on mock second monitor and return",
+    "result": {
+      "active": "fullscreen-context",
+      "open": false,
+      "screen": "02"
+    }
+  },
+  {
+    "concept": "Comparison",
+    "check": "Visited frame query preserved",
+    "query": "فوتوشوب"
+  },
+  {
+    "concept": "A",
+    "check": "Exact full-list count scoped to results",
+    "rows": 10
+  }
+]

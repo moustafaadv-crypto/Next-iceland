@@ -549,9 +549,7 @@ fn reserve_edge(window: &WebviewWindow, monitor: &tauri::Monitor, top: bool, pix
         let mut data = APPBARDATA {
             cbSize: std::mem::size_of::<APPBARDATA>() as u32,
             hWnd: hwnd,
-            uCallbackMessage: RegisterWindowMessageW(windows::core::w!(
-                "BloomCustomSecondaryAppBar"
-            )),
+            uCallbackMessage: RegisterWindowMessageW(windows::core::w!("BloomNextSecondaryAppBar")),
             ..Default::default()
         };
         let mut registered = APPBARS.lock().unwrap_or_else(|error| error.into_inner());

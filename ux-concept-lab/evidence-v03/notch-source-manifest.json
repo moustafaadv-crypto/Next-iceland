@@ -1,0 +1,1517 @@
+{
+  "builtFrom": "bloom-publish/src/App.tsx (read-only)",
+  "sourceFiles": [
+    {
+      "path": "bloom-publish/src/batteryTooltip.ts",
+      "sha256": "32d8e9ab3fd4e95ba95d3b4e04d107d5707c42f2857781137836aacbcd007601"
+    },
+    {
+      "path": "bloom-publish/src/windowRegion.ts",
+      "sha256": "02fd48d2e574214b1f7e5fa3c41155bf0c823d79f0995bd3b2227736232c02e6"
+    },
+    {
+      "path": "bloom-publish/src/App.css",
+      "sha256": "8c0a2d641a795599acd9d96217cf02e337f5a9020b2b01fd76f727739cdcf777"
+    },
+    {
+      "path": "bloom-publish/src/hooks/settingsMirror.ts",
+      "sha256": "6a4fc3bc41e776861c943538462d78e27a1d98a9fb14351686bf432e5c697805"
+    },
+    {
+      "path": "bloom-publish/src/hooks/settingsEvents.ts",
+      "sha256": "99d4dfbda763d85cfe708143710c648e4d2baf3852286859cf626da743c1d063"
+    },
+    {
+      "path": "bloom-publish/src/theme.ts",
+      "sha256": "21bfba0747d4a52b2c64d6419f5b3ed1d5a18e4d8ba9a78bdb070e0d12b3f9d4"
+    },
+    {
+      "path": "bloom-publish/src/icons/sf/play.fill.svg",
+      "sha256": "c74f9cb04058d8fd05c01b02f710a611ae08ff9faf2061ce95f8731c439ceeb0"
+    },
+    {
+      "path": "bloom-publish/src/icons/PlayIcon.tsx",
+      "sha256": "3d1fe7bdf68ec9bf7b5c3a0c64e0d83bc1bdd36aebd9ec409d9e1ecce6447ed3"
+    },
+    {
+      "path": "bloom-publish/src/icons/sf/pause.fill.svg",
+      "sha256": "d672ef3435ee4109adad1f302619841dd5a51158e1c70576ca5ad01bf50b75d9"
+    },
+    {
+      "path": "bloom-publish/src/icons/PauseIcon.tsx",
+      "sha256": "4dcbf5013ce153edf09e67d9a2b33ba8f762f7639e16e6129d24e56ba401dd75"
+    },
+    {
+      "path": "bloom-publish/src/icons/sf/backward.fill.svg",
+      "sha256": "116686b1ee76b46b7f3462c3928fac4a4f01a0dc50f8387dd6b98fdf31394c0c"
+    },
+    {
+      "path": "bloom-publish/src/icons/SkipBackIcon.tsx",
+      "sha256": "e17da0906f7096822c4d784059f1522f71139f6390bf3d4add7c73c93ace0e67"
+    },
+    {
+      "path": "bloom-publish/src/icons/sf/forward.fill.svg",
+      "sha256": "5b4558b693eb82a462b0106189251f7eefaef63e119832c20197b81822a78241"
+    },
+    {
+      "path": "bloom-publish/src/icons/SkipForwardIcon.tsx",
+      "sha256": "6b35c799ebac458d7b87c630206e28db01455b8a5954ad5f9e0258433929decb"
+    },
+    {
+      "path": "bloom-publish/src/icons/sf/speaker.wave.1.fill.svg",
+      "sha256": "5d1479b464c04a5f65046fb2c58071a90325128d58d0f67274ff049429d11a52"
+    },
+    {
+      "path": "bloom-publish/src/icons/VolumeLowIcon.tsx",
+      "sha256": "43a0f088410758c3f13e309ab3a06472dd524c24da50ac407aaaccbb2da99785"
+    },
+    {
+      "path": "bloom-publish/src/icons/sf/speaker.wave.3.fill.svg",
+      "sha256": "a513446835dd192688d03fe8edb7540e6fc19d9c5bd5181b921adb5055f46bd0"
+    },
+    {
+      "path": "bloom-publish/src/icons/VolumeHighIcon.tsx",
+      "sha256": "e9bc0f9f201c14b787d09d5c1ea5425f787375fb59b4c72dc48e208271062f36"
+    },
+    {
+      "path": "bloom-publish/src/icons/sf/music.note.svg",
+      "sha256": "e7d204b6fd239d59e26fa2f2364414a9f9a3617124dde8bc9caa43bc9197ab93"
+    },
+    {
+      "path": "bloom-publish/src/icons/MusicNoteIcon.tsx",
+      "sha256": "3133271e44797e5211dde5d04ab16dcefdedb0eefc6c97a9f684ab4f9fee256b"
+    },
+    {
+      "path": "bloom-publish/src/icons/sf/speaker.wave.2.fill.svg",
+      "sha256": "427bbc7313d048ac17fd2df486764c840b679835b9d97f747d77d36da95125c6"
+    },
+    {
+      "path": "bloom-publish/src/icons/sf/speaker.slash.fill.svg",
+      "sha256": "81c2e8ed273bc4d7879404449c81b9c25ee8ce7dfbff60cfd6518fb1189c5880"
+    },
+    {
+      "path": "bloom-publish/src/icons/SpeakerIcon.tsx",
+      "sha256": "0ed1686f98d6c0abf0c41ad35cd4e82e8cd1413e3e34fb3552aec443ff24da4d"
+    },
+    {
+      "path": "bloom-publish/src/icons/sf/headphones.svg",
+      "sha256": "487ad4e90544c42662d9fa6f4e510b5f07187631e79c86484df383a834abb227"
+    },
+    {
+      "path": "bloom-publish/src/icons/HeadphonesIcon.tsx",
+      "sha256": "8c92fe2c4f1bd87acb9df4df1b0080700329090e07e5a8c2fea69ea4b3b8b8ea"
+    },
+    {
+      "path": "bloom-publish/src/icons/sf/slider.horizontal.3.svg",
+      "sha256": "b1c9bce78d13b15693efc5917af7bbea01964e5a4f3b23948df4d58a75b0e4b2"
+    },
+    {
+      "path": "bloom-publish/src/icons/MixerIcon.tsx",
+      "sha256": "719d1300c6b1b618e15f824bf09f97767656cecfb2b66eee3f9fbc62996f8df6"
+    },
+    {
+      "path": "bloom-publish/src/icons/GithubIcon.tsx",
+      "sha256": "439328583fcbe8d4bf01ae87ed9a25f35e36ed6989410aa5b5c5f8c4d3739896"
+    },
+    {
+      "path": "bloom-publish/src/icons/index.ts",
+      "sha256": "b857eb052eee358ad64a242ab4cfc1bf240381a6107edd53b9ef51d79e1cd72f"
+    },
+    {
+      "path": "bloom-publish/src/CompactMediaPlayer.tsx",
+      "sha256": "1a3d563dcb190e8265cb96ea8e71a07091f258e7242b9709991719b3f351ff78"
+    },
+    {
+      "path": "bloom-publish/src/hooks/useWeather.ts",
+      "sha256": "a9c8af0949d58cc12a827da2a60159e14e6b6bc17474159498a9669004c144c3"
+    },
+    {
+      "path": "bloom-publish/src/hooks/useSettingsSync.ts",
+      "sha256": "6e8a5bac9adf64276a628ad931a31dd25064b3532681c910f8f4e572a608a85d"
+    },
+    {
+      "path": "bloom-publish/src/hooks/useTrailingThrottle.ts",
+      "sha256": "622ab7c34ec9b976a4318a55e479a396ca76c00c39337166ccc69cd3bb8abee2"
+    },
+    {
+      "path": "bloom-publish/src/hooks/useAnnouncement.ts",
+      "sha256": "2f0bef36d15cac84bd891b204456b813de1b9ebb5e947c82d1d06b00c908a2b9"
+    },
+    {
+      "path": "bloom-publish/src/radiusSettings.ts",
+      "sha256": "12755417eba7dfb8ecacfe988521a2492ae1a9dfeb4090aff8df1c394cca8fde"
+    },
+    {
+      "path": "bloom-publish/src/notchWidths.ts",
+      "sha256": "d1fe588d0053cbd6c98fac5f103dced3b27aa8e450c13344f3d6be149212c112"
+    },
+    {
+      "path": "bloom-publish/src/components/EdgeSurface.css",
+      "sha256": "bfe363a0f5c243df1fe8c0a37c365ee3798a2a3d94c68d658cf75268ad712fde"
+    },
+    {
+      "path": "bloom-publish/src/components/EdgeSurface.tsx",
+      "sha256": "d3934f79f9bfb2db6872166172555783b5158cc5cd9872ae85c55e355163f72d"
+    },
+    {
+      "path": "bloom-publish/src/components/ShelfTypeIcon.tsx",
+      "sha256": "839c18c7de60c5d1de5341276fbe0e960ab8662845bc1d306c3cca92841dd9ba"
+    },
+    {
+      "path": "bloom-publish/src/components/QuickPanel.css",
+      "sha256": "282121e556bfe33e69abbdeb4e3414f5e4cb7dcbec9eb7dd37fc2ec08cf5b699"
+    },
+    {
+      "path": "bloom-publish/src/components/WifiPanel.tsx",
+      "sha256": "821dc4e531d1a6dda7e06cf7238d0859cb6e9ca05e3007fa6630a62d24ea5b36"
+    },
+    {
+      "path": "bloom-publish/src/devices/deviceArtFor.ts",
+      "sha256": "67d88061c742a8a11e99bb132cf691eae2c24e7d65653ecfc2cd51e153a0148d"
+    },
+    {
+      "path": "bloom-publish/src/devices/deviceLooks.ts",
+      "sha256": "ccb3498e9ca96ef59f1108eedb5101221e6bcc1db320913117f1d732c37ac197"
+    },
+    {
+      "path": "bloom-publish/src/components/BluetoothPanel.tsx",
+      "sha256": "84272ec0c73d6b214c709babb72fffc26534107525f35d88f721b0b9258cd72f"
+    },
+    {
+      "path": "bloom-publish/src/devices/art.ts",
+      "sha256": "07bdd40967934b6aa61697547c0b561422bbe19dcf991dc50a60c72f2eb2f1a3"
+    },
+    {
+      "path": "bloom-publish/src/devices/caseArt.ts",
+      "sha256": "09db45b878689600dcf756864cb3c54878388a73238fecafc96baaad0f3b1fad"
+    },
+    {
+      "path": "bloom-publish/src/devices/devices.css",
+      "sha256": "896ced7e413a18ac8333a9bf0bfd934d6a09b34a51bdc6e2473154a3de3aa3bc"
+    },
+    {
+      "path": "bloom-publish/src/devices/DeviceArt.tsx",
+      "sha256": "9c636deaa70128961485111d14d6b7d172fdbf8f750c6f3e3118fa7d9a3c260f"
+    },
+    {
+      "path": "bloom-publish/src/devices/usbArtFor.ts",
+      "sha256": "b1a35b452108e59f2bcbc2033839823a26abe17b919841c9607eebb16dccf7e7"
+    },
+    {
+      "path": "bloom-publish/src/devices/connectedDevices.ts",
+      "sha256": "8c5a4f4857825489ab3fe175d67dd9bedfdf7a92278f20a1659ff3cc960329f6"
+    },
+    {
+      "path": "bloom-publish/src/components/ConnectedDevicesPanel.tsx",
+      "sha256": "4e06f9428258e2f43370d248795aea8b9ed25d97ae959705930a31cd16a02895"
+    },
+    {
+      "path": "bloom-publish/src/components/MediaSeek.tsx",
+      "sha256": "0720e2192b07cb90896ba5ed9fa69766ed4e41226716e07c8c06c587c3c8b703"
+    },
+    {
+      "path": "bloom-publish/src/components/Calendar.tsx",
+      "sha256": "0f75b0a196d7395c16d4168f3e491d653c7b7204dc5748dc97c3ce7f6f72102a"
+    },
+    {
+      "path": "bloom-publish/src/hooks/useConnectedDevices.ts",
+      "sha256": "b8c7bb9841a355190788abce9ef3e73f566d4fd79aa24e53596086813a904431"
+    },
+    {
+      "path": "bloom-publish/src/App.tsx",
+      "sha256": "5b3b32a6f2eee4ab6c3841f0c73cd08d5e2f3aaf79687a46fca4fc0387fdbe8c"
+    }
+  ],
+  "adaptations": [
+    "All Tauri/plugin imports resolved to a local mock runtime.",
+    "Remote Google Fonts @import omitted in generated CSS only; local Inter or Segoe UI fallback.",
+    "Virtual per-frame storage, mocked battery/network/media; no native/network operations."
+  ],
+  "existingDependenciesOnly": [
+    "react",
+    "react-dom",
+    "framer-motion",
+    "lucide-react",
+    "esbuild"
+  ],
+  "outputSizes": {
+    "assets/v03/notch-reference.js.LEGAL.txt": {
+      "imports": [],
+      "exports": [],
+      "inputs": {},
+      "bytes": 5069
+    },
+    "assets/v03/notch-reference.js": {
+      "imports": [],
+      "exports": [],
+      "entryPoint": "v03-reference/entry.tsx",
+      "cssBundle": "assets/v03/notch-reference.css",
+      "inputs": {
+        "model.mjs": {
+          "bytesInOutput": 30
+        },
+        "contextual-model.mjs": {
+          "bytesInOutput": 35
+        },
+        "v03-model.mjs": {
+          "bytesInOutput": 339
+        },
+        "v03-reference/runtime.mjs": {
+          "bytesInOutput": 7331
+        },
+        "../node_modules/scheduler/cjs/scheduler.production.js": {
+          "bytesInOutput": 3662
+        },
+        "../node_modules/scheduler/index.js": {
+          "bytesInOutput": 51
+        },
+        "../node_modules/react/cjs/react.production.js": {
+          "bytesInOutput": 8014
+        },
+        "../node_modules/react/index.js": {
+          "bytesInOutput": 51
+        },
+        "../node_modules/react-dom/cjs/react-dom.production.js": {
+          "bytesInOutput": 3666
+        },
+        "../node_modules/react-dom/index.js": {
+          "bytesInOutput": 253
+        },
+        "../node_modules/react-dom/cjs/react-dom-client.production.js": {
+          "bytesInOutput": 205634
+        },
+        "../node_modules/react-dom/client.js": {
+          "bytesInOutput": 253
+        },
+        "../node_modules/react/cjs/react-jsx-runtime.production.js": {
+          "bytesInOutput": 364
+        },
+        "../node_modules/react/jsx-runtime.js": {
+          "bytesInOutput": 50
+        },
+        "v03-reference/entry.tsx": {
+          "bytesInOutput": 128
+        },
+        "../../bloom-publish/node_modules/framer-motion/dist/es/components/AnimatePresence/index.mjs": {
+          "bytesInOutput": 1218
+        },
+        "../../bloom-publish/node_modules/framer-motion/dist/es/context/LayoutGroupContext.mjs": {
+          "bytesInOutput": 45
+        },
+        "../../bloom-publish/node_modules/framer-motion/dist/es/utils/use-constant.mjs": {
+          "bytesInOutput": 109
+        },
+        "../../bloom-publish/node_modules/framer-motion/dist/es/utils/use-isomorphic-effect.mjs": {
+          "bytesInOutput": 59
+        },
+        "../../bloom-publish/node_modules/framer-motion/dist/es/utils/is-browser.mjs": {
+          "bytesInOutput": 25
+        },
+        "../../bloom-publish/node_modules/framer-motion/dist/es/components/AnimatePresence/PresenceChild.mjs": {
+          "bytesInOutput": 801
+        },
+        "../../bloom-publish/node_modules/framer-motion/dist/es/context/PresenceContext.mjs": {
+          "bytesInOutput": 47
+        },
+        "../../bloom-publish/node_modules/framer-motion/dist/es/components/AnimatePresence/PopChild.mjs": {
+          "bytesInOutput": 1732
+        },
+        "../../bloom-publish/node_modules/motion-utils/dist/es/array.mjs": {
+          "bytesInOutput": 102
+        },
+        "../../bloom-publish/node_modules/motion-utils/dist/es/index.mjs": {
+          "bytesInOutput": 0
+        },
+        "../../bloom-publish/node_modules/motion-utils/dist/es/clamp.mjs": {
+          "bytesInOutput": 30
+        },
+        "../../bloom-publish/node_modules/motion-utils/dist/es/errors.mjs": {
+          "bytesInOutput": 24
+        },
+        "../../bloom-publish/node_modules/motion-utils/dist/es/global-config.mjs": {
+          "bytesInOutput": 10
+        },
+        "../../bloom-publish/node_modules/motion-utils/dist/es/is-numerical-string.mjs": {
+          "bytesInOutput": 49
+        },
+        "../../bloom-publish/node_modules/motion-utils/dist/es/is-object.mjs": {
+          "bytesInOutput": 39
+        },
+        "../../bloom-publish/node_modules/motion-utils/dist/es/is-zero-value-string.mjs": {
+          "bytesInOutput": 32
+        },
+        "../../bloom-publish/node_modules/motion-utils/dist/es/memo.mjs": {
+          "bytesInOutput": 55
+        },
+        "../../bloom-publish/node_modules/motion-utils/dist/es/noop.mjs": {
+          "bytesInOutput": 12
+        },
+        "../../bloom-publish/node_modules/motion-utils/dist/es/pipe.mjs": {
+          "bytesInOutput": 43
+        },
+        "../../bloom-publish/node_modules/motion-utils/dist/es/progress.mjs": {
+          "bytesInOutput": 47
+        },
+        "../../bloom-publish/node_modules/motion-utils/dist/es/subscription-manager.mjs": {
+          "bytesInOutput": 354
+        },
+        "../../bloom-publish/node_modules/motion-utils/dist/es/time-conversion.mjs": {
+          "bytesInOutput": 28
+        },
+        "../../bloom-publish/node_modules/motion-utils/dist/es/velocity-per-second.mjs": {
+          "bytesInOutput": 28
+        },
+        "../../bloom-publish/node_modules/motion-utils/dist/es/easing/cubic-bezier.mjs": {
+          "bytesInOutput": 289
+        },
+        "../../bloom-publish/node_modules/motion-utils/dist/es/easing/modifiers/mirror.mjs": {
+          "bytesInOutput": 45
+        },
+        "../../bloom-publish/node_modules/motion-utils/dist/es/easing/modifiers/reverse.mjs": {
+          "bytesInOutput": 22
+        },
+        "../../bloom-publish/node_modules/motion-utils/dist/es/easing/back.mjs": {
+          "bytesInOutput": 48
+        },
+        "../../bloom-publish/node_modules/motion-utils/dist/es/easing/anticipate.mjs": {
+          "bytesInOutput": 64
+        },
+        "../../bloom-publish/node_modules/motion-utils/dist/es/easing/circ.mjs": {
+          "bytesInOutput": 55
+        },
+        "../../bloom-publish/node_modules/motion-utils/dist/es/easing/ease.mjs": {
+          "bytesInOutput": 57
+        },
+        "../../bloom-publish/node_modules/motion-utils/dist/es/easing/utils/is-easing-array.mjs": {
+          "bytesInOutput": 50
+        },
+        "../../bloom-publish/node_modules/motion-utils/dist/es/easing/utils/is-bezier-definition.mjs": {
+          "bytesInOutput": 50
+        },
+        "../../bloom-publish/node_modules/motion-utils/dist/es/easing/utils/map.mjs": {
+          "bytesInOutput": 415
+        },
+        "../../bloom-publish/node_modules/motion-dom/dist/es/frameloop/order.mjs": {
+          "bytesInOutput": 98
+        },
+        "../../bloom-publish/node_modules/motion-dom/dist/es/frameloop/render-step.mjs": {
+          "bytesInOutput": 383
+        },
+        "../../bloom-publish/node_modules/motion-dom/dist/es/frameloop/batcher.mjs": {
+          "bytesInOutput": 749
+        },
+        "../../bloom-publish/node_modules/motion-dom/dist/es/frameloop/frame.mjs": {
+          "bytesInOutput": 110
+        },
+        "../../bloom-publish/node_modules/motion-dom/dist/es/frameloop/sync-time.mjs": {
+          "bytesInOutput": 174
+        },
+        "../../bloom-publish/node_modules/motion-dom/dist/es/animation/utils/is-css-variable.mjs": {
+          "bytesInOutput": 294
+        },
+        "../../bloom-publish/node_modules/motion-dom/dist/es/value/types/numbers/index.mjs": {
+          "bytesInOutput": 123
+        },
+        "../../bloom-publish/node_modules/motion-dom/dist/es/value/types/utils/sanitize.mjs": {
+          "bytesInOutput": 32
+        },
+        "../../bloom-publish/node_modules/motion-dom/dist/es/value/types/utils/float-regex.mjs": {
+          "bytesInOutput": 37
+        },
+        "../../bloom-publish/node_modules/motion-dom/dist/es/value/types/utils/is-nullish.mjs": {
+          "bytesInOutput": 30
+        },
+        "../../bloom-publish/node_modules/motion-dom/dist/es/value/types/utils/single-color-regex.mjs": {
+          "bytesInOutput": 125
+        },
+        "../../bloom-publish/node_modules/motion-dom/dist/es/value/types/color/utils.mjs": {
+          "bytesInOutput": 291
+        },
+        "../../bloom-publish/node_modules/motion-dom/dist/es/value/types/color/rgba.mjs": {
+          "bytesInOutput": 262
+        },
+        "../../bloom-publish/node_modules/motion-dom/dist/es/value/types/color/hex.mjs": {
+          "bytesInOutput": 378
+        },
+        "../../bloom-publish/node_modules/motion-dom/dist/es/value/types/numbers/units.mjs": {
+          "bytesInOutput": 250
+        },
+        "../../bloom-publish/node_modules/motion-dom/dist/es/value/types/color/hsla.mjs": {
+          "bytesInOutput": 228
+        },
+        "../../bloom-publish/node_modules/motion-dom/dist/es/value/types/color/index.mjs": {
+          "bytesInOutput": 283
+        },
+        "../../bloom-publish/node_modules/motion-dom/dist/es/value/types/utils/color-regex.mjs": {
+          "bytesInOutput": 124
+        },
+        "../../bloom-publish/node_modules/motion-dom/dist/es/value/types/complex/index.mjs": {
+          "bytesInOutput": 1247
+        },
+        "../../bloom-publish/node_modules/motion-dom/dist/es/value/types/color/hsla-to-rgba.mjs": {
+          "bytesInOutput": 376
+        },
+        "../../bloom-publish/node_modules/motion-dom/dist/es/utils/mix/immediate.mjs": {
+          "bytesInOutput": 35
+        },
+        "../../bloom-publish/node_modules/motion-dom/dist/es/utils/mix/number.mjs": {
+          "bytesInOutput": 26
+        },
+        "../../bloom-publish/node_modules/motion-dom/dist/es/utils/mix/color.mjs": {
+          "bytesInOutput": 516
+        },
+        "../../bloom-publish/node_modules/motion-dom/dist/es/utils/mix/visibility.mjs": {
+          "bytesInOutput": 92
+        },
+        "../../bloom-publish/node_modules/motion-dom/dist/es/utils/mix/complex.mjs": {
+          "bytesInOutput": 1187
+        },
+        "../../bloom-publish/node_modules/motion-dom/dist/es/utils/mix/index.mjs": {
+          "bytesInOutput": 106
+        },
+        "../../bloom-publish/node_modules/motion-dom/dist/es/animation/drivers/frame.mjs": {
+          "bytesInOutput": 138
+        },
+        "../../bloom-publish/node_modules/motion-dom/dist/es/animation/waapi/utils/linear.mjs": {
+          "bytesInOutput": 164
+        },
+        "../../bloom-publish/node_modules/motion-dom/dist/es/animation/generators/utils/calc-duration.mjs": {
+          "bytesInOutput": 98
+        },
+        "../../bloom-publish/node_modules/motion-dom/dist/es/animation/generators/utils/create-generator-easing.mjs": {
+          "bytesInOutput": 145
+        },
+        "../../bloom-publish/node_modules/motion-dom/dist/es/animation/generators/spring.mjs": {
+          "bytesInOutput": 3352
+        },
+        "../../bloom-publish/node_modules/motion-dom/dist/es/animation/generators/utils/velocity.mjs": {
+          "bytesInOutput": 73
+        },
+        "../../bloom-publish/node_modules/motion-dom/dist/es/animation/generators/inertia.mjs": {
+          "bytesInOutput": 725
+        },
+        "../../bloom-publish/node_modules/motion-dom/dist/es/utils/interpolate.mjs": {
+          "bytesInOutput": 634
+        },
+        "../../bloom-publish/node_modules/motion-dom/dist/es/animation/keyframes/offsets/fill.mjs": {
+          "bytesInOutput": 94
+        },
+        "../../bloom-publish/node_modules/motion-dom/dist/es/animation/keyframes/offsets/default.mjs": {
+          "bytesInOutput": 51
+        },
+        "../../bloom-publish/node_modules/motion-dom/dist/es/animation/keyframes/offsets/time.mjs": {
+          "bytesInOutput": 38
+        },
+        "../../bloom-publish/node_modules/motion-dom/dist/es/animation/generators/keyframes.mjs": {
+          "bytesInOutput": 331
+        },
+        "../../bloom-publish/node_modules/motion-dom/dist/es/animation/keyframes/get-final.mjs": {
+          "bytesInOutput": 161
+        },
+        "../../bloom-publish/node_modules/motion-dom/dist/es/animation/utils/replace-transition-type.mjs": {
+          "bytesInOutput": 121
+        },
+        "../../bloom-publish/node_modules/motion-dom/dist/es/animation/utils/WithPromise.mjs": {
+          "bytesInOutput": 226
+        },
+        "../../bloom-publish/node_modules/motion-dom/dist/es/animation/JSAnimation.mjs": {
+          "bytesInOutput": 4477
+        },
+        "../../bloom-publish/node_modules/motion-dom/dist/es/animation/keyframes/utils/fill-wildcards.mjs": {
+          "bytesInOutput": 62
+        },
+        "../../bloom-publish/node_modules/motion-dom/dist/es/render/dom/parse-transform.mjs": {
+          "bytesInOutput": 1149
+        },
+        "../../bloom-publish/node_modules/motion-dom/dist/es/render/utils/keys-transform.mjs": {
+          "bytesInOutput": 206
+        },
+        "../../bloom-publish/node_modules/motion-dom/dist/es/animation/keyframes/utils/unit-conversion.mjs": {
+          "bytesInOutput": 777
+        },
+        "../../bloom-publish/node_modules/motion-dom/dist/es/animation/keyframes/KeyframesResolver.mjs": {
+          "bytesInOutput": 1576
+        },
+        "../../bloom-publish/node_modules/motion-dom/dist/es/render/dom/is-css-var.mjs": {
+          "bytesInOutput": 29
+        },
+        "../../bloom-publish/node_modules/motion-dom/dist/es/render/dom/style-set.mjs": {
+          "bytesInOutput": 63
+        },
+        "../../bloom-publish/node_modules/motion-dom/dist/es/utils/supports/flags.mjs": {
+          "bytesInOutput": 10
+        },
+        "../../bloom-publish/node_modules/motion-dom/dist/es/utils/supports/memo.mjs": {
+          "bytesInOutput": 50
+        },
+        "../../bloom-publish/node_modules/motion-dom/dist/es/utils/supports/scroll-timeline.mjs": {
+          "bytesInOutput": 63
+        },
+        "../../bloom-publish/node_modules/motion-dom/dist/es/utils/supports/linear-easing.mjs": {
+          "bytesInOutput": 135
+        },
+        "../../bloom-publish/node_modules/motion-dom/dist/es/animation/waapi/easing/cubic-bezier.mjs": {
+          "bytesInOutput": 59
+        },
+        "../../bloom-publish/node_modules/motion-dom/dist/es/animation/waapi/easing/supported.mjs": {
+          "bytesInOutput": 209
+        },
+        "../../bloom-publish/node_modules/motion-dom/dist/es/animation/waapi/easing/map-easing.mjs": {
+          "bytesInOutput": 139
+        },
+        "../../bloom-publish/node_modules/motion-dom/dist/es/animation/waapi/start-waapi-animation.mjs": {
+          "bytesInOutput": 368
+        },
+        "../../bloom-publish/node_modules/motion-dom/dist/es/animation/generators/utils/is-generator.mjs": {
+          "bytesInOutput": 65
+        },
+        "../../bloom-publish/node_modules/motion-dom/dist/es/animation/waapi/utils/apply-generator.mjs": {
+          "bytesInOutput": 126
+        },
+        "../../bloom-publish/node_modules/motion-dom/dist/es/animation/NativeAnimation.mjs": {
+          "bytesInOutput": 2248
+        },
+        "../../bloom-publish/node_modules/motion-dom/dist/es/animation/waapi/utils/unsupported-easing.mjs": {
+          "bytesInOutput": 151
+        },
+        "../../bloom-publish/node_modules/motion-dom/dist/es/animation/NativeAnimationExtended.mjs": {
+          "bytesInOutput": 497
+        },
+        "../../bloom-publish/node_modules/motion-dom/dist/es/animation/utils/is-animatable.mjs": {
+          "bytesInOutput": 137
+        },
+        "../../bloom-publish/node_modules/motion-dom/dist/es/animation/utils/can-animate.mjs": {
+          "bytesInOutput": 413
+        },
+        "../../bloom-publish/node_modules/motion-dom/dist/es/animation/utils/make-animation-instant.mjs": {
+          "bytesInOutput": 47
+        },
+        "../../bloom-publish/node_modules/motion-dom/dist/es/animation/waapi/utils/accelerated-values.mjs": {
+          "bytesInOutput": 78
+        },
+        "../../bloom-publish/node_modules/motion-dom/dist/es/animation/waapi/utils/is-browser-color.mjs": {
+          "bytesInOutput": 163
+        },
+        "../../bloom-publish/node_modules/motion-dom/dist/es/animation/waapi/supports/waapi.mjs": {
+          "bytesInOutput": 585
+        },
+        "../../bloom-publish/node_modules/motion-dom/dist/es/animation/AsyncMotionValueAnimation.mjs": {
+          "bytesInOutput": 2178
+        },
+        "../../bloom-publish/node_modules/motion-dom/dist/es/animation/utils/calc-child-stagger.mjs": {
+          "bytesInOutput": 163
+        },
+        "../../bloom-publish/node_modules/motion-dom/dist/es/value/index.mjs": {
+          "bytesInOutput": 2530
+        },
+        "../../bloom-publish/node_modules/motion-dom/dist/es/animation/utils/resolve-transition.mjs": {
+          "bytesInOutput": 84
+        },
+        "../../bloom-publish/node_modules/motion-dom/dist/es/animation/utils/get-value-transition.mjs": {
+          "bytesInOutput": 68
+        },
+        "../../bloom-publish/node_modules/motion-dom/dist/es/animation/utils/default-transitions.mjs": {
+          "bytesInOutput": 317
+        },
+        "../../bloom-publish/node_modules/motion-dom/dist/es/animation/utils/is-transition-defined.mjs": {
+          "bytesInOutput": 201
+        },
+        "../../bloom-publish/node_modules/motion-dom/dist/es/animation/interfaces/motion-value.mjs": {
+          "bytesInOutput": 879
+        },
+        "../../bloom-publish/node_modules/motion-dom/dist/es/animation/utils/css-variables-conversion.mjs": {
+          "bytesInOutput": 481
+        },
+        "../../bloom-publish/node_modules/motion-dom/dist/es/index.mjs": {
+          "bytesInOutput": 0
+        },
+        "../../bloom-publish/node_modules/motion-dom/dist/es/render/utils/resolve-variants.mjs": {
+          "bytesInOutput": 328
+        },
+        "../../bloom-publish/node_modules/motion-dom/dist/es/render/utils/resolve-dynamic-variants.mjs": {
+          "bytesInOutput": 77
+        },
+        "../../bloom-publish/node_modules/motion-dom/dist/es/render/utils/keys-position.mjs": {
+          "bytesInOutput": 71
+        },
+        "../../bloom-publish/node_modules/motion-dom/dist/es/render/utils/is-keyframes-target.mjs": {
+          "bytesInOutput": 27
+        },
+        "../../bloom-publish/node_modules/motion-dom/dist/es/render/utils/setters.mjs": {
+          "bytesInOutput": 256
+        },
+        "../../bloom-publish/node_modules/motion-dom/dist/es/value/utils/is-motion-value.mjs": {
+          "bytesInOutput": 31
+        },
+        "../../bloom-publish/node_modules/motion-dom/dist/es/value/will-change/is.mjs": {
+          "bytesInOutput": 38
+        },
+        "../../bloom-publish/node_modules/motion-dom/dist/es/value/will-change/add-will-change.mjs": {
+          "bytesInOutput": 164
+        },
+        "../../bloom-publish/node_modules/motion-dom/dist/es/render/dom/utils/camel-to-dash.mjs": {
+          "bytesInOutput": 69
+        },
+        "../../bloom-publish/node_modules/motion-dom/dist/es/animation/optimized-appear/data-id.mjs": {
+          "bytesInOutput": 42
+        },
+        "../../bloom-publish/node_modules/motion-dom/dist/es/animation/optimized-appear/get-appear-id.mjs": {
+          "bytesInOutput": 34
+        },
+        "../../bloom-publish/node_modules/motion-dom/dist/es/animation/interfaces/visual-element-target.mjs": {
+          "bytesInOutput": 1027
+        },
+        "../../bloom-publish/node_modules/motion-dom/dist/es/animation/interfaces/visual-element-variant.mjs": {
+          "bytesInOutput": 783
+        },
+        "../../bloom-publish/node_modules/motion-dom/dist/es/animation/interfaces/visual-element.mjs": {
+          "bytesInOutput": 289
+        },
+        "../../bloom-publish/node_modules/motion-dom/dist/es/value/types/auto.mjs": {
+          "bytesInOutput": 39
+        },
+        "../../bloom-publish/node_modules/motion-dom/dist/es/value/types/test.mjs": {
+          "bytesInOutput": 23
+        },
+        "../../bloom-publish/node_modules/motion-dom/dist/es/value/types/dimensions.mjs": {
+          "bytesInOutput": 50
+        },
+        "../../bloom-publish/node_modules/motion-dom/dist/es/animation/keyframes/utils/is-none.mjs": {
+          "bytesInOutput": 86
+        },
+        "../../bloom-publish/node_modules/motion-dom/dist/es/value/types/complex/filter.mjs": {
+          "bytesInOutput": 368
+        },
+        "../../bloom-publish/node_modules/motion-dom/dist/es/value/types/complex/mask.mjs": {
+          "bytesInOutput": 155
+        },
+        "../../bloom-publish/node_modules/motion-dom/dist/es/value/types/int.mjs": {
+          "bytesInOutput": 36
+        },
+        "../../bloom-publish/node_modules/motion-dom/dist/es/value/types/maps/transform.mjs": {
+          "bytesInOutput": 275
+        },
+        "../../bloom-publish/node_modules/motion-dom/dist/es/value/types/maps/number.mjs": {
+          "bytesInOutput": 843
+        },
+        "../../bloom-publish/node_modules/motion-dom/dist/es/value/types/maps/defaults.mjs": {
+          "bytesInOutput": 230
+        },
+        "../../bloom-publish/node_modules/motion-dom/dist/es/value/types/utils/animatable-none.mjs": {
+          "bytesInOutput": 128
+        },
+        "../../bloom-publish/node_modules/motion-dom/dist/es/animation/keyframes/utils/make-none-animatable.mjs": {
+          "bytesInOutput": 200
+        },
+        "../../bloom-publish/node_modules/motion-dom/dist/es/animation/keyframes/DOMKeyframesResolver.mjs": {
+          "bytesInOutput": 1542
+        },
+        "../../bloom-publish/node_modules/motion-dom/dist/es/utils/border-radius.mjs": {
+          "bytesInOutput": 105
+        },
+        "../../bloom-publish/node_modules/motion-dom/dist/es/utils/resolve-elements.mjs": {
+          "bytesInOutput": 234
+        },
+        "../../bloom-publish/node_modules/motion-dom/dist/es/value/types/utils/get-as-type.mjs": {
+          "bytesInOutput": 53
+        },
+        "../../bloom-publish/node_modules/motion-dom/dist/es/utils/is-html-element.mjs": {
+          "bytesInOutput": 74
+        },
+        "../../bloom-publish/node_modules/motion-dom/dist/es/frameloop/microtask.mjs": {
+          "bytesInOutput": 49
+        },
+        "../../bloom-publish/node_modules/motion-dom/dist/es/gestures/drag/state/is-active.mjs": {
+          "bytesInOutput": 51
+        },
+        "../../bloom-publish/node_modules/motion-dom/dist/es/gestures/drag/state/set-active.mjs": {
+          "bytesInOutput": 126
+        },
+        "../../bloom-publish/node_modules/motion-dom/dist/es/gestures/utils/setup.mjs": {
+          "bytesInOutput": 113
+        },
+        "../../bloom-publish/node_modules/motion-dom/dist/es/gestures/hover.mjs": {
+          "bytesInOutput": 673
+        },
+        "../../bloom-publish/node_modules/motion-dom/dist/es/gestures/utils/is-node-or-child.mjs": {
+          "bytesInOutput": 50
+        },
+        "../../bloom-publish/node_modules/motion-dom/dist/es/gestures/utils/is-primary-pointer.mjs": {
+          "bytesInOutput": 90
+        },
+        "../../bloom-publish/node_modules/motion-dom/dist/es/gestures/press/utils/is-keyboard-accessible.mjs": {
+          "bytesInOutput": 237
+        },
+        "../../bloom-publish/node_modules/motion-dom/dist/es/gestures/press/utils/state.mjs": {
+          "bytesInOutput": 19
+        },
+        "../../bloom-publish/node_modules/motion-dom/dist/es/gestures/press/utils/keyboard.mjs": {
+          "bytesInOutput": 452
+        },
+        "../../bloom-publish/node_modules/motion-dom/dist/es/gestures/press/index.mjs": {
+          "bytesInOutput": 760
+        },
+        "../../bloom-publish/node_modules/motion-dom/dist/es/utils/is-svg-element.mjs": {
+          "bytesInOutput": 51
+        },
+        "../../bloom-publish/node_modules/motion-dom/dist/es/resize/handle-element.mjs": {
+          "bytesInOutput": 614
+        },
+        "../../bloom-publish/node_modules/motion-dom/dist/es/resize/handle-window.mjs": {
+          "bytesInOutput": 329
+        },
+        "../../bloom-publish/node_modules/motion-dom/dist/es/resize/index.mjs": {
+          "bytesInOutput": 59
+        },
+        "../../bloom-publish/node_modules/motion-dom/dist/es/stats/buffer.mjs": {
+          "bytesInOutput": 46
+        },
+        "../../bloom-publish/node_modules/motion-dom/dist/es/utils/is-svg-svg-element.mjs": {
+          "bytesInOutput": 47
+        },
+        "../../bloom-publish/node_modules/motion-dom/dist/es/value/types/utils/find.mjs": {
+          "bytesInOutput": 42
+        },
+        "../../bloom-publish/node_modules/motion-dom/dist/es/projection/geometry/models.mjs": {
+          "bytesInOutput": 131
+        },
+        "../../bloom-publish/node_modules/motion-dom/dist/es/render/store.mjs": {
+          "bytesInOutput": 19
+        },
+        "../../bloom-publish/node_modules/motion-dom/dist/es/render/utils/is-animation-controls.mjs": {
+          "bytesInOutput": 79
+        },
+        "../../bloom-publish/node_modules/motion-dom/dist/es/render/utils/is-variant-label.mjs": {
+          "bytesInOutput": 59
+        },
+        "../../bloom-publish/node_modules/motion-dom/dist/es/render/utils/variant-props.mjs": {
+          "bytesInOutput": 110
+        },
+        "../../bloom-publish/node_modules/motion-dom/dist/es/render/utils/is-controlling-variants.mjs": {
+          "bytesInOutput": 101
+        },
+        "../../bloom-publish/node_modules/motion-dom/dist/es/render/utils/motion-values.mjs": {
+          "bytesInOutput": 356
+        },
+        "../../bloom-publish/node_modules/motion-dom/dist/es/render/utils/reduced-motion/state.mjs": {
+          "bytesInOutput": 38
+        },
+        "../../bloom-publish/node_modules/motion-dom/dist/es/render/utils/reduced-motion/index.mjs": {
+          "bytesInOutput": 216
+        },
+        "../../bloom-publish/node_modules/motion-dom/dist/es/render/VisualElement.mjs": {
+          "bytesInOutput": 6999
+        },
+        "../../bloom-publish/node_modules/motion-dom/dist/es/render/dom/DOMVisualElement.mjs": {
+          "bytesInOutput": 525
+        },
+        "../../bloom-publish/node_modules/motion-dom/dist/es/render/Feature.mjs": {
+          "bytesInOutput": 70
+        },
+        "../../bloom-publish/node_modules/motion-dom/dist/es/projection/geometry/conversion.mjs": {
+          "bytesInOutput": 296
+        },
+        "../../bloom-publish/node_modules/motion-dom/dist/es/projection/utils/has-transform.mjs": {
+          "bytesInOutput": 273
+        },
+        "../../bloom-publish/node_modules/motion-dom/dist/es/projection/geometry/delta-apply.mjs": {
+          "bytesInOutput": 1103
+        },
+        "../../bloom-publish/node_modules/motion-dom/dist/es/projection/utils/measure.mjs": {
+          "bytesInOutput": 158
+        },
+        "../../bloom-publish/node_modules/motion-dom/dist/es/render/html/utils/build-transform.mjs": {
+          "bytesInOutput": 530
+        },
+        "../../bloom-publish/node_modules/motion-dom/dist/es/render/html/utils/build-styles.mjs": {
+          "bytesInOutput": 402
+        },
+        "../../bloom-publish/node_modules/motion-dom/dist/es/render/html/utils/render.mjs": {
+          "bytesInOutput": 136
+        },
+        "../../bloom-publish/node_modules/motion-dom/dist/es/projection/styles/scale-border-radius.mjs": {
+          "bytesInOutput": 235
+        },
+        "../../bloom-publish/node_modules/motion-dom/dist/es/projection/styles/scale-box-shadow.mjs": {
+          "bytesInOutput": 314
+        },
+        "../../bloom-publish/node_modules/motion-dom/dist/es/projection/styles/scale-correction.mjs": {
+          "bytesInOutput": 159
+        },
+        "../../bloom-publish/node_modules/motion-dom/dist/es/render/utils/is-forced-motion-value.mjs": {
+          "bytesInOutput": 121
+        },
+        "../../bloom-publish/node_modules/motion-dom/dist/es/render/html/utils/scrape-motion-values.mjs": {
+          "bytesInOutput": 170
+        },
+        "../../bloom-publish/node_modules/motion-dom/dist/es/render/html/HTMLVisualElement.mjs": {
+          "bytesInOutput": 630
+        },
+        "../../bloom-publish/node_modules/motion-dom/dist/es/render/svg/utils/path.mjs": {
+          "bytesInOutput": 218
+        },
+        "../../bloom-publish/node_modules/motion-dom/dist/es/render/svg/utils/build-attrs.mjs": {
+          "bytesInOutput": 685
+        },
+        "../../bloom-publish/node_modules/motion-dom/dist/es/render/svg/utils/camel-case-attrs.mjs": {
+          "bytesInOutput": 359
+        },
+        "../../bloom-publish/node_modules/motion-dom/dist/es/render/svg/utils/is-svg-tag.mjs": {
+          "bytesInOutput": 54
+        },
+        "../../bloom-publish/node_modules/motion-dom/dist/es/render/svg/utils/render.mjs": {
+          "bytesInOutput": 104
+        },
+        "../../bloom-publish/node_modules/motion-dom/dist/es/render/svg/utils/scrape-motion-values.mjs": {
+          "bytesInOutput": 167
+        },
+        "../../bloom-publish/node_modules/motion-dom/dist/es/render/svg/SVGVisualElement.mjs": {
+          "bytesInOutput": 492
+        },
+        "../../bloom-publish/node_modules/motion-dom/dist/es/render/utils/get-variant-context.mjs": {
+          "bytesInOutput": 263
+        },
+        "../../bloom-publish/node_modules/motion-dom/dist/es/render/utils/shallow-compare.mjs": {
+          "bytesInOutput": 140
+        },
+        "../../bloom-publish/node_modules/motion-dom/dist/es/render/utils/animation-state.mjs": {
+          "bytesInOutput": 2677
+        },
+        "../../bloom-publish/node_modules/motion-dom/dist/es/projection/geometry/copy.mjs": {
+          "bytesInOutput": 185
+        },
+        "../../bloom-publish/node_modules/motion-dom/dist/es/projection/geometry/delta-calc.mjs": {
+          "bytesInOutput": 792
+        },
+        "../../bloom-publish/node_modules/motion-dom/dist/es/projection/geometry/delta-remove.mjs": {
+          "bytesInOutput": 513
+        },
+        "../../bloom-publish/node_modules/motion-dom/dist/es/projection/geometry/utils.mjs": {
+          "bytesInOutput": 480
+        },
+        "../../bloom-publish/node_modules/motion-dom/dist/es/projection/utils/each-axis.mjs": {
+          "bytesInOutput": 37
+        },
+        "../../bloom-publish/node_modules/motion-dom/dist/es/projection/styles/transform.mjs": {
+          "bytesInOutput": 571
+        },
+        "../../bloom-publish/node_modules/motion-dom/dist/es/projection/animation/mix-values.mjs": {
+          "bytesInOutput": 672
+        },
+        "../../bloom-publish/node_modules/motion-dom/dist/es/animation/animate/single-value.mjs": {
+          "bytesInOutput": 80
+        },
+        "../../bloom-publish/node_modules/motion-dom/dist/es/events/add-dom-event.mjs": {
+          "bytesInOutput": 100
+        },
+        "../../bloom-publish/node_modules/motion-dom/dist/es/projection/utils/compare-by-depth.mjs": {
+          "bytesInOutput": 30
+        },
+        "../../bloom-publish/node_modules/motion-dom/dist/es/projection/utils/flat-tree.mjs": {
+          "bytesInOutput": 240
+        },
+        "../../bloom-publish/node_modules/motion-dom/dist/es/utils/delay.mjs": {
+          "bytesInOutput": 116
+        },
+        "../../bloom-publish/node_modules/motion-dom/dist/es/value/utils/resolve-motion-value.mjs": {
+          "bytesInOutput": 38
+        },
+        "../../bloom-publish/node_modules/motion-dom/dist/es/projection/shared/stack.mjs": {
+          "bytesInOutput": 1298
+        },
+        "../../bloom-publish/node_modules/motion-dom/dist/es/projection/node/state.mjs": {
+          "bytesInOutput": 53
+        },
+        "../../bloom-publish/node_modules/motion-dom/dist/es/projection/node/create-projection-node.mjs": {
+          "bytesInOutput": 23119
+        },
+        "../../bloom-publish/node_modules/motion-dom/dist/es/projection/node/DocumentProjectionNode.mjs": {
+          "bytesInOutput": 239
+        },
+        "../../bloom-publish/node_modules/motion-dom/dist/es/projection/node/HTMLProjectionNode.mjs": {
+          "bytesInOutput": 344
+        },
+        "../../bloom-publish/node_modules/framer-motion/dist/es/context/MotionConfigContext.mjs": {
+          "bytesInOutput": 102
+        },
+        "../../bloom-publish/node_modules/framer-motion/dist/es/utils/use-composed-ref.mjs": {
+          "bytesInOutput": 349
+        },
+        "../../bloom-publish/node_modules/framer-motion/dist/es/components/AnimatePresence/use-presence.mjs": {
+          "bytesInOutput": 273
+        },
+        "../../bloom-publish/node_modules/framer-motion/dist/es/components/AnimatePresence/utils.mjs": {
+          "bytesInOutput": 130
+        },
+        "../../bloom-publish/node_modules/framer-motion/dist/es/index.mjs": {
+          "bytesInOutput": 0
+        },
+        "../../bloom-publish/node_modules/framer-motion/dist/es/context/LazyContext.mjs": {
+          "bytesInOutput": 54
+        },
+        "../../bloom-publish/node_modules/framer-motion/dist/es/motion/features/definitions.mjs": {
+          "bytesInOutput": 566
+        },
+        "../../bloom-publish/node_modules/framer-motion/dist/es/motion/features/load-features.mjs": {
+          "bytesInOutput": 70
+        },
+        "../../bloom-publish/node_modules/framer-motion/dist/es/motion/utils/valid-prop.mjs": {
+          "bytesInOutput": 642
+        },
+        "../../bloom-publish/node_modules/framer-motion/dist/es/render/dom/utils/filter-props.mjs": {
+          "bytesInOutput": 333
+        },
+        "../../bloom-publish/node_modules/framer-motion/dist/es/motion/index.mjs": {
+          "bytesInOutput": 975
+        },
+        "../../bloom-publish/node_modules/framer-motion/dist/es/context/MotionContext/index.mjs": {
+          "bytesInOutput": 45
+        },
+        "../../bloom-publish/node_modules/framer-motion/dist/es/context/MotionContext/create.mjs": {
+          "bytesInOutput": 202
+        },
+        "../../bloom-publish/node_modules/framer-motion/dist/es/context/MotionContext/utils.mjs": {
+          "bytesInOutput": 143
+        },
+        "../../bloom-publish/node_modules/framer-motion/dist/es/render/dom/use-render.mjs": {
+          "bytesInOutput": 267
+        },
+        "../../bloom-publish/node_modules/framer-motion/dist/es/render/html/use-props.mjs": {
+          "bytesInOutput": 595
+        },
+        "../../bloom-publish/node_modules/framer-motion/dist/es/render/html/utils/create-render-state.mjs": {
+          "bytesInOutput": 64
+        },
+        "../../bloom-publish/node_modules/framer-motion/dist/es/render/svg/use-props.mjs": {
+          "bytesInOutput": 234
+        },
+        "../../bloom-publish/node_modules/framer-motion/dist/es/render/svg/utils/create-render-state.mjs": {
+          "bytesInOutput": 32
+        },
+        "../../bloom-publish/node_modules/framer-motion/dist/es/render/svg/lowercase-elements.mjs": {
+          "bytesInOutput": 211
+        },
+        "../../bloom-publish/node_modules/framer-motion/dist/es/render/dom/utils/is-svg-component.mjs": {
+          "bytesInOutput": 100
+        },
+        "../../bloom-publish/node_modules/framer-motion/dist/es/motion/utils/use-visual-state.mjs": {
+          "bytesInOutput": 774
+        },
+        "../../bloom-publish/node_modules/framer-motion/dist/es/render/html/use-html-visual-state.mjs": {
+          "bytesInOutput": 65
+        },
+        "../../bloom-publish/node_modules/framer-motion/dist/es/render/svg/use-svg-visual-state.mjs": {
+          "bytesInOutput": 65
+        },
+        "../../bloom-publish/node_modules/framer-motion/dist/es/motion/utils/symbol.mjs": {
+          "bytesInOutput": 43
+        },
+        "../../bloom-publish/node_modules/framer-motion/dist/es/motion/utils/use-motion-ref.mjs": {
+          "bytesInOutput": 377
+        },
+        "../../bloom-publish/node_modules/framer-motion/dist/es/motion/utils/use-visual-element.mjs": {
+          "bytesInOutput": 1728
+        },
+        "../../bloom-publish/node_modules/framer-motion/dist/es/context/SwitchLayoutGroupContext.mjs": {
+          "bytesInOutput": 45
+        },
+        "../../bloom-publish/node_modules/framer-motion/dist/es/utils/is-ref-object.mjs": {
+          "bytesInOutput": 95
+        },
+        "../../bloom-publish/node_modules/framer-motion/dist/es/render/components/create-proxy.mjs": {
+          "bytesInOutput": 193
+        },
+        "../../bloom-publish/node_modules/framer-motion/dist/es/render/dom/create-visual-element.mjs": {
+          "bytesInOutput": 100
+        },
+        "../../bloom-publish/node_modules/framer-motion/dist/es/motion/features/animation/index.mjs": {
+          "bytesInOutput": 470
+        },
+        "../../bloom-publish/node_modules/framer-motion/dist/es/motion/features/animation/exit.mjs": {
+          "bytesInOutput": 962
+        },
+        "../../bloom-publish/node_modules/framer-motion/dist/es/motion/features/animations.mjs": {
+          "bytesInOutput": 50
+        },
+        "../../bloom-publish/node_modules/framer-motion/dist/es/events/event-info.mjs": {
+          "bytesInOutput": 82
+        },
+        "../../bloom-publish/node_modules/framer-motion/dist/es/events/add-pointer-event.mjs": {
+          "bytesInOutput": 44
+        },
+        "../../bloom-publish/node_modules/framer-motion/dist/es/utils/get-context-window.mjs": {
+          "bytesInOutput": 57
+        },
+        "../../bloom-publish/node_modules/framer-motion/dist/es/utils/distance.mjs": {
+          "bytesInOutput": 105
+        },
+        "../../bloom-publish/node_modules/framer-motion/dist/es/gestures/pan/PanSession.mjs": {
+          "bytesInOutput": 3864
+        },
+        "../../bloom-publish/node_modules/framer-motion/dist/es/gestures/drag/utils/constraints.mjs": {
+          "bytesInOutput": 928
+        },
+        "../../bloom-publish/node_modules/framer-motion/dist/es/gestures/drag/VisualElementDragControls.mjs": {
+          "bytesInOutput": 7434
+        },
+        "../../bloom-publish/node_modules/framer-motion/dist/es/gestures/drag/index.mjs": {
+          "bytesInOutput": 586
+        },
+        "../../bloom-publish/node_modules/framer-motion/dist/es/gestures/pan/index.mjs": {
+          "bytesInOutput": 759
+        },
+        "../../bloom-publish/node_modules/framer-motion/dist/es/motion/features/layout/MeasureLayout.mjs": {
+          "bytesInOutput": 1572
+        },
+        "../../bloom-publish/node_modules/framer-motion/dist/es/motion/features/drag.mjs": {
+          "bytesInOutput": 79
+        },
+        "../../bloom-publish/node_modules/framer-motion/dist/es/gestures/hover.mjs": {
+          "bytesInOutput": 329
+        },
+        "../../bloom-publish/node_modules/framer-motion/dist/es/gestures/focus.mjs": {
+          "bytesInOutput": 514
+        },
+        "../../bloom-publish/node_modules/framer-motion/dist/es/gestures/press.mjs": {
+          "bytesInOutput": 539
+        },
+        "../../bloom-publish/node_modules/framer-motion/dist/es/motion/features/viewport/observers.mjs": {
+          "bytesInOutput": 365
+        },
+        "../../bloom-publish/node_modules/framer-motion/dist/es/motion/features/viewport/index.mjs": {
+          "bytesInOutput": 970
+        },
+        "../../bloom-publish/node_modules/framer-motion/dist/es/motion/features/gestures.mjs": {
+          "bytesInOutput": 84
+        },
+        "../../bloom-publish/node_modules/framer-motion/dist/es/motion/features/layout.mjs": {
+          "bytesInOutput": 53
+        },
+        "../../bloom-publish/node_modules/framer-motion/dist/es/render/components/motion/feature-bundle.mjs": {
+          "bytesInOutput": 33
+        },
+        "../../bloom-publish/node_modules/framer-motion/dist/es/render/components/motion/proxy.mjs": {
+          "bytesInOutput": 16
+        },
+        "../../bloom-publish/node_modules/framer-motion/dist/es/animation/hooks/animation-controls.mjs": {
+          "bytesInOutput": 824
+        },
+        "../../bloom-publish/node_modules/framer-motion/dist/es/animation/hooks/use-animation.mjs": {
+          "bytesInOutput": 61
+        },
+        "../../bloom-publish/src/App.tsx": {
+          "bytesInOutput": 77037
+        },
+        "../../bloom-publish/src/batteryTooltip.ts": {
+          "bytesInOutput": 724
+        },
+        "../../bloom-publish/src/windowRegion.ts": {
+          "bytesInOutput": 1578
+        },
+        "../../bloom-publish/src/App.css": {
+          "bytesInOutput": 0
+        },
+        "../../bloom-publish/src/theme.ts": {
+          "bytesInOutput": 5683
+        },
+        "../../bloom-publish/src/hooks/settingsMirror.ts": {
+          "bytesInOutput": 530
+        },
+        "../../bloom-publish/src/hooks/settingsEvents.ts": {
+          "bytesInOutput": 208
+        },
+        "svg-react:E:\\Mine\\Work\\Projects\\Custom Island\\bloom-publish\\src\\icons\\sf\\play.fill.svg": {
+          "bytesInOutput": 489
+        },
+        "../../bloom-publish/src/icons/PlayIcon.tsx": {
+          "bytesInOutput": 130
+        },
+        "../../bloom-publish/src/icons/index.ts": {
+          "bytesInOutput": 0
+        },
+        "svg-react:E:\\Mine\\Work\\Projects\\Custom Island\\bloom-publish\\src\\icons\\sf\\pause.fill.svg": {
+          "bytesInOutput": 629
+        },
+        "../../bloom-publish/src/icons/PauseIcon.tsx": {
+          "bytesInOutput": 105
+        },
+        "svg-react:E:\\Mine\\Work\\Projects\\Custom Island\\bloom-publish\\src\\icons\\sf\\backward.fill.svg": {
+          "bytesInOutput": 826
+        },
+        "../../bloom-publish/src/icons/SkipBackIcon.tsx": {
+          "bytesInOutput": 107
+        },
+        "svg-react:E:\\Mine\\Work\\Projects\\Custom Island\\bloom-publish\\src\\icons\\sf\\forward.fill.svg": {
+          "bytesInOutput": 815
+        },
+        "../../bloom-publish/src/icons/SkipForwardIcon.tsx": {
+          "bytesInOutput": 107
+        },
+        "svg-react:E:\\Mine\\Work\\Projects\\Custom Island\\bloom-publish\\src\\icons\\sf\\speaker.wave.1.fill.svg": {
+          "bytesInOutput": 1099
+        },
+        "../../bloom-publish/src/icons/VolumeLowIcon.tsx": {
+          "bytesInOutput": 121
+        },
+        "svg-react:E:\\Mine\\Work\\Projects\\Custom Island\\bloom-publish\\src\\icons\\sf\\speaker.wave.3.fill.svg": {
+          "bytesInOutput": 1970
+        },
+        "../../bloom-publish/src/icons/VolumeHighIcon.tsx": {
+          "bytesInOutput": 121
+        },
+        "svg-react:E:\\Mine\\Work\\Projects\\Custom Island\\bloom-publish\\src\\icons\\sf\\music.note.svg": {
+          "bytesInOutput": 640
+        },
+        "../../bloom-publish/src/icons/MusicNoteIcon.tsx": {
+          "bytesInOutput": 105
+        },
+        "svg-react:E:\\Mine\\Work\\Projects\\Custom Island\\bloom-publish\\src\\icons\\sf\\speaker.wave.2.fill.svg": {
+          "bytesInOutput": 1543
+        },
+        "svg-react:E:\\Mine\\Work\\Projects\\Custom Island\\bloom-publish\\src\\icons\\sf\\speaker.slash.fill.svg": {
+          "bytesInOutput": 952
+        },
+        "../../bloom-publish/src/icons/SpeakerIcon.tsx": {
+          "bytesInOutput": 186
+        },
+        "svg-react:E:\\Mine\\Work\\Projects\\Custom Island\\bloom-publish\\src\\icons\\sf\\headphones.svg": {
+          "bytesInOutput": 1176
+        },
+        "../../bloom-publish/src/icons/HeadphonesIcon.tsx": {
+          "bytesInOutput": 121
+        },
+        "svg-react:E:\\Mine\\Work\\Projects\\Custom Island\\bloom-publish\\src\\icons\\sf\\slider.horizontal.3.svg": {
+          "bytesInOutput": 14
+        },
+        "../../bloom-publish/src/icons/MixerIcon.tsx": {
+          "bytesInOutput": 16
+        },
+        "../../bloom-publish/src/icons/GithubIcon.tsx": {
+          "bytesInOutput": 16
+        },
+        "../../bloom-publish/src/CompactMediaPlayer.tsx": {
+          "bytesInOutput": 5766
+        },
+        "../../bloom-publish/src/hooks/useWeather.ts": {
+          "bytesInOutput": 4753
+        },
+        "../../bloom-publish/node_modules/lucide-react/dist/esm/createLucideIcon.mjs": {
+          "bytesInOutput": 224
+        },
+        "../../bloom-publish/node_modules/lucide-react/dist/esm/shared/src/utils/toKebabCase.mjs": {
+          "bytesInOutput": 65
+        },
+        "../../bloom-publish/node_modules/lucide-react/dist/esm/shared/src/utils/toLucideIconData.mjs": {
+          "bytesInOutput": 169
+        },
+        "../../bloom-publish/node_modules/lucide-react/dist/esm/shared/src/utils/toCamelCase.mjs": {
+          "bytesInOutput": 162
+        },
+        "../../bloom-publish/node_modules/lucide-react/dist/esm/shared/src/utils/toPascalCase.mjs": {
+          "bytesInOutput": 68
+        },
+        "../../bloom-publish/node_modules/lucide-react/dist/esm/Icon.mjs": {
+          "bytesInOutput": 641
+        },
+        "../../bloom-publish/node_modules/lucide-react/dist/esm/shared/src/utils/mergeClasses.mjs": {
+          "bytesInOutput": 88
+        },
+        "../../bloom-publish/node_modules/lucide-react/dist/esm/shared/src/build/defaultAttributes.mjs": {
+          "bytesInOutput": 185
+        },
+        "../../bloom-publish/node_modules/lucide-react/dist/esm/shared/src/build/buildLucideIconNode.mjs": {
+          "bytesInOutput": 1141
+        },
+        "../../bloom-publish/node_modules/lucide-react/dist/esm/shared/src/build/buildLucideIconForReact.mjs": {
+          "bytesInOutput": 223
+        },
+        "../../bloom-publish/node_modules/lucide-react/dist/esm/shared/src/utils/hasA11yProp.mjs": {
+          "bytesInOutput": 95
+        },
+        "../../bloom-publish/node_modules/lucide-react/dist/esm/context.mjs": {
+          "bytesInOutput": 82
+        },
+        "../../bloom-publish/node_modules/lucide-react/dist/esm/icons/app-window.mjs": {
+          "bytesInOutput": 236
+        },
+        "../../bloom-publish/node_modules/lucide-react/dist/esm/icons/arrow-up-down.mjs": {
+          "bytesInOutput": 223
+        },
+        "../../bloom-publish/node_modules/lucide-react/dist/esm/icons/bell-ring.mjs": {
+          "bytesInOutput": 375
+        },
+        "../../bloom-publish/node_modules/lucide-react/dist/esm/icons/bluetooth.mjs": {
+          "bytesInOutput": 116
+        },
+        "../../bloom-publish/node_modules/lucide-react/dist/esm/icons/check.mjs": {
+          "bytesInOutput": 102
+        },
+        "../../bloom-publish/node_modules/lucide-react/dist/esm/icons/chevron-left.mjs": {
+          "bytesInOutput": 108
+        },
+        "../../bloom-publish/node_modules/lucide-react/dist/esm/icons/chevron-right.mjs": {
+          "bytesInOutput": 108
+        },
+        "../../bloom-publish/node_modules/lucide-react/dist/esm/icons/cloud-drizzle.mjs": {
+          "bytesInOutput": 371
+        },
+        "../../bloom-publish/node_modules/lucide-react/dist/esm/icons/cloud-fog.mjs": {
+          "bytesInOutput": 221
+        },
+        "../../bloom-publish/node_modules/lucide-react/dist/esm/icons/cloud-lightning.mjs": {
+          "bytesInOutput": 198
+        },
+        "../../bloom-publish/node_modules/lucide-react/dist/esm/icons/cloud-rain.mjs": {
+          "bytesInOutput": 258
+        },
+        "../../bloom-publish/node_modules/lucide-react/dist/esm/icons/cloud-snow.mjs": {
+          "bytesInOutput": 380
+        },
+        "../../bloom-publish/node_modules/lucide-react/dist/esm/icons/cloud.mjs": {
+          "bytesInOutput": 138
+        },
+        "../../bloom-publish/node_modules/lucide-react/dist/esm/icons/cpu.mjs": {
+          "bytesInOutput": 620
+        },
+        "../../bloom-publish/node_modules/lucide-react/dist/esm/icons/disc.mjs": {
+          "bytesInOutput": 154
+        },
+        "../../bloom-publish/node_modules/lucide-react/dist/esm/icons/file-archive.mjs": {
+          "bytesInOutput": 409
+        },
+        "../../bloom-publish/node_modules/lucide-react/dist/esm/icons/file-code.mjs": {
+          "bytesInOutput": 350
+        },
+        "../../bloom-publish/node_modules/lucide-react/dist/esm/icons/file-image.mjs": {
+          "bytesInOutput": 378
+        },
+        "../../bloom-publish/node_modules/lucide-react/dist/esm/icons/file-music.mjs": {
+          "bytesInOutput": 343
+        },
+        "../../bloom-publish/node_modules/lucide-react/dist/esm/icons/file-spreadsheet.mjs": {
+          "bytesInOutput": 406
+        },
+        "../../bloom-publish/node_modules/lucide-react/dist/esm/icons/file-text.mjs": {
+          "bytesInOutput": 363
+        },
+        "../../bloom-publish/node_modules/lucide-react/dist/esm/icons/file-type.mjs": {
+          "bytesInOutput": 403
+        },
+        "../../bloom-publish/node_modules/lucide-react/dist/esm/icons/file-video-camera.mjs": {
+          "bytesInOutput": 445
+        },
+        "../../bloom-publish/node_modules/lucide-react/dist/esm/icons/file.mjs": {
+          "bytesInOutput": 248
+        },
+        "../../bloom-publish/node_modules/lucide-react/dist/esm/icons/folder.mjs": {
+          "bytesInOutput": 206
+        },
+        "../../bloom-publish/node_modules/lucide-react/dist/esm/icons/gamepad-2.mjs": {
+          "bytesInOutput": 599
+        },
+        "../../bloom-publish/node_modules/lucide-react/dist/esm/icons/hard-drive.mjs": {
+          "bytesInOutput": 366
+        },
+        "../../bloom-publish/node_modules/lucide-react/dist/esm/icons/headphones.mjs": {
+          "bytesInOutput": 215
+        },
+        "../../bloom-publish/node_modules/lucide-react/dist/esm/icons/inbox.mjs": {
+          "bytesInOutput": 264
+        },
+        "../../bloom-publish/node_modules/lucide-react/dist/esm/icons/keyboard.mjs": {
+          "bytesInOutput": 431
+        },
+        "../../bloom-publish/node_modules/lucide-react/dist/esm/icons/laptop.mjs": {
+          "bytesInOutput": 282
+        },
+        "../../bloom-publish/node_modules/lucide-react/dist/esm/icons/loader-circle.mjs": {
+          "bytesInOutput": 143
+        },
+        "../../bloom-publish/node_modules/lucide-react/dist/esm/icons/lock.mjs": {
+          "bytesInOutput": 184
+        },
+        "../../bloom-publish/node_modules/lucide-react/dist/esm/icons/map-pin.mjs": {
+          "bytesInOutput": 237
+        },
+        "../../bloom-publish/node_modules/lucide-react/dist/esm/icons/megaphone.mjs": {
+          "bytesInOutput": 324
+        },
+        "../../bloom-publish/node_modules/lucide-react/dist/esm/icons/memory-stick.mjs": {
+          "bytesInOutput": 510
+        },
+        "../../bloom-publish/node_modules/lucide-react/dist/esm/icons/monitor-smartphone.mjs": {
+          "bytesInOutput": 304
+        },
+        "../../bloom-publish/node_modules/lucide-react/dist/esm/icons/moon.mjs": {
+          "bytesInOutput": 195
+        },
+        "../../bloom-publish/node_modules/lucide-react/dist/esm/icons/mouse.mjs": {
+          "bytesInOutput": 160
+        },
+        "../../bloom-publish/node_modules/lucide-react/dist/esm/icons/music.mjs": {
+          "bytesInOutput": 197
+        },
+        "../../bloom-publish/node_modules/lucide-react/dist/esm/icons/pause.mjs": {
+          "bytesInOutput": 189
+        },
+        "../../bloom-publish/node_modules/lucide-react/dist/esm/icons/play.mjs": {
+          "bytesInOutput": 168
+        },
+        "../../bloom-publish/node_modules/lucide-react/dist/esm/icons/plus.mjs": {
+          "bytesInOutput": 131
+        },
+        "../../bloom-publish/node_modules/lucide-react/dist/esm/icons/presentation.mjs": {
+          "bytesInOutput": 212
+        },
+        "../../bloom-publish/node_modules/lucide-react/dist/esm/icons/refresh-cw.mjs": {
+          "bytesInOutput": 299
+        },
+        "../../bloom-publish/node_modules/lucide-react/dist/esm/icons/rotate-ccw.mjs": {
+          "bytesInOutput": 178
+        },
+        "../../bloom-publish/node_modules/lucide-react/dist/esm/icons/smartphone.mjs": {
+          "bytesInOutput": 175
+        },
+        "../../bloom-publish/node_modules/lucide-react/dist/esm/icons/sun-dim.mjs": {
+          "bytesInOutput": 446
+        },
+        "../../bloom-publish/node_modules/lucide-react/dist/esm/icons/sun-medium.mjs": {
+          "bytesInOutput": 459
+        },
+        "../../bloom-publish/node_modules/lucide-react/dist/esm/icons/sun.mjs": {
+          "bytesInOutput": 450
+        },
+        "../../bloom-publish/node_modules/lucide-react/dist/esm/icons/thermometer.mjs": {
+          "bytesInOutput": 135
+        },
+        "../../bloom-publish/node_modules/lucide-react/dist/esm/icons/type.mjs": {
+          "bytesInOutput": 198
+        },
+        "../../bloom-publish/node_modules/lucide-react/dist/esm/icons/volume-1.mjs": {
+          "bytesInOutput": 306
+        },
+        "../../bloom-publish/node_modules/lucide-react/dist/esm/icons/volume-2.mjs": {
+          "bytesInOutput": 368
+        },
+        "../../bloom-publish/node_modules/lucide-react/dist/esm/icons/volume-x.mjs": {
+          "bytesInOutput": 335
+        },
+        "../../bloom-publish/node_modules/lucide-react/dist/esm/icons/volume.mjs": {
+          "bytesInOutput": 256
+        },
+        "../../bloom-publish/node_modules/lucide-react/dist/esm/icons/watch.mjs": {
+          "bytesInOutput": 342
+        },
+        "../../bloom-publish/node_modules/lucide-react/dist/esm/icons/wifi-high.mjs": {
+          "bytesInOutput": 210
+        },
+        "../../bloom-publish/node_modules/lucide-react/dist/esm/icons/wifi-low.mjs": {
+          "bytesInOutput": 154
+        },
+        "../../bloom-publish/node_modules/lucide-react/dist/esm/icons/wifi-zero.mjs": {
+          "bytesInOutput": 101
+        },
+        "../../bloom-publish/node_modules/lucide-react/dist/esm/icons/wifi.mjs": {
+          "bytesInOutput": 258
+        },
+        "../../bloom-publish/node_modules/lucide-react/dist/esm/icons/x.mjs": {
+          "bytesInOutput": 132
+        },
+        "../../bloom-publish/node_modules/lucide-react/dist/esm/icons/zap.mjs": {
+          "bytesInOutput": 251
+        },
+        "../../bloom-publish/node_modules/lucide-react/dist/esm/lucide-react.mjs": {
+          "bytesInOutput": 0
+        },
+        "../../bloom-publish/src/hooks/useSettingsSync.ts": {
+          "bytesInOutput": 619
+        },
+        "../../bloom-publish/src/hooks/useTrailingThrottle.ts": {
+          "bytesInOutput": 468
+        },
+        "../../bloom-publish/src/hooks/useAnnouncement.ts": {
+          "bytesInOutput": 1747
+        },
+        "../../bloom-publish/src/radiusSettings.ts": {
+          "bytesInOutput": 666
+        },
+        "../../bloom-publish/src/notchWidths.ts": {
+          "bytesInOutput": 116
+        },
+        "../../bloom-publish/src/components/EdgeSurface.tsx": {
+          "bytesInOutput": 3275
+        },
+        "../../bloom-publish/src/components/EdgeSurface.css": {
+          "bytesInOutput": 0
+        },
+        "../../bloom-publish/src/components/ShelfTypeIcon.tsx": {
+          "bytesInOutput": 1081
+        },
+        "../../bloom-publish/src/components/WifiPanel.tsx": {
+          "bytesInOutput": 5394
+        },
+        "../../bloom-publish/src/components/QuickPanel.css": {
+          "bytesInOutput": 0
+        },
+        "../../bloom-publish/src/components/BluetoothPanel.tsx": {
+          "bytesInOutput": 7235
+        },
+        "../../bloom-publish/src/devices/deviceArtFor.ts": {
+          "bytesInOutput": 926
+        },
+        "../../bloom-publish/src/devices/deviceLooks.ts": {
+          "bytesInOutput": 950
+        },
+        "../../bloom-publish/src/devices/DeviceArt.tsx": {
+          "bytesInOutput": 2039
+        },
+        "../../bloom-publish/src/devices/art.ts": {
+          "bytesInOutput": 31818
+        },
+        "../../bloom-publish/src/devices/caseArt.ts": {
+          "bytesInOutput": 5837
+        },
+        "../../bloom-publish/src/devices/devices.css": {
+          "bytesInOutput": 0
+        },
+        "../../bloom-publish/src/components/ConnectedDevicesPanel.tsx": {
+          "bytesInOutput": 4833
+        },
+        "../../bloom-publish/src/devices/usbArtFor.ts": {
+          "bytesInOutput": 910
+        },
+        "../../bloom-publish/src/devices/connectedDevices.ts": {
+          "bytesInOutput": 1136
+        },
+        "../../bloom-publish/src/components/MediaSeek.tsx": {
+          "bytesInOutput": 1028
+        },
+        "../../bloom-publish/src/components/Calendar.tsx": {
+          "bytesInOutput": 3647
+        },
+        "../../bloom-publish/src/hooks/useConnectedDevices.ts": {
+          "bytesInOutput": 943
+        }
+      },
+      "bytes": 562706
+    },
+    "assets/v03/notch-reference.css": {
+      "imports": [],
+      "inputs": {
+        "../../bloom-publish/src/App.css": {
+          "bytesInOutput": 38421
+        },
+        "../../bloom-publish/src/components/EdgeSurface.css": {
+          "bytesInOutput": 2691
+        },
+        "../../bloom-publish/src/components/QuickPanel.css": {
+          "bytesInOutput": 7403
+        },
+        "../../bloom-publish/src/devices/devices.css": {
+          "bytesInOutput": 5947
+        }
+      },
+      "bytes": 54463
+    }
+  }
+}

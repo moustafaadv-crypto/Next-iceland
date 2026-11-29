@@ -1,0 +1,15 @@
+{
+  "protected_files_checked": 658,
+  "changed": [],
+  "missing": [],
+  "git_status_matches_baseline": {
+    "bloom-next": true,
+    "bloom-publish": true
+  },
+  "new_files_outside_lab": [],
+  "existing_files_allowed_to_change": [
+    "bloom-next/ux-concept-lab/assets/comparison.css",
+    "bloom-next/ux-concept-lab/assets/comparison.js",
+    "bloom-next/ux-concept-lab/index.html"
+  ]
+}

@@ -1,11 +1,11 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "Bloom Custom",
-  "version": "3.10.1-custom.8",
-  "identifier": "com.bloomcustom.desktop",
+  "productName": "Bloom Next",
+  "version": "3.10.1-next.0",
+  "identifier": "com.bloomcustom.next",
   "build": {
     "beforeDevCommand": "bun run dev",
-    "devUrl": "http://localhost:1420",
+    "devUrl": "http://localhost:1430",
     "beforeBuildCommand": "bun run build",
     "frontendDist": "../dist"
   },
@@ -13,7 +13,7 @@
     "windows": [
       {
         "label": "main",
-        "title": "bloom",
+        "title": "Bloom Next",
         "width": 1920,
         "height": 420,
         "x": 0,
@@ -76,7 +76,7 @@
       },
       {
         "label": "dock",
-        "title": "Bloom Dock",
+        "title": "Bloom Next Dock",
         "url": "dock.html",
         "width": 1920,
         "height": 600,
@@ -101,15 +101,17 @@
     }
   },
   "bundle": {
-    "active": true,
+    "active": false,
     "useLocalToolsDir": true,
     "createUpdaterArtifacts": false,
-    "targets": ["nsis"],
+    "targets": [
+      "nsis"
+    ],
     "publisher": "Bloom Custom",
-    "copyright": "Copyright © 2026 Sehajveer Singh",
+    "copyright": "Copyright \u00a9 2026 Sehajveer Singh",
     "category": "Utility",
-    "shortDescription": "A customized notch and dock for Windows",
-    "longDescription": "A customized Bloom build with display and interaction controls.",
+    "shortDescription": "Bloom Next development channel",
+    "longDescription": "Independent development channel for Bloom Custom. Not a production release.",
     "windows": {
       "webviewInstallMode": {
         "type": "embedBootstrapper"

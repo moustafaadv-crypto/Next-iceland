@@ -8,6 +8,7 @@ mod diagnostics;
 mod dock_extras;
 mod jack;
 mod multi_monitor;
+mod runtime_identity;
 mod services;
 mod settings_window;
 mod shelf;
@@ -51,10 +52,6 @@ fn main() {
         }
         return;
     }
-    unsafe {
-        let _ = SetConsoleCtrlHandler(Some(ctrl_handler), true);
-    }
-
     // Single-instance enforcement
     unsafe {
         use windows::Win32::Foundation::{CloseHandle, GetLastError};
@@ -62,11 +59,11 @@ fn main() {
             CreateEventW, CreateMutexW, OpenEventW, SetEvent, SYNCHRONIZATION_ACCESS_RIGHTS,
         };
 
-        let mutex_name: Vec<u16> = "BloomSingleInstance"
+        let mutex_name: Vec<u16> = runtime_identity::INSTANCE_MUTEX
             .encode_utf16()
             .chain(std::iter::once(0))
             .collect();
-        let event_name: Vec<u16> = "BloomOpenSettings"
+        let event_name: Vec<u16> = runtime_identity::SETTINGS_EVENT
             .encode_utf16()
             .chain(std::iter::once(0))
             .collect();
@@ -103,6 +100,23 @@ fn main() {
         }
     }
 
+    if let Err(message) = runtime_identity::claim_desktop() {
+        eprintln!("{message}");
+        unsafe {
+            use windows::Win32::UI::WindowsAndMessaging::{MessageBoxW, MB_ICONINFORMATION, MB_OK};
+            let text: Vec<u16> = message.encode_utf16().chain(std::iter::once(0)).collect();
+            let _ = MessageBoxW(
+                None,
+                windows::core::PCWSTR(text.as_ptr()),
+                windows::core::w!("Bloom Next"),
+                MB_OK | MB_ICONINFORMATION,
+            );
+        }
+        return;
+    }
+    unsafe {
+        let _ = SetConsoleCtrlHandler(Some(ctrl_handler), true);
+    }
     diagnostics::initialize();
     setup_brightness_worker();
     let app = tauri::Builder::default()
@@ -111,10 +125,11 @@ fn main() {
         .plugin(tauri_plugin_clipboard_manager::init())
         .plugin(tauri_plugin_drag::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
-        .plugin(tauri_plugin_autostart::init(
-            tauri_plugin_autostart::MacosLauncher::LaunchAgent,
-            Some(vec![]),
-        ))
+        .plugin(
+            tauri_plugin_autostart::Builder::new()
+                .app_name(runtime_identity::APP_NAME)
+                .build(),
+        )
         .invoke_handler(tauri::generate_handler![
             hide_native_osd,
             keyboard_layouts,
@@ -402,16 +417,17 @@ fn main() {
             {
                 use tauri::menu::{Menu, MenuItem};
                 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
-                let quit_item = MenuItem::with_id(app, "quit", "Quit Bloom", true, None::<&str>)?;
+                let quit_item =
+                    MenuItem::with_id(app, "quit", "Quit Bloom Next", true, None::<&str>)?;
                 let restart_item =
-                    MenuItem::with_id(app, "restart", "Restart Bloom", true, None::<&str>)?;
+                    MenuItem::with_id(app, "restart", "Restart Bloom Next", true, None::<&str>)?;
                 let settings_item =
                     MenuItem::with_id(app, "settings", "Open Settings", true, None::<&str>)?;
                 let menu = Menu::with_items(app, &[&settings_item, &restart_item, &quit_item])?;
                 let ah = app.handle().clone();
                 TrayIconBuilder::new()
                     .icon(app.default_window_icon().unwrap().clone())
-                    .tooltip("Bloom")
+                    .tooltip(runtime_identity::APP_NAME)
                     .menu(&menu)
                     .on_menu_event(move |_, event| match event.id().as_ref() {
                         "quit" => {

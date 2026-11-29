@@ -1,0 +1,5 @@
+/* Frame accommodation only. Original Notch component/CSS are not rewritten. */
+@font-face{font-family:Inter;src:local("Inter"),local("Segoe UI");font-weight:100 900;font-style:normal;font-display:swap}
+html,body,#original-root{background:transparent;margin:0}
+
+:root{color-scheme:dark}

@@ -2,6 +2,9 @@ import { execSync } from "node:child_process";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
+console.error("Bloom Next has no release channel. Publishing requires an explicit promotion plan.");
+process.exit(1);
+
 const version = process.argv[2];
 if (!/^\d+\.\d+\.\d+$/.test(version ?? "")) {
 	console.error("Usage: bun run release <major.minor.patch>");
