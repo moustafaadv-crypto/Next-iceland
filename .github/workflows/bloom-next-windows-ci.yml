@@ -1,0 +1,149 @@
+name: Bloom Next Windows CI (controlled test build)
+
+on:
+  # Bootstrap on an explicitly approved test-branch push. workflow_dispatch
+  # alone cannot bootstrap a workflow absent from the default branch.
+  push:
+    branches: [ci/windows-foundation]
+  workflow_dispatch:
+    inputs:
+      confirm_test_run:
+        description: Build a test artifact only; no release or desktop execution
+        type: boolean
+        required: true
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: bloom-next-windows-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: pwsh
+
+env:
+  BLOOM_BUN_VERSION: '1.4.0'
+  BLOOM_NODE_VERSION: '24.14.1'
+  BLOOM_RUST_VERSION: '1.99.1'
+  CARGO_TERM_COLOR: never
+  CARGO_BUILD_JOBS: '2'
+
+jobs:
+  validate:
+    name: Windows automated validation
+    runs-on: windows-2022
+    timeout-minutes: 90
+    steps:
+      - name: Require the approved repository and test branch
+        env:
+          CONFIRM_TEST_RUN: ${{ inputs.confirm_test_run }}
+        run: |
+          if ($env:GITHUB_REPOSITORY -cne 'moustafaadv-crypto/Next-iceland') { throw 'Wrong repository.' }
+          if ($env:GITHUB_REF -cne 'refs/heads/ci/windows-foundation') { throw 'Select ci/windows-foundation.' }
+          if ($env:GITHUB_EVENT_NAME -eq 'workflow_dispatch' -and $env:CONFIRM_TEST_RUN -ne 'true') { throw 'Explicit test-run confirmation required.' }
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: ${{ env.BLOOM_BUN_VERSION }}
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: ${{ env.BLOOM_NODE_VERSION }}
+          architecture: x64
+      - uses: dtolnay/rust-toolchain@6bed0761d98439e5a578e2877258200ad565ba87
+        with:
+          toolchain: ${{ env.BLOOM_RUST_VERSION }}
+          components: clippy
+          targets: x86_64-pc-windows-msvc
+      - uses: actions/cache@0400d5f644dc74513175e3cd8d07132dd4860809 # v4.2.4
+        with:
+          path: ${{ runner.temp }}/bloom-next-bun-cache
+          key: next-bun-${{ runner.os }}-${{ runner.arch }}-${{ env.BLOOM_BUN_VERSION }}-${{ hashFiles('bun.lock') }}
+      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2 (peeled commit)
+        with:
+          workspaces: src-tauri
+          key: next-validation-windows-2022-x64
+          cache-on-failure: false
+      - name: Install locked frontend dependencies on the hosted runner
+        env:
+          BUN_INSTALL_CACHE_DIR: ${{ runner.temp }}/bloom-next-bun-cache
+        run: |
+          bun install --frozen-lockfile --ignore-scripts
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Build frontend and run required checks
+        run: ./.github/ci/windows-ci.ps1 -Phase Validate -RequireCleanCheckout
+      - name: Preserve validation reports even on failure
+        if: ${{ always() }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: Bloom-Next-validation-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            logs/windows-ci/validate/*.json
+            logs/windows-ci/validate/*.log
+            logs/windows-ci/validate/*.xml
+            logs/windows-ci/validate/summary.md
+          if-no-files-found: warn
+          retention-days: 7
+
+  build:
+    name: Windows x64 Release test artifact
+    needs: validate
+    runs-on: windows-2022
+    timeout-minutes: 120
+    env:
+      BLOOM_VALIDATION_RESULT: ${{ needs.validate.result }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: ${{ env.BLOOM_BUN_VERSION }}
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: ${{ env.BLOOM_NODE_VERSION }}
+          architecture: x64
+      - uses: dtolnay/rust-toolchain@6bed0761d98439e5a578e2877258200ad565ba87
+        with:
+          toolchain: ${{ env.BLOOM_RUST_VERSION }}
+          targets: x86_64-pc-windows-msvc
+      - uses: actions/cache@0400d5f644dc74513175e3cd8d07132dd4860809 # v4.2.4
+        with:
+          path: ${{ runner.temp }}/bloom-next-bun-cache
+          key: next-bun-${{ runner.os }}-${{ runner.arch }}-${{ env.BLOOM_BUN_VERSION }}-${{ hashFiles('bun.lock') }}
+      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2 (peeled commit)
+        with:
+          workspaces: src-tauri
+          key: next-release-windows-2022-x64
+          cache-on-failure: false
+      - name: Install locked frontend dependencies on the hosted runner
+        env:
+          BUN_INSTALL_CACHE_DIR: ${{ runner.temp }}/bloom-next-bun-cache
+        run: |
+          bun install --frozen-lockfile --ignore-scripts
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Compile native Release and prepare the test package
+        run: ./.github/ci/windows-ci.ps1 -Phase Build -RequireCleanCheckout
+      - name: Preserve build diagnostics
+        if: ${{ always() }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: Bloom-Next-build-report-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            logs/windows-ci/build/*.json
+            logs/windows-ci/build/*.log
+            logs/windows-ci/build/summary.md
+          if-no-files-found: warn
+          retention-days: 7
+      - name: Save the unsigned test executable and integrity metadata
+        if: ${{ success() }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: Bloom-Next-Windows-x64-test-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: logs/windows-ci/build/package/*
+          if-no-files-found: error
+          retention-days: 7
