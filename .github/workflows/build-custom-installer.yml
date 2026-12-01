@@ -8,6 +8,9 @@ permissions:
 
 jobs:
   windows-installer:
+    # Next has no approved distribution channel. Keep this inherited job for
+    # provenance, but never build/upload a Bloom Custom-branded installer here.
+    if: ${{ false }}
     runs-on: windows-latest
     timeout-minutes: 120
     steps:

@@ -3536,12 +3536,15 @@ fn process_mouse_position(app_handle: &AppHandle, cursor: windows::Win32::Founda
 }
 
 pub fn trigger_app_scan() {
-    if IS_SCANNING.load(Ordering::Relaxed) {
+    let Some(lease) = crate::catalog_scan::ScanLease::begin(
+        &IS_SCANNING,
+        &crate::catalog_scan::REPORT,
+        crate::catalog_scan::notify,
+    ) else {
         return;
-    }
-    IS_SCANNING.store(true, Ordering::Relaxed);
+    };
 
-    std::thread::spawn(|| {
+    let task = move || {
         use windows::Win32::System::Com::{
             CoInitializeEx, CoTaskMemFree, CoUninitialize, COINIT_MULTITHREADED,
         };
@@ -3551,14 +3554,19 @@ pub fn trigger_app_scan() {
             SIGDN_FILESYSPATH, SIGDN_NORMALDISPLAY, SIGDN_URL,
         };
         let mut apps = Vec::new();
+        let mut scan_error = false;
         unsafe {
-            let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
+            let initialized = CoInitializeEx(None, COINIT_MULTITHREADED).is_ok();
+            scan_error |= !initialized;
             // Use a scope to ensure COM objects are dropped before CoUninitialize
             {
-                if let Ok(pidl_apps) = SHGetKnownFolderIDList(&FOLDERID_AppsFolder, 0, None) {
-                    if let Ok(desktop) = SHGetDesktopFolder() {
-                        if let Ok(apps_folder) =
-                            desktop.BindToObject::<_, IShellFolder>(pidl_apps, None)
+                if let Ok(pidl_apps) = SHGetKnownFolderIDList(&FOLDERID_AppsFolder, 0, None)
+                    .inspect_err(|_| scan_error = true)
+                {
+                    if let Ok(desktop) = SHGetDesktopFolder().inspect_err(|_| scan_error = true) {
+                        if let Ok(apps_folder) = desktop
+                            .BindToObject::<_, IShellFolder>(pidl_apps, None)
+                            .inspect_err(|_| scan_error = true)
                         {
                             let mut enum_id: Option<IEnumIDList> = None;
                             let res = apps_folder.EnumObjects(
@@ -3569,6 +3577,7 @@ pub fn trigger_app_scan() {
                                 &mut enum_id,
                             );
 
+                            scan_error |= res.is_err();
                             if res.is_ok() {
                                 if let Some(enum_id) = enum_id {
                                     // Must be a real array the enumerator can write into;
@@ -3576,9 +3585,11 @@ pub fn trigger_app_scan() {
                                     let mut pidl_buf: [*mut windows::Win32::UI::Shell::Common::ITEMIDLIST; 1] =
 										[std::ptr::null_mut()];
                                     let mut fetched = 0;
-                                    while enum_id.Next(&mut pidl_buf, Some(&mut fetched)).is_ok()
-                                        && fetched > 0
-                                    {
+                                    while {
+                                        let next = enum_id.Next(&mut pidl_buf, Some(&mut fetched));
+                                        scan_error |= next.is_err();
+                                        next.is_ok() && fetched > 0
+                                    } {
                                         let pidl_item = pidl_buf[0];
                                         pidl_buf[0] = std::ptr::null_mut();
                                         if pidl_item.is_null() {
@@ -3682,7 +3693,9 @@ pub fn trigger_app_scan() {
                     CoTaskMemFree(Some(pidl_apps as *const _));
                 }
             } // Close COM scope
-            CoUninitialize();
+            if initialized {
+                CoUninitialize();
+            }
         }
 
         // Scan Start Menu .lnk shortcuts (depth-limited, no .exe scanning)
@@ -3702,31 +3715,47 @@ pub fn trigger_app_scan() {
         }
 
         // Shortcut resolution uses IShellLinkW, which needs COM on this thread.
-        unsafe {
-            let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
-        }
+        let shortcuts_initialized = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) }.is_ok();
+        scan_error |= !shortcuts_initialized;
         for dir in &start_menu_dirs {
             let root = std::path::Path::new(dir);
             if root.exists() {
-                collect_shortcuts(root, &mut apps, 0);
+                scan_error |= !collect_shortcuts(root, &mut apps, 0);
             }
         }
-        unsafe {
-            CoUninitialize();
+        if shortcuts_initialized {
+            unsafe {
+                CoUninitialize();
+            }
         }
 
-        if let Some(c) = INSTALLED_APPS_CACHE.get() {
-            if let Ok(mut lock) = c.lock() {
-                *lock = apps;
+        let error =
+            scan_error.then(|| "تعذر إكمال فحص بعض مصادر التطبيقات. جرّب التحديث.".to_string());
+        lease.finish(error, |had_snapshot| {
+            let cache = INSTALLED_APPS_CACHE.get_or_init(|| std::sync::Mutex::new(Vec::new()));
+            let mut lock = cache
+                .lock()
+                .map_err(|_| "تعذر قراءة كتالوج التطبيقات.".to_string())?;
+            // Do not replace usable cached data with an empty failed scan.
+            if scan_error && apps.is_empty() && had_snapshot {
+                return Ok(true);
             }
-        }
-        IS_SCANNING.store(false, Ordering::Relaxed);
+            let usable = !scan_error || !apps.is_empty();
+            *lock = apps;
+            Ok(usable)
+        });
         // Pinned dock items saved under their executable's name pick up their
         // Start menu name once this list exists (see refresh_pinned_names).
         if let Some(app) = crate::state::DISPLAY_MONITOR_HANDLE.get() {
             let _ = app.emit("installed-apps-updated", ());
         }
-    });
+    };
+    let spawned = std::thread::Builder::new()
+        .name("bloom-app-scan".into())
+        .spawn(task);
+    if let Err(error) = spawned {
+        crate::diagnostics::record("app_scan_worker_failed", &error.to_string());
+    }
 }
 
 /// Filters out shell entries that are not real launchable apps (web links,
@@ -3777,15 +3806,20 @@ fn is_helper_name(name: &str) -> bool {
         .any(|token| HELPER_WORDS.contains(&token))
 }
 
-fn collect_shortcuts(dir: &std::path::Path, apps: &mut Vec<AppInfo>, depth: i32) {
+fn collect_shortcuts(dir: &std::path::Path, apps: &mut Vec<AppInfo>, depth: i32) -> bool {
     if depth > 3 {
-        return;
+        return true;
     }
+    let mut complete = true;
     if let Ok(entries) = std::fs::read_dir(dir) {
-        for entry in entries.flatten() {
+        for entry in entries {
+            let Ok(entry) = entry else {
+                complete = false;
+                continue;
+            };
             let path = entry.path();
             if path.is_dir() {
-                collect_shortcuts(&path, apps, depth + 1);
+                complete &= collect_shortcuts(&path, apps, depth + 1);
             } else if path
                 .extension()
                 .is_some_and(|e| e.eq_ignore_ascii_case("lnk"))
@@ -3827,7 +3861,10 @@ fn collect_shortcuts(dir: &std::path::Path, apps: &mut Vec<AppInfo>, depth: i32)
                 }
             }
         }
+    } else {
+        complete = false;
     }
+    complete
 }
 
 pub fn sync_overlays(app: &AppHandle) {

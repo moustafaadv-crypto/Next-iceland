@@ -12,6 +12,27 @@
   "app": {
     "windows": [
       {
+        "label": "launcher",
+        "title": "Bloom Next Launcher",
+        "url": "launcher.html",
+        "create": false,
+        "visible": false,
+        "focus": false,
+        "focusable": false,
+        "width": 520,
+        "height": 252,
+        "decorations": false,
+        "transparent": false,
+        "resizable": false,
+        "maximizable": false,
+        "minimizable": false,
+        "closable": true,
+        "alwaysOnTop": true,
+        "skipTaskbar": true,
+        "shadow": true,
+        "dragDropEnabled": false
+      },
+      {
         "label": "main",
         "title": "Bloom Next",
         "width": 1920,

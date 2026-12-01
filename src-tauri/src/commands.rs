@@ -545,18 +545,22 @@ pub async fn change_notch_mode(app: AppHandle, mode: String) {
     crate::multi_monitor::sync(&app);
 }
 
-fn get_uwp_launch_cmd(exe_path: &str) -> Option<String> {
+#[cfg(not(test))]
+pub(crate) fn get_uwp_launch_cmd(exe_path: &str) -> Option<String> {
     // A packaged app can only be started through its AppUserModelID, and the
     // application part after `!` is whatever the package declares ("Claude",
     // not always "App"). Look the real one up; guess `!App` only if that fails.
     if let Some(family) = package_family_from_windows_apps_path(exe_path) {
-        unsafe {
-            let _ = windows::Win32::System::Com::CoInitializeEx(
+        let initialized = unsafe {
+            windows::Win32::System::Com::CoInitializeEx(
                 None,
                 windows::Win32::System::Com::COINIT_MULTITHREADED,
-            );
-        }
-        if let Some(aumid) = find_aumid_by_family(&family) {
+            )
+            .is_ok()
+        };
+        let _com = crate::app_launch::ComGuard(initialized);
+        let aumid = find_aumid_by_family(&family);
+        if let Some(aumid) = aumid {
             return Some(format!("shell:AppsFolder\\{aumid}"));
         }
     }
@@ -772,100 +776,13 @@ fn is_pwa_shortcut_for(app: &AppInfo, name: &str, host_exe: &str) -> bool {
             .is_some_and(|exe| exe.eq_ignore_ascii_case(host_exe))
 }
 
-/// Opens a file path, shortcut, or shell application id through the shell.
+/// Legacy Dock wrapper: keep its fire-and-forget API and shared resolution.
 fn launch_path(path: &str) {
-    unsafe {
-        use windows::Win32::UI::Shell::ShellExecuteW;
-        use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
-        let wide_open: Vec<u16> = "open".encode_utf16().chain(std::iter::once(0)).collect();
-
-        // Shortcuts and shell app ids must be launched through the shell itself so
-        // that arguments (Chrome/Edge PWAs) and package identities (Store apps) survive.
-        let shell_target = if path.to_lowercase().ends_with(".lnk") {
-            Some(path.to_string())
-        } else if is_aumid_path(path) {
-            let id = path.trim().trim_start_matches("shell:AppsFolder\\");
-            Some(format!("shell:AppsFolder\\{}", id))
-        } else {
-            None
-        };
-
-        if let Some(target) = shell_target {
-            let wide_target: Vec<u16> = target.encode_utf16().chain(std::iter::once(0)).collect();
-            let res = ShellExecuteW(
-                None,
-                windows::core::PCWSTR(wide_open.as_ptr()),
-                windows::core::PCWSTR(wide_target.as_ptr()),
-                None,
-                None,
-                SW_SHOWNORMAL,
-            );
-            if res.0 as usize <= 32 {
-                eprintln!("Failed to open {}: error code {}", target, res.0 as usize);
-            }
-            return;
-        }
-
-        if let Some(uwp_cmd) = crate::commands::get_uwp_launch_cmd(path) {
-            let wide_cmd: Vec<u16> = uwp_cmd.encode_utf16().chain(std::iter::once(0)).collect();
-
-            let res = ShellExecuteW(
-                None,
-                windows::core::PCWSTR(wide_open.as_ptr()),
-                windows::core::PCWSTR(wide_cmd.as_ptr()),
-                None,
-                None,
-                SW_SHOWNORMAL,
-            );
-
-            if res.0 as usize <= 32 {
-                eprintln!(
-                    "Failed to open UWP app {}: error code {}",
-                    uwp_cmd, res.0 as usize
-                );
-            }
-            return;
-        }
-
-        use std::path::Path;
-        // AppsFolder entries of classic programs can be saved as a path under a
-        // known-folder GUID (`{7C5A40EF-…}\\Steam\\Steam.exe`), which
-        // ShellExecute cannot open. Resolve it to the real file first.
-        let mut final_path = if path.starts_with('{') {
-            crate::tray::resolve_path(path)
-                .filter(|resolved| Path::new(resolved).exists())
-                .unwrap_or_else(|| path.to_string())
-        } else {
-            path.to_string()
-        };
-
-        // An app installed by Squirrel moves to a new version folder when it
-        // updates (Discord, Slack, GitHub Desktop).
-        if let Some(moved) = crate::utils::moved_squirrel_exe(&final_path) {
-            final_path = moved;
-        }
-
-        let wide_path: Vec<u16> = final_path
-            .encode_utf16()
-            .chain(std::iter::once(0))
-            .collect();
-        let wide_open: Vec<u16> = "open".encode_utf16().chain(std::iter::once(0)).collect();
-
-        let res = ShellExecuteW(
-            None,
-            windows::core::PCWSTR(wide_open.as_ptr()),
-            windows::core::PCWSTR(wide_path.as_ptr()),
-            None,
-            None,
-            SW_SHOWNORMAL,
+    if let Err(error) = crate::app_launch::checked(path, || Ok(())) {
+        eprintln!(
+            "Failed to open app {}: {:?} ({:?})",
+            path, error.code, error.os_code
         );
-
-        if res.0 as usize <= 32 {
-            eprintln!(
-                "Failed to open app {}: error code {}",
-                final_path, res.0 as usize
-            );
-        }
     }
 }
 
@@ -4282,6 +4199,14 @@ mod restore_rect_tests {
 
 #[cfg(test)]
 mod pwa_icon_tests {
+    #[test]
+    fn dock_launch_ipc_signatures_remain_void_and_backward_compatible() {
+        fn open_api<F: std::future::Future<Output = ()>>(_: fn(tauri::AppHandle, String) -> F) {}
+        fn instance_api<F: std::future::Future<Output = ()>>(_: fn(String, Option<String>) -> F) {}
+        open_api(super::open_app);
+        instance_api(super::launch_new_instance);
+    }
+
     use super::*;
 
     #[test]

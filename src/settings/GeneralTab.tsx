@@ -1,5 +1,6 @@
 import { Power, Clock, BatteryWarning, RefreshCw, RotateCcw, LogOut } from "lucide-react";
 import { SettingRow } from "./SettingRow";
+import { HotkeySettings } from "./HotkeySettings";
 
 interface GeneralTabProps {
 	autostart: boolean;
@@ -30,7 +31,11 @@ export function GeneralTab({
 		<>
 			<div className="setting-group-label">System</div>
 			<div className="setting-group">
-				<SettingRow icon={Power} label="Launch at Login" desc="Open Bloom Next automatically (off by default)">
+				<SettingRow
+					icon={Power}
+					label="Launch at Login"
+					desc="Open Bloom Next automatically (off by default)"
+				>
 					<label className="toggle-switch">
 						<input type="checkbox" checked={autostart} onChange={toggleAutostart} />
 						<span className="slider"></span>
@@ -62,6 +67,7 @@ export function GeneralTab({
 				</SettingRow>
 			</div>
 
+			<HotkeySettings />
 			<div className="setting-group-label">App</div>
 			<div className="setting-group">
 				<SettingRow

@@ -1,6 +1,6 @@
 # Bloom Settings Reference
 
-All settings are stored in `settings.json` in the app config directory (`%APPDATA%/com.bloomcustom.desktop/`). The file is a flat JSON object with `bloom-` prefixed keys. Bloom watches this file for external changes and applies them in real-time.
+This Bloom Next checkout stores `settings.json` in `%APPDATA%/com.bloomcustom.next/`. Bloom Custom keeps its separate `%APPDATA%/com.bloomcustom.desktop/` profile. The file is a flat JSON object with `bloom-` prefixed keys. Bloom watches this file for external changes.
 
 ## Quick Start
 
@@ -18,6 +18,21 @@ Edit `settings.json` with any text editor while Bloom is running. Changes are ap
 ## Settings Keys
 
 `bloom-corner-radius` (`"0"`–`"60"`, default `"18"`) sets one shared corner radius for the screen corners, notch, expanded card, dock, and overlays. Older individual radius keys are read only as a migration fallback.
+
+### Launcher hotkey — M1 development service
+
+Current M4 behavior: a valid opted-in press toggles the independent Launcher. Arrow keys/mouse select a real catalog result; Enter/click submit its opaque id for a checked OS launch request. Success dismisses without restoring the previous app; a confirmed failure permits retry with the same context. Unconfirmed IPC outcomes require reopening rather than automatic retry. Refresh uses the existing Dock catalog scanner; typing only filters locally. There are no new M4 settings, startup registrations or Clipboard integration. The default remains disabled; registration/rollback semantics below are unchanged. A successful disable closes the shell without forcing focus back. Saved and live registration can still differ after a failed transition; Launcher follows the actual retained live registration.
+
+| Key | Type | Default | Description |
+| --- | --- | --- | --- |
+| `bloom-launcher-enabled` | `"true"` / `"false"` | `"false"` | Explicit opt-in. Valid M1 hotkey presses toggle the independent Launcher. M4 Enter/click request launch of a verified catalog id. The original Notch is unaffected. |
+| `bloom-launcher-shortcut` | string | `"Ctrl+Shift+Space"` | Ctrl/Alt/Shift plus Space, A–Z, 0–9 or F1–F11. Shift-only typing, Windows-key combinations, Alt+Space, Alt+F4, F12 and unsupported system keys are rejected. |
+
+Use General → Launcher shortcut. The dedicated command commits both values as strings in one existing settings-file transaction, after registering a replacement and before releasing the previous registration. Failed registration/persistence keeps the previous working registration. Unregistration or rollback failures remain explicit errors; the displayed saved configuration and live registration may differ. Extra registrations awaiting cleanup block further changes and require a Next restart.
+
+Valid external settings updates and key removal use the existing settings events. Removing both keys returns to disabled/default. Invalid pairs retain the previous binding and report an error; no automatic file rewrite. A malformed whole JSON file is ignored by the inherited watcher until corrected, and a subsequent save reports its parse error without overwriting it. Ctrl+Alt combinations and IME/application shortcuts require isolated keyboard-layout QA.
+
+The old experimental `"Disabled"` shortcut sentinel is not this service's schema; use the separate string enable setting. M1 startup with absent settings makes no registration and writes no defaults to disk.
 
 ### Dock
 

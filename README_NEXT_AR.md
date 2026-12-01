@@ -1,6 +1,18 @@
 # Bloom Next — خط تطوير مستقل
 
-نسخة تطوير من Bloom Custom، من نفس الكود والوظائف الحالية. المصدر المستقر في `../bloom-publish` لم يتغير. تاريخ المصدر وتراخيصه محفوظان. مستودع Next: https://github.com/moustafaadv-crypto/Next-iceland. اللانشر والحافظة في معمل UX محاكاة منفصلة ولم يُدمجا في التطبيق. ملفات اللانشر الأصلية الموجودة قيد العمل وغير موصلة بالتطبيق.
+نسخة تطوير مستقلة من Bloom Custom؛ المصدر المستقر في `../bloom-publish` لم يتغير، وتاريخ المصدر وتراخيصه محفوظان. مستودع Next: https://github.com/moustafaadv-crypto/Next-iceland. تنفيذ Launcher الأصلي عبر M0–M4 **CODE COMPLETE** على مستوى الكود والاختبارات المعزولة؛ قبول التشغيل التفاعلي M5 **BLOCKED / NOT YET VERIFIED**، وليس مكتملًا بنجاح الفحوص الآلية.
+
+## الحالة الحالية
+
+- نافذة Launcher أصلية مستقلة، تُنشأ عند الطلب وتُغلق عند dismissal؛ ليست توسعة للـNotch ولا نافذة تُنشأ عند بدء التطبيق.
+- اختصار عالمي قابل للتغيير من Settings، افتراضيًا `Ctrl+Shift+Space`، والتفعيل **معطّل افتراضيًا** (`bloom-launcher-enabled="false"`). إعداد الاختصار وحده لا يعني أنه مسجل أو نشط؛ تعرض Settings الحالة الفعلية وأخطاء التعارض والحفظ.
+- تكامل فعلي في الكود مع كتالوج التطبيقات المثبتة المشترك مع Dock، وبحث بالأسماء الإنجليزية والعربية وأسماء عربية بديلة محددة مثل «فوتوشوب». لا توجد عملية اكتشاف مستقلة أو مسح للتطبيقات مع كل حرف.
+- Enter أو النقر يطلب تشغيل التطبيق المحدد بمعرّف كتالوج يتحقق منه Rust، عبر محرك التشغيل المشترك مع Dock؛ حالات الخطأ ومنع الطلبات المكررة مشمولة باختبارات معزولة، وليست إثباتًا لتشغيل تطبيق فعلي داخل Windows.
+- واجهات Notch وDock الأصلية وتصميمهما محفوظة. تغيرت أجزاء native مشتركة للاكتشاف والتشغيل؛ عدم انحدار سلوكهما وtaskbar/AppBar/focus يحتاج قبول M5، ولا يُستنتج من ثبات ملفات الواجهة.
+- العائق الحالي لـM5 هو اكتشاف WebView2 Runtime غير المتسق داخل Sandbox. اختبارات hotkey والنافذة والبحث والتشغيل الفعلية والأداء ما زالت غير مقبولة. راجع [تقرير M5](M5_VC_RUNTIME_QA_AR.md).
+- وحدة Clipboard الجديدة وتحسينات Core UX الخمسة **NOT IMPLEMENTED**. الـShelf وclipboard plugin الموروثان لا يمثلان تنفيذ وحدة التاريخ الجديدة. معمل UX يظل محاكاة منفصلة؛ أما `launcher.rs` و`LauncherPanel.tsx` التجريبيان القديمان فغير موصلين، بخلاف مسار M0–M4 الجديد.
+
+التفاصيل والحدود في تقارير [M0](M0_SAFETY_AR.md)، [M1](M1_HOTKEY_AR.md)، [M2](M2_WINDOW_AR.md)، [M3](M3_SEARCH_AR.md)، [M4](M4_LAUNCH_AR.md) و[CI Foundation](CI_FOUNDATION_AR.md).
 
 ## العزل
 
@@ -13,13 +25,26 @@
 
 ## الفحوص
 
-`bun run build`، `bun test scripts/*.test.ts`، `node --test scripts/*.test.mjs`، ثم من src-tauri: `cargo check --locked`، `cargo test --locked` و`cargo clippy --locked --all-targets`.
+من جذر Bloom Next، باستخدام PowerShell وBun المتاح في PATH والحزم الموجودة وفق `bun.lock`، شغّل اختبارات TypeScript الآمنة **بعملية Bun مستقلة لكل ملف**، كما في quality CI. هذا يمنع تداخل mocks بين الملفات؛ لا تستخدم wildcard واحدًا لجمعها في عملية واحدة:
 
-اقرأ HANDOFF.md لمعرفة ما تم تشغيله فعلًا وما بقي. نجاح البناء ليس قياسًا للرام ولا اختبارًا للدوك على سطح المكتب.
+```powershell
+$tests = @(Get-ChildItem -LiteralPath scripts -Filter '*.test.ts' | Sort-Object Name)
+if (!$tests.Count) { throw 'No TypeScript tests found.' }
+foreach ($test in $tests) {
+  bun test $test.FullName
+  if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+}
+```
+
+هذا الأمر لا يشغّل تطبيق Next أو يسجل hotkeys أو ينفذ اختبارات سطح مكتب Windows. لا يوجد script باسم `test` في `package.json`؛ الأمر أعلاه يستدعي Bun مباشرةً، ويطابق عزل الملفات في CI Foundation أيضًا.
+
+الفحوص الآلية الأخرى: `bun run build`، و`node --test scripts/*.test.mjs`، ثم من `src-tauri`: `cargo check --locked`، و`cargo test --locked` و`cargo clippy --locked --all-targets`. اترك اختبارات Rust المتجاهلة خارج هذا المسار؛ لا تضف `--ignored`.
+
+اقرأ [HANDOFF.md](HANDOFF.md) لمعرفة ما تم تشغيله فعلًا وما بقي. الاختبارات المعزولة تستخدم mocks وحدود test بدل تشغيل مسارات desktop الفعلية. نجاحها أو نجاح build/CI ليس قبول Windows native ولا قياس RAM/CPU. اختبارات التشغيل التفاعلي تحتاج بيئة Windows معزولة معتمدة وخطة استعادة؛ لا تشغّلها على سطح المكتب اليومي.
 
 ## التالي
 
-أول ميزة بعد عزل المصدر والتحقق: launcher باختصار قابل للتغيير واقتراحات من التطبيقات المثبتة. بعد استقراره: كليب بورد نصوص وروابط داخل الـNotch. الملاحظات والبروفايلات وPomodoro مؤجلة لمرحلة لاحقة.
+الخطوة المتبقية للـLauncher هي قبول M5 التفاعلي بعد معالجة متطلبات بيئة الاختبار بموافقة مستقلة. Clipboard الاختيارية للنصوص والروابط مرحلة لاحقة منفصلة؛ لا يوجد تنفيذ لها أو لتحسينات Core UX الخمسة حاليًا. الملاحظات والبروفايلات وPomodoro مؤجلة لمرحلة لاحقة.
 
 Next لا تصبح النسخة الأساسية تلقائيًا. يلزم تقييم الأداء والتجربة اليومية ومسار الرجوع وموافقة المستخدم على الانتقال. لا تستخدم build-windows.ps1 أو سكربت release الموروث لإصدار Next؛ تم حجب مساريهما في هذا الخط.
 

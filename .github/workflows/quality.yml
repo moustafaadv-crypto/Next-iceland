@@ -23,7 +23,15 @@ jobs:
           node-version: 24
       - run: bun install --frozen-lockfile
       - run: bun run build
-      - run: bun test scripts/*.test.ts
+      - name: Run TypeScript tests in isolated processes
+        shell: pwsh
+        run: |
+          $tests = @(Get-ChildItem -LiteralPath scripts -Filter '*.test.ts' | Sort-Object Name)
+          if (!$tests.Count) { throw 'No TypeScript tests found.' }
+          foreach ($test in $tests) {
+            bun test $test.FullName
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
       - run: node --test scripts/*.test.mjs
 
   rust:

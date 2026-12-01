@@ -1,12 +1,22 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod app_launch;
 mod battery;
 mod bluetooth;
 mod buds;
+mod catalog_scan;
 mod commands;
 mod diagnostics;
 mod dock_extras;
+mod hotkey;
+mod hotkey_service;
 mod jack;
+mod launcher_catalog;
+mod launcher_ipc;
+mod launcher_launch;
+mod launcher_lifecycle;
+mod launcher_native;
+mod launcher_window;
 mod multi_monitor;
 mod runtime_identity;
 mod services;
@@ -52,68 +62,31 @@ fn main() {
         }
         return;
     }
-    // Single-instance enforcement
-    unsafe {
-        use windows::Win32::Foundation::{CloseHandle, GetLastError};
-        use windows::Win32::System::Threading::{
-            CreateEventW, CreateMutexW, OpenEventW, SetEvent, SYNCHRONIZATION_ACCESS_RIGHTS,
-        };
-
-        let mutex_name: Vec<u16> = runtime_identity::INSTANCE_MUTEX
-            .encode_utf16()
-            .chain(std::iter::once(0))
-            .collect();
-        let event_name: Vec<u16> = runtime_identity::SETTINGS_EVENT
-            .encode_utf16()
-            .chain(std::iter::once(0))
-            .collect();
-
-        let h_mutex = CreateMutexW(None, true, windows::core::PCWSTR(mutex_name.as_ptr())).ok();
-        let err = GetLastError();
-
-        if err.0 == 183 {
-            // Another instance is already running — signal it to open settings
-            if let Ok(h_event) = OpenEventW(
-                SYNCHRONIZATION_ACCESS_RIGHTS(0x00100002),
-                false,
-                windows::core::PCWSTR(event_name.as_ptr()),
-            ) {
-                let _ = SetEvent(h_event);
-                let _ = CloseHandle(h_event);
-            }
-            if let Some(h) = h_mutex {
-                let _ = CloseHandle(h);
+    // Acquire every ownership handle before any console handler, Tauri window,
+    // worker or taskbar service. Partial acquisitions drop on failure.
+    let ownership = runtime_identity::acquire();
+    let _ownership = match ownership {
+        Ok(Some(guard)) => guard,
+        Ok(None) => return,
+        Err(message) => {
+            eprintln!("{message}");
+            unsafe {
+                use windows::Win32::UI::WindowsAndMessaging::{
+                    MessageBoxW, MB_ICONINFORMATION, MB_OK,
+                };
+                let text: Vec<u16> = message.encode_utf16().chain(std::iter::once(0)).collect();
+                let _ = MessageBoxW(
+                    None,
+                    windows::core::PCWSTR(text.as_ptr()),
+                    windows::core::w!("Bloom Next"),
+                    MB_OK | MB_ICONINFORMATION,
+                );
             }
             return;
         }
-
-        if let Ok(h_event) = CreateEventW(
-            None,
-            false,
-            false,
-            windows::core::PCWSTR(event_name.as_ptr()),
-        ) {
-            let _ = SINGLE_INSTANCE_EVENT_HANDLE.set(h_event.0 as isize);
-        }
-        if let Some(h) = h_mutex {
-            let _ = SINGLE_INSTANCE_MUTEX_HANDLE.set(h.0 as isize);
-        }
-    }
-
-    if let Err(message) = runtime_identity::claim_desktop() {
-        eprintln!("{message}");
-        unsafe {
-            use windows::Win32::UI::WindowsAndMessaging::{MessageBoxW, MB_ICONINFORMATION, MB_OK};
-            let text: Vec<u16> = message.encode_utf16().chain(std::iter::once(0)).collect();
-            let _ = MessageBoxW(
-                None,
-                windows::core::PCWSTR(text.as_ptr()),
-                windows::core::w!("Bloom Next"),
-                MB_OK | MB_ICONINFORMATION,
-            );
-        }
-        return;
-    }
+    };
+    let _hotkey_shutdown = hotkey_service::ShutdownGuard;
+    let _launcher_shutdown = launcher_window::ShutdownGuard;
     unsafe {
         let _ = SetConsoleCtrlHandler(Some(ctrl_handler), true);
     }
@@ -130,122 +103,139 @@ fn main() {
                 .app_name(runtime_identity::APP_NAME)
                 .build(),
         )
-        .invoke_handler(tauri::generate_handler![
-            hide_native_osd,
-            keyboard_layouts,
-            select_keyboard_layout,
-            multi_monitor::get_display_count,
-            open_settings_window,
-            close_settings_window,
-            open_wifi_settings,
-            open_sound_settings,
-            open_notification_center,
-            open_system_tray,
-            set_ignore_cursor_events,
-            set_window_height,
-            resize_settings_window,
-            hide_overlay,
-            set_splash_fullscreen,
-            sync_overlay_position,
-            media_play_pause,
-            media_next,
-            media_previous,
-            media_seek,
-            open_media_source_app,
-            init_dock,
-            toggle_dock,
-            change_dock_mode,
-            change_notch_mode,
-            sync_appbar,
-            open_app,
-            launch_new_instance,
-            update_dock_rect,
-            update_notch_rect,
-            window_region::set_window_region,
-            set_dock_hovered,
-            set_dock_popup_active,
-            set_notch_hovered,
-            set_notch_visible,
-            setup_shelf_drop,
-            shelf_thumbnail,
-            shelf_drag_icon,
-            shelf_prune,
-            shelf_open,
-            get_active_windows,
-            get_tray_apps,
-            show_tray_context_menu,
-            activate_tray_icon,
-            open_system_action,
-            get_app_icon,
-            get_installed_apps,
-            save_pinned_apps,
-            load_pinned_apps,
-            clear_icon_cache,
-            set_custom_icon,
-            remove_custom_icon,
-            get_custom_icons,
-            set_menu_open,
-            focus_window,
-            focus_app_windows,
-            close_window,
-            quit_bloom,
-            restart_bloom,
-            get_volume,
-            get_volume_state,
-            get_brightness,
-            set_volume,
-            get_audio_sessions,
-            set_app_volume,
-            set_app_mute,
-            set_volume_mixer_rect,
-            clear_volume_mixer_rect,
-            save_setting,
-            load_settings,
-            settings_file_readable,
-            get_cached_window_thumbnail,
-            capture_window_thumbnail,
-            get_wifi_status,
-            set_wifi_state,
-            get_bluetooth_state,
-            set_bluetooth_state,
-            open_bluetooth_settings,
-            open_airplane_mode_settings,
-            set_brightness,
-            get_battery_saver_state,
-            open_battery_saver_settings,
-            battery::get_battery_details,
-            get_system_accent_color,
-            get_cpu_usage,
-            get_ram_usage,
-            get_disk_space,
-            get_network_speed,
-            export_settings_to_file,
-            import_settings_from_file,
-            reset_settings,
-            updater::check_for_updates,
-            updater::install_update,
-            updater::get_update_state,
-            dock_extras::get_dock_extras,
-            dock_extras::open_dock_extra,
-            dock_extras::eject_dock_extra,
-            dock_extras::get_dock_drives,
-            wifi::wifi_list_networks,
-            wifi::wifi_scan,
-            wifi::wifi_connect,
-            wifi::wifi_disconnect,
-            wifi::wifi_forget,
-            wifi::wifi_open_settings,
-            bluetooth::bluetooth_list_devices,
-            bluetooth::bluetooth_set_connected,
-            bluetooth::bluetooth_discovery,
-            bluetooth::bluetooth_pair,
-            bluetooth::bluetooth_pairing_respond,
-            bluetooth::bluetooth_unpair,
-            bluetooth::bluetooth_refresh_buds,
-            usb::usb_list_devices,
-            jack::jack_list_devices
-        ])
+        .invoke_handler(|invoke| {
+            launcher_ipc::handle(
+                invoke,
+                tauri::generate_handler![
+                    launcher_catalog::launcher_catalog_snapshot,
+                    launcher_catalog::launcher_catalog_icons,
+                    launcher_launch::launcher_launch_selected,
+                    launcher_window::launcher_shell_ready,
+                    launcher_window::launcher_shell_dismiss,
+                    launcher_window::launcher_shell_input_ready,
+                    launcher_window::launcher_shell_rows,
+                    hotkey_service::hotkey_status,
+                    hotkey_service::hotkey_configure,
+                    hide_native_osd,
+                    keyboard_layouts,
+                    select_keyboard_layout,
+                    multi_monitor::get_display_count,
+                    open_settings_window,
+                    close_settings_window,
+                    open_wifi_settings,
+                    open_sound_settings,
+                    open_notification_center,
+                    open_system_tray,
+                    set_ignore_cursor_events,
+                    set_window_height,
+                    resize_settings_window,
+                    hide_overlay,
+                    set_splash_fullscreen,
+                    sync_overlay_position,
+                    media_play_pause,
+                    media_next,
+                    media_previous,
+                    media_seek,
+                    open_media_source_app,
+                    init_dock,
+                    toggle_dock,
+                    change_dock_mode,
+                    change_notch_mode,
+                    sync_appbar,
+                    open_app,
+                    launch_new_instance,
+                    update_dock_rect,
+                    update_notch_rect,
+                    window_region::set_window_region,
+                    set_dock_hovered,
+                    set_dock_popup_active,
+                    set_notch_hovered,
+                    set_notch_visible,
+                    setup_shelf_drop,
+                    shelf_thumbnail,
+                    shelf_drag_icon,
+                    shelf_prune,
+                    shelf_open,
+                    get_active_windows,
+                    get_tray_apps,
+                    show_tray_context_menu,
+                    activate_tray_icon,
+                    open_system_action,
+                    get_app_icon,
+                    get_installed_apps,
+                    save_pinned_apps,
+                    load_pinned_apps,
+                    clear_icon_cache,
+                    set_custom_icon,
+                    remove_custom_icon,
+                    get_custom_icons,
+                    set_menu_open,
+                    focus_window,
+                    focus_app_windows,
+                    close_window,
+                    quit_bloom,
+                    restart_bloom,
+                    get_volume,
+                    get_volume_state,
+                    get_brightness,
+                    set_volume,
+                    get_audio_sessions,
+                    set_app_volume,
+                    set_app_mute,
+                    set_volume_mixer_rect,
+                    clear_volume_mixer_rect,
+                    save_setting,
+                    load_settings,
+                    settings_file_readable,
+                    get_cached_window_thumbnail,
+                    capture_window_thumbnail,
+                    get_wifi_status,
+                    set_wifi_state,
+                    get_bluetooth_state,
+                    set_bluetooth_state,
+                    open_bluetooth_settings,
+                    open_airplane_mode_settings,
+                    set_brightness,
+                    get_battery_saver_state,
+                    open_battery_saver_settings,
+                    battery::get_battery_details,
+                    get_system_accent_color,
+                    get_cpu_usage,
+                    get_ram_usage,
+                    get_disk_space,
+                    get_network_speed,
+                    export_settings_to_file,
+                    import_settings_from_file,
+                    reset_settings,
+                    updater::check_for_updates,
+                    updater::install_update,
+                    updater::get_update_state,
+                    dock_extras::get_dock_extras,
+                    dock_extras::open_dock_extra,
+                    dock_extras::eject_dock_extra,
+                    dock_extras::get_dock_drives,
+                    wifi::wifi_list_networks,
+                    wifi::wifi_scan,
+                    wifi::wifi_connect,
+                    wifi::wifi_disconnect,
+                    wifi::wifi_forget,
+                    wifi::wifi_open_settings,
+                    bluetooth::bluetooth_list_devices,
+                    bluetooth::bluetooth_set_connected,
+                    bluetooth::bluetooth_discovery,
+                    bluetooth::bluetooth_pair,
+                    bluetooth::bluetooth_pairing_respond,
+                    bluetooth::bluetooth_unpair,
+                    bluetooth::bluetooth_refresh_buds,
+                    usb::usb_list_devices,
+                    jack::jack_list_devices
+                ],
+            )
+        })
         .setup(|app| {
+            // Duplicate before any services: allocation failure is still inert.
+            let settings_event =
+                runtime_identity::settings_event().map_err(std::io::Error::other)?;
             init_taskbar_marker(app.handle());
             // Populate the settings cache before anything else: a webview can
             // invoke save_setting as soon as it loads, which happens before the
@@ -397,21 +387,27 @@ fn main() {
             jack::setup_jack_notifications(app.handle().clone());
 
             // Listen for second-instance signal to open settings
-            if let Some(&h_event) = SINGLE_INSTANCE_EVENT_HANDLE.get() {
-                if h_event != 0 {
-                    let app_handle = app.handle().clone();
-                    std::thread::spawn(move || {
-                        use windows::Win32::Foundation::{HANDLE, WAIT_OBJECT_0};
-                        use windows::Win32::System::Threading::{WaitForSingleObject, INFINITE};
-                        let h_event = HANDLE(h_event as *mut _);
-                        loop {
-                            let result = unsafe { WaitForSingleObject(h_event, INFINITE) };
-                            if result == WAIT_OBJECT_0 {
+            {
+                use std::os::windows::io::AsRawHandle;
+                // The waiter owns a duplicate; restart must not close a handle
+                // that WaitForSingleObject is still using.
+                let event = settings_event;
+                let app_handle = app.handle().clone();
+                std::thread::spawn(move || {
+                    use windows::Win32::Foundation::{HANDLE, WAIT_OBJECT_0};
+                    use windows::Win32::System::Threading::{WaitForSingleObject, INFINITE};
+                    let h_event = HANDLE(event.as_raw_handle());
+                    while !SHUTTING_DOWN.load(Ordering::Relaxed) {
+                        let result = unsafe { WaitForSingleObject(h_event, INFINITE) };
+                        if result == WAIT_OBJECT_0 {
+                            if !SHUTTING_DOWN.load(Ordering::Relaxed) {
                                 crate::commands::open_settings_window(app_handle.clone());
                             }
+                        } else {
+                            break;
                         }
-                    });
-                }
+                    }
+                });
             }
 
             {
@@ -471,11 +467,36 @@ fn main() {
                     })
                     .build(app)?;
             }
+            launcher_window::initialize(app.handle().clone()).map_err(std::io::Error::other)?;
+            if let Err(error) = hotkey_service::initialize(app.handle().clone()) {
+                diagnostics::record("hotkey_initialization_failed", &error);
+            }
             Ok(())
         })
-        .build(tauri::generate_context!())
-        .expect("error while building tauri application");
+        .build(tauri::generate_context!());
+    let app = match app {
+        Ok(app) => app,
+        Err(error) => {
+            // A failed build must be terminal: do not leave partial workers
+            // running or enter a restart loop. Only undo a taskbar handoff this
+            // process actually performed; a pre-setup failure touches no shell.
+            SHUTTING_DOWN.store(true, Ordering::Relaxed);
+            if NATIVE_TASKBAR_HIDDEN.load(Ordering::Relaxed) {
+                restore_taskbar_after_crash();
+                NATIVE_TASKBAR_HIDDEN.store(false, Ordering::Relaxed);
+            }
+            eprintln!("Bloom Next startup failed: {error}");
+            return;
+        }
+    };
     app.run(|_, event| {
+        if matches!(
+            &event,
+            tauri::RunEvent::ExitRequested { .. } | tauri::RunEvent::Exit
+        ) {
+            launcher_window::shutdown();
+            hotkey_service::shutdown();
+        }
         if let tauri::RunEvent::Exit = event {
             diagnostics::record("exit", "restoring native taskbar");
             set_taskbar_visibility(true, true);

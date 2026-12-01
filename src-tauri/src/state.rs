@@ -59,27 +59,11 @@ pub static OVERLAY_IN_SPLASH: AtomicBool = AtomicBool::new(false);
 pub static CURRENT_FOREGROUND_FULLSCREEN: AtomicBool = AtomicBool::new(false);
 pub static CURRENT_FOREGROUND_MAXIMIZED: AtomicBool = AtomicBool::new(false);
 
-pub static SINGLE_INSTANCE_MUTEX_HANDLE: OnceLock<isize> = OnceLock::new();
-pub static SINGLE_INSTANCE_EVENT_HANDLE: OnceLock<isize> = OnceLock::new();
-
 pub fn close_single_instance_handles() {
-    crate::runtime_identity::release_desktop();
-    use windows::Win32::Foundation::CloseHandle;
-    use windows::Win32::Foundation::HANDLE;
-    if let Some(&h) = SINGLE_INSTANCE_MUTEX_HANDLE.get() {
-        if h != 0 {
-            unsafe {
-                let _ = CloseHandle(HANDLE(h as *mut _));
-            }
-        }
-    }
-    if let Some(&h) = SINGLE_INSTANCE_EVENT_HANDLE.get() {
-        if h != 0 {
-            unsafe {
-                let _ = CloseHandle(HANDLE(h as *mut _));
-            }
-        }
-    }
+    crate::launcher_window::shutdown();
+    // Complete owner-thread hotkey cleanup before the desktop restart handoff.
+    crate::hotkey_service::shutdown();
+    crate::runtime_identity::release();
 }
 
 pub static MAIN_WINDOW_RECT: Mutex<Option<(PhysicalPosition<i32>, PhysicalSize<u32>)>> =
