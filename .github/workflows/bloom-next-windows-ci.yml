@@ -71,7 +71,16 @@ jobs:
       - name: Install locked frontend dependencies on the hosted runner
         env:
           BUN_INSTALL_CACHE_DIR: ${{ runner.temp }}/bloom-next-bun-cache
+          BUN_TMPDIR: ${{ runner.temp }}/bloom-next-bun-tmp
         run: |
+          if (![IO.Path]::IsPathFullyQualified($env:BUN_TMPDIR)) { throw 'Bun temporary directory must be absolute.' }
+          $env:BUN_TMPDIR = [IO.Path]::GetFullPath($env:BUN_TMPDIR)
+          New-Item -ItemType Directory -Force -Path $env:BUN_TMPDIR | Out-Null
+          if (!(Test-Path -LiteralPath $env:BUN_TMPDIR -PathType Container)) { throw 'Bun temporary directory was not created.' }
+          $probe = Join-Path $env:BUN_TMPDIR ('.bloom-write-probe-' + [guid]::NewGuid().ToString('N'))
+          [IO.File]::WriteAllText($probe, 'bloom-next-ci')
+          Remove-Item -LiteralPath $probe -ErrorAction Stop
+          Write-Host "Bun temporary directory: $env:BUN_TMPDIR"
           bun install --frozen-lockfile --ignore-scripts
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Build frontend and run required checks
@@ -123,7 +132,16 @@ jobs:
       - name: Install locked frontend dependencies on the hosted runner
         env:
           BUN_INSTALL_CACHE_DIR: ${{ runner.temp }}/bloom-next-bun-cache
+          BUN_TMPDIR: ${{ runner.temp }}/bloom-next-bun-tmp
         run: |
+          if (![IO.Path]::IsPathFullyQualified($env:BUN_TMPDIR)) { throw 'Bun temporary directory must be absolute.' }
+          $env:BUN_TMPDIR = [IO.Path]::GetFullPath($env:BUN_TMPDIR)
+          New-Item -ItemType Directory -Force -Path $env:BUN_TMPDIR | Out-Null
+          if (!(Test-Path -LiteralPath $env:BUN_TMPDIR -PathType Container)) { throw 'Bun temporary directory was not created.' }
+          $probe = Join-Path $env:BUN_TMPDIR ('.bloom-write-probe-' + [guid]::NewGuid().ToString('N'))
+          [IO.File]::WriteAllText($probe, 'bloom-next-ci')
+          Remove-Item -LiteralPath $probe -ErrorAction Stop
+          Write-Host "Bun temporary directory: $env:BUN_TMPDIR"
           bun install --frozen-lockfile --ignore-scripts
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Compile native Release and prepare the test package
