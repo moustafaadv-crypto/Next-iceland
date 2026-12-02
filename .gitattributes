@@ -1,0 +1,3 @@
+# Tauri serializes this manifest with LF. Keep checkout bytes stable on Windows
+# so both the strict Git guard and the before/after SHA-256 input audit agree.
+src-tauri/Cargo.toml text eol=lf

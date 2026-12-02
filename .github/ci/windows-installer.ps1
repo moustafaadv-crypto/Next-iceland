@@ -16,10 +16,9 @@ $previousRustflags = $env:RUSTFLAGS
 $started = [DateTime]::UtcNow
 $fatal = $null
 
-function Assert-CleanSource {
-    $status = @(git -C $repoRoot status --porcelain=v1 --untracked-files=normal)
-    if ($LASTEXITCODE -ne 0) { throw 'Cannot inspect Git status.' }
-    if ($status.Count) { throw 'Installer requires a clean committed checkout; never stage or discard user work here.' }
+function Assert-CleanSource([string]$Checkpoint) {
+    & node (Join-Path $repoRoot 'scripts/installer-source-integrity.mjs') $Checkpoint --check
+    if ($LASTEXITCODE -ne 0) { throw 'Installer requires a clean committed checkout; inspect source-integrity reports; never stage or discard user work here.' }
 }
 
 function Get-InputHashes {
@@ -67,7 +66,7 @@ try {
         'CARGO_ENCODED_RUSTFLAGS', 'CARGO_TARGET_DIR', 'CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS')) {
         if ([Environment]::GetEnvironmentVariable($name)) { throw "Unexpected build/signing override: $name" }
     }
-    Assert-CleanSource
+    Assert-CleanSource 'before-tauri'
     $commit = (git rev-parse HEAD).Trim()
     if ($LASTEXITCODE -ne 0 -or $commit -cne $env:GITHUB_SHA) { throw 'Checkout must match the exact workflow source commit.' }
     if (Test-Path -LiteralPath $output) { throw 'Use a fresh installer output directory.' }
@@ -94,8 +93,10 @@ try {
     $env:RUSTFLAGS = '-C target-feature=+crt-static'
     & bun run tauri build --config src-tauri/tauri.installer.conf.json --target $target --bundles nsis -- --locked 2>&1 |
         Tee-Object -FilePath (Join-Path $output 'tauri-build.log') | Out-Host
-    if ($LASTEXITCODE -ne 0) { throw 'Tauri NSIS build failed.' }
-    Assert-CleanSource
+    $buildExitCode = $LASTEXITCODE
+    # Capture paths even if Tauri fails; do not lose its exit code to diagnostics.
+    Assert-CleanSource 'after-tauri-nsis'
+    if ($buildExitCode -ne 0) { throw 'Tauri NSIS build failed.' }
     $after = Get-InputHashes
     foreach ($file in $hashes.Keys) { if ($hashes[$file] -ne $after[$file]) { throw "Build input changed: $file" } }
     $installers = @(Get-ChildItem -LiteralPath $bundleDirectory -Filter '*.exe' -File)

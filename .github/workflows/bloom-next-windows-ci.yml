@@ -113,6 +113,8 @@ jobs:
         with:
           node-version: ${{ env.BLOOM_NODE_VERSION }}
           architecture: x64
+      - name: Record clean checkout before dependency installation
+        run: node scripts/installer-source-integrity.mjs after-checkout --check
       - uses: dtolnay/rust-toolchain@6bed0761d98439e5a578e2877258200ad565ba87
         with:
           toolchain: ${{ env.BLOOM_RUST_VERSION }}
@@ -138,6 +140,8 @@ jobs:
           Write-Host "Bun temporary directory: $env:BUN_TMPDIR"
           bun install --frozen-lockfile --ignore-scripts
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Record source integrity after dependency installation
+        run: node scripts/installer-source-integrity.mjs after-dependencies --check
       - name: Build unsigned Next NSIS installer and integrity metadata
         run: ./.github/ci/windows-installer.ps1
       - name: Preserve build diagnostics
@@ -149,6 +153,7 @@ jobs:
             logs/windows-ci/installer/*.json
             logs/windows-ci/installer/*.log
             logs/windows-ci/installer/summary.md
+            logs/windows-ci/source-integrity/*.json
           if-no-files-found: warn
           retention-days: 7
       - name: Save the unsigned test installer and integrity metadata

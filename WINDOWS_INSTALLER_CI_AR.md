@@ -1,5 +1,11 @@
 # Bloom Next — إعداد مُثبّت GitHub Windows
 
+## تحديث سلامة Git بعد البناء — 2026-12-02
+
+Run `46926957175` عند `8b67bcff759c23ca88890a6e1f4cce973167612c` نجح في validation وWindows Release وNSIS، ثم فشل في حراسة المصدر؛ لم يُرفع المثبّت ولم تُنفذ فحوص PE/import/signature اللاحقة. أُعيد محليًا تحويل `src-tauri/Cargo.toml` من CRLF إلى LF بواسطة تهيئة Tauri 2.11.5، مع status معدّل وdiff نصي فارغ. قاعدة `.gitattributes` ضيقة لهذا الملف تجعل checkout يبدأ بـLF؛ نجحت إعادة العملية في نسخة جديدة دون تغيّر status أو البايتات. الحراسة الصارمة وتدقيق hashes محفوظان؛ تقارير `source-integrity/*.json` تسجل المسارات والجذر والـcommit وحالة index/untracked ونهايات الأسطر حتى عند الفشل، وتُرفع مع build diagnostics لمدة 7 أيام.
+
+الدليل والحدود في `POST_BUILD_GIT_INTEGRITY_FIX_AR.md`. أسماء ملفات runner القديم لم تُحفظ، فلا يُدّعى حصر كل تغيير حدث فيه. لا commit/push/rerun أو بناء NSIS محلي كامل أو تشغيل للمثبّت في مهمة التصحيح. تفاصيل التنفيذ الأصلي أدناه تاريخية؛ التوصية الحالية **READY FOR CORRECTIVE INSTALLER CI PUSH** بعد موافقة منفصلة.
+
 ## النطاق والقرار
 
 المسار الحالي: Codex → GitHub Actions → NSIS artifact → اختبار يدوي منضبط لاحقًا. Rust/Tauri v2 محفوظان. لا commit/push أو Release أو توقيع إنتاج أو تشغيل للمثبّت/التطبيق. Hyper-V وSandbox/VM provisioning وM5 وClipboard وتحسينات UX خارج هذه المهمة.
