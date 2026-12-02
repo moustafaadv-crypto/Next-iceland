@@ -4,7 +4,7 @@ Bloom Next development channel. Windows-only Tauri v2 app: Rust backend + React 
 
 Read `HANDOFF.md`, then inspect `git status` and relevant diffs before editing. The dirty working tree contains user-owned work; preserve unrelated changes.
 
-The source upstream is `https://github.com/Atomic-Spheres-US-EG/The-Iseland.git` (`origin`, baseline `main`). Bloom Next's publication repository is `https://github.com/moustafaadv-crypto/Next-iceland.git` (`next-publish`, publication branch `main`). Work locally on `next`; keep origin as the source reference and use an explicit destination/refspec for Next pushes. Do not commit or push without the user's instruction.
+The source upstream is `https://github.com/Atomic-Spheres-US-EG/The-Iseland.git` (`origin`, baseline `main`). Bloom Next's publication repository is `https://github.com/moustafaadv-crypto/Next-iceland.git` (`next-publish`). Current installer development branch is `ci/windows-foundation`; keep origin as the source reference and use an explicit destination/refspec for Next pushes. Do not commit or push without the user's instruction.
 
 ## Commands
 
@@ -16,7 +16,7 @@ Run from the repo root unless noted. Bun 1.4.0, Rust stable.
 - `bun test scripts/*.test.ts` and `node --test scripts/*.test.mjs` — frontend and tooling unit tests, run by quality CI
 - `cargo check --locked`, `cargo clippy --locked --all-targets`, and `cargo test --locked` in `src-tauri` — quality CI's Rust gates
 - `bun run bump <x.y.z>` — bumps `package.json`, `tauri.conf.json`, `Cargo.toml`, `Cargo.lock` together
-- This fork currently distributes a manually built NSIS installer; `bun run release` is inherited from upstream and is not the Bloom Custom release path. Follow `RELEASE_CHECKLIST.md` before sharing an installer
+- Next's unsigned NSIS test installer is built only by the controlled GitHub workflow; see `WINDOWS_INSTALLER_CI_AR.md`. Local `build-windows.ps1` and `bun run release` remain blocked; inherited Custom release docs are not the Next distribution policy
 - `website/` is a separate static site: use `npm ci` / `npm run dev` there. Quality CI builds and lints it
 
 ## File-Scoped Commands
@@ -45,7 +45,7 @@ Run from the repo root unless noted. Bun 1.4.0, Rust stable.
 
 - The app hides the native Windows taskbar and registers AppBars while running. Any new exit/restart path must restore the taskbar and unregister AppBars, like the tray menu in `main.rs` does. A marker file restores it after a crash
 - The `windows` crate is pinned to 0.61 with an explicit feature list in `Cargo.toml`; add features there when using new Win32 APIs
-- This fork has a manual installer workflow. Verify the package identity, installer hash, signature status, and taskbar restoration before distributing a build
+- Next's installer has separate identity, per-user directory and shortcuts. Verify commit, hashes and unsigned status; taskbar restoration and upgrade/uninstall acceptance require later controlled manual testing
 
 ## Commit Attribution
 
@@ -53,12 +53,13 @@ AI commits MUST include `Co-Authored-By: (agent model name and attribution bylin
 
 ## Next isolation rules
 
-- Controlled Windows CI lives in .github/workflows/bloom-next-windows-ci.yml and .github/ci/windows-ci.ps1. Keep Rust/Tauri native. It runs only for the approved Next test repository/ci/windows-foundation ref; a first branch push itself triggers CI and needs explicit authorization. workflow_dispatch additionally needs the workflow on the default branch. Validation and Release build are separate, lockfiles required, artifacts limited to seven days, and Build requires a clean committed checkout. Never stage/reset user changes to satisfy that guard. Keep inherited installer job disabled; no release/signing/installer or live desktop execution in CI. See CI_FOUNDATION_AR.md for the approval and isolated artifact-consumption plan. CI success does not constitute M5/native acceptance.
+- Controlled Windows CI lives in .github/workflows/bloom-next-windows-ci.yml, .github/ci/windows-ci.ps1 (validation) and .github/ci/windows-installer.ps1 (NSIS). Keep Rust/Tauri native. It runs only for the approved Next test repository/ci/windows-foundation ref; a branch push itself triggers CI and needs explicit authorization. workflow_dispatch additionally needs the workflow on the default branch. Validation and installer build are separate, lockfiles required, artifacts limited to seven days, and installer Build requires a clean exact-commit hosted checkout. Never stage/reset user changes to satisfy that guard. Keep inherited Custom installer job disabled; no release/production signing or installer/app execution in CI. See WINDOWS_INSTALLER_CI_AR.md for current installer rules; CI_FOUNDATION_AR.md is historical. CI success does not constitute M5/native acceptance.
 - This is an independent local clone, not the stable checkout. Do not edit ../bloom-publish, outputs/, or history/.
 - Read NEXT_BASELINE.json and README_NEXT_AR.md before changing identity or startup. The inherited README_CUSTOM_AR.md and release docs describe the stable channel, not a Next release workflow.
 - Product Bloom Next, app identifier com.bloomcustom.next, executable bloom-next.exe. Rust package/library names remain inherited to preserve lockfile and crate contracts; do not normalize versions casually.
 - runtime_identity.rs owns Next names and claims the legacy BloomSingleInstance mutex only as a shared desktop ownership gate. Never remove that gate just to run two docks together. Settings IPC events remain Next-specific.
-- Keep first-run autostart off, updater endpoints empty, updater active false, and bundle active false. Do not create an installer or re-enable publishing without the user's explicit request.
+- Keep first-run autostart off, updater endpoints empty, updater active false, and base bundle active false. Only the explicit tauri.installer.conf.json overlay enables unsigned Next NSIS in controlled CI. Keep currentUser install mode, distinct publisher/product/uninstall keys, restricted Next install path and finish-page launch unchecked; reject silent /R. The user manually closes running Bloom before testing Next. No release/publishing without a separate explicit request.
+- Installer CI uses Rust's +crt-static for the x64 payload and rejects dynamic VC++ runtime imports before upload. WebView2 embeds the official bootstrapper and downloads Evergreen Runtime if absent; network may be required, no offline/repair guarantee. Never install runtimes or execute an installer on the daily-use host as part of implementation. Hyper-V, Sandbox and VM provisioning are paused for this workflow.
 - Do not start the GUI or perform RAM measurements over the user's running stable dock. Builds and hidden isolated tests are permitted; manual shell ownership/restart/crash tests need a controlled run.
 - No new product features in the initial isolation milestone. Launcher is the next feature, clipboard follows.
 - UX Concept Lab A/B/C/D V02/D V03 remain browser experiments. V03 preserves the original Notch and uses an independent simulated palette. Publication does not integrate a production design.

@@ -1,5 +1,7 @@
 # BLOOM NEXT — GITHUB ACTIONS CI/CD FOUNDATION
 
+> سجل تاريخي لمسار EXE الأول. اعتبارًا من 2026-12-02 يستبدل job البناء ذلك الأثر بمُثبّت NSIS تجريبي مستقل؛ تبقى validation وإصلاح BUN_TMPDIR كما هما. راجع [الخطة الحالية والمتطلبات](WINDOWS_INSTALLER_CI_AR.md). العبارات أدناه عن حظر installer تصف مرحلة Foundation السابقة.
+
 2026-12-01 — **LOCAL PREPARATION COMPLETE / REMOTE CI NOT RUN**
 
 ## 1. البنية الحالية — متحقق منها

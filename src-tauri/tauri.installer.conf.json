@@ -1,0 +1,23 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "mainBinaryName": "bloom-next",
+  "bundle": {
+    "active": true,
+    "targets": ["nsis"],
+    "publisher": "Bloom Next",
+    "createUpdaterArtifacts": false,
+    "windows": {
+      "allowDowngrades": false,
+      "webviewInstallMode": {
+        "type": "embedBootstrapper",
+        "silent": false
+      },
+      "nsis": {
+        "installMode": "currentUser",
+        "startMenuFolder": "Bloom Next",
+        "languages": ["English"],
+        "installerHooks": "windows/next-installer-hooks.nsh"
+      }
+    }
+  }
+}

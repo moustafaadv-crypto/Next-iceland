@@ -2,7 +2,18 @@
 
 ## Read first
 
-Follow AGENTS.md and README_NEXT_AR.md. This is an independent clone on local branch next. Stable source ../bloom-publish is user-owned and must stay untouched.
+Follow AGENTS.md and README_NEXT_AR.md. This is an independent clone; current installer development branch is ci/windows-foundation. Stable source ../bloom-publish is user-owned and must stay untouched.
+
+## Current installer implementation — 2026-12-02
+
+- User selected Codex → GitHub Actions → NSIS test artifact → controlled manual testing. Hyper-V/Sandbox/VM provisioning, M5 execution, Clipboard and UX implementation are paused/out of scope. Do not resume historical QA tasks below from this handoff alone.
+- Implemented unsigned Next-only NSIS in the existing build job after unchanged validation. Base bundle/updater remain disabled; explicit `src-tauri/tauri.installer.conf.json` enables NSIS, publisher Bloom Next, currentUser, no downgrades, separate Start Menu folder and supported installer hooks. Hooks reject alternate/linked install paths, a directory containing bloom.exe and silent /R; finish-page Run is unchecked by default. The user must close Bloom themselves before testing Next.
+- Read-only installed identity review confirmed original bloom 3.10.1 and Custom 3.10.1-custom.8 have distinct install/uninstall paths; Next has no installed entry. Next product/identifier/bin/data paths differ. Shared BloomSingleInstance ownership, first-run autostart-off, app sources/lockfiles and Custom checkout remain unchanged.
+- `.github/ci/windows-installer.ps1` permits packaging only on the approved hosted x64 exact-commit clean checkout after validation. Builds with +crt-static, audits PE/imports and unsigned status, then packages setup/manifest/SHA256SUMS/LICENSE/Arabic instructions. It never executes the installer/app/runtime. WebView2 embeds the official bootstrapper (online Runtime download if absent); no offline/repair guarantee. Dynamic VC++ imports fail the job before upload; no runtime installation on host or CI. Original raw-EXE helper remains available but is no longer the workflow build output.
+- Expected setup `Bloom Next_3.10.1-next.0_x64-setup.exe`; artifact `Bloom-Next-Windows-x64-NSIS-<full-sha>-<run-id>-<attempt>`; seven-day retention. No Release, signing credentials or deployment path. Legacy Custom installer stays disabled. Bun temporary-directory fix and pinned toolchains/actions preserved.
+- Local validation PASS: frontend build, 118 TS / 58 Node / 197 Rust tests (2 ignored), locked offline Cargo check/clippy; inherited warnings remain. Initial next.ps1 Check hit sandbox TEMP file-permission failures; unchanged tests passed through the existing CI helper with workspace TEMP/TMP. Tauri's own tauri-build successfully merged/deserialized the installer overlay during a separate offline cargo check. YAML/gates and PowerShell AST, naming/identity, CheckOnly, diff/secrets/scope checked. Ignored evidence: logs/windows-ci/installer-local-validation and logs/installer-implementation.
+- No installer built/executed locally, no GUI started or Custom closed, no runtime/system changes, no commit/push. Starting HEAD 0d0e81d2da9b4e573247b06f8416c91a91b4a71f. NSIS compilation, static CRT import result, WebView2 download, installer UX/maintenance and interactive regression remain NOT VERIFIED until CI/manual testing. **READY FOR FIRST INSTALLER CI PUSH** means implementation readiness only.
+- Next action: review exact files and approve the explicit add/commit/push commands in WINDOWS_INSTALLER_CI_AR.md separately. Push only next-publish HEAD:refs/heads/ci/windows-foundation; it triggers CI. Do not resume Hyper-V/M5 or execute an installer on the daily-use host.
 
 ## Baseline
 
@@ -17,7 +28,7 @@ Follow AGENTS.md and README_NEXT_AR.md. This is an independent clone on local br
 - Next-specific instance mutex, settings event, AppBar window class and diagnostics directory; shell ownership reserves the legacy mutex to prevent both replacements running together. Failure happens before installing the console restore handler or starting workers/windows.
 - Shared shell ownership released along with existing instance handles before restart; OS closes it on exit. Restart/crash race and watchdog behavior still require a controlled manual run.
 - Vite/Tauri development port 1430 (remote HMR 1431). First-run autostart removed; manual opt-in remains and its entry is explicitly named Bloom Next.
-- Updater checks/install/state honor disabled distribution configuration. No endpoints; bundle inactive. Local installer and release scripts stop explicitly.
+- Updater checks/install/state honor disabled distribution configuration. No endpoints; base bundle inactive. Explicit tauri.installer.conf.json overlay enables unsigned Next NSIS only in controlled CI. Local inherited installer and release scripts still stop explicitly.
 - Self-app executable matching updated in frontend/backend, with stable identity/executable excluded from self-settings dispatch tests.
 
 ## Validation

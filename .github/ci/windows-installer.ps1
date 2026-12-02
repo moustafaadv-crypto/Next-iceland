@@ -1,0 +1,158 @@
+param([switch]$CheckOnly)
+
+$ErrorActionPreference = 'Stop'
+$PSNativeCommandUseErrorActionPreference = $false
+$repoRoot = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '../..'))
+$target = 'x86_64-pc-windows-msvc'
+$configPath = Join-Path $repoRoot 'src-tauri/tauri.conf.json'
+$overlayPath = Join-Path $repoRoot 'src-tauri/tauri.installer.conf.json'
+$config = Get-Content -LiteralPath $configPath -Raw | ConvertFrom-Json
+$overlay = Get-Content -LiteralPath $overlayPath -Raw | ConvertFrom-Json
+$expectedName = "Bloom Next_$($config.version)_x64-setup.exe"
+$bundleDirectory = Join-Path $repoRoot "src-tauri/target/$target/release/bundle/nsis"
+$output = Join-Path $repoRoot 'logs/windows-ci/installer'
+$previousLocation = Get-Location
+$previousRustflags = $env:RUSTFLAGS
+$started = [DateTime]::UtcNow
+$fatal = $null
+
+function Assert-CleanSource {
+    $status = @(git -C $repoRoot status --porcelain=v1 --untracked-files=normal)
+    if ($LASTEXITCODE -ne 0) { throw 'Cannot inspect Git status.' }
+    if ($status.Count) { throw 'Installer requires a clean committed checkout; never stage or discard user work here.' }
+}
+
+function Get-InputHashes {
+    $hashes = [ordered]@{}
+    foreach ($file in @('package.json', 'bun.lock', 'src-tauri/Cargo.toml', 'src-tauri/Cargo.lock',
+        'src-tauri/tauri.conf.json', 'src-tauri/tauri.installer.conf.json', 'src-tauri/windows/next-installer-hooks.nsh')) {
+        $hashes[$file] = (Get-FileHash -LiteralPath (Join-Path $repoRoot $file) -Algorithm SHA256).Hash
+    }
+    return $hashes
+}
+
+function Assert-PeMachine([string]$Path, [int]$Machine) {
+    $reader = [IO.BinaryReader]::new([IO.File]::OpenRead($Path))
+    try {
+        if ($reader.ReadUInt16() -ne 0x5a4d) { throw 'Not a Windows PE executable.' }
+        $reader.BaseStream.Position = 0x3c
+        $reader.BaseStream.Position = $reader.ReadInt32()
+        if ($reader.ReadUInt32() -ne 0x4550 -or $reader.ReadUInt16() -ne $Machine) { throw 'Unexpected PE architecture.' }
+    } finally { $reader.Dispose() }
+}
+
+# CheckOnly is read-only: no build, installer, application or runtime is executed.
+Set-Location -LiteralPath $repoRoot
+try {
+    & node --test scripts/windows-installer.test.mjs
+    if ($LASTEXITCODE -ne 0) { throw 'Installer configuration safety checks failed.' }
+    if ($CheckOnly) {
+        [ordered]@{ product = $config.productName; identifier = $config.identifier; version = $config.version;
+            executable = "$($overlay.mainBinaryName).exe"; expectedInstaller = $expectedName;
+            outputDirectory = $bundleDirectory; installDirectory = '%LOCALAPPDATA%\Bloom Next';
+            installMode = $overlay.bundle.windows.nsis.installMode; webview2 = $overlay.bundle.windows.webviewInstallMode;
+            crt = 'static; CI audits imports before upload'; installerExecuted = $false } | ConvertTo-Json -Depth 5
+        return
+    }
+    # Building an installer is authorized on the disposable hosted CI runner only.
+    if ($env:GITHUB_ACTIONS -ne 'true' -or $env:RUNNER_ENVIRONMENT -ne 'github-hosted' -or
+        $env:GITHUB_REPOSITORY -cne 'moustafaadv-crypto/Next-iceland' -or
+        $env:GITHUB_REF -cne 'refs/heads/ci/windows-foundation' -or
+        $env:BLOOM_VALIDATION_RESULT -ne 'success' -or $env:RUNNER_ARCH -ne 'X64' -or
+        $env:OS -ne 'Windows_NT' -or ![Environment]::Is64BitProcess) {
+        throw 'Use the approved GitHub-hosted Windows x64 branch workflow after validation succeeds.'
+    }
+    foreach ($name in @('TAURI_SIGNING_PRIVATE_KEY', 'TAURI_SIGNING_PRIVATE_KEY_PASSWORD',
+        'TAURI_SIGNING_WINDOWS_CERTIFICATE', 'TAURI_SIGNING_WINDOWS_CERTIFICATE_PASSWORD',
+        'CARGO_ENCODED_RUSTFLAGS', 'CARGO_TARGET_DIR', 'CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS')) {
+        if ([Environment]::GetEnvironmentVariable($name)) { throw "Unexpected build/signing override: $name" }
+    }
+    Assert-CleanSource
+    $commit = (git rev-parse HEAD).Trim()
+    if ($LASTEXITCODE -ne 0 -or $commit -cne $env:GITHUB_SHA) { throw 'Checkout must match the exact workflow source commit.' }
+    if (Test-Path -LiteralPath $output) { throw 'Use a fresh installer output directory.' }
+    if (@(Get-ChildItem -LiteralPath $bundleDirectory -Filter '*.exe' -ErrorAction SilentlyContinue).Count) {
+        throw 'Stale installer output found; refusing to upload a previous build.'
+    }
+    New-Item -ItemType Directory -Path $output | Out-Null
+    $hashes = Get-InputHashes
+    $tools = [ordered]@{ bun = (& bun --version | Out-String).Trim(); node = (& node --version | Out-String).Trim();
+        rustc = (& rustc -vV | Out-String).Trim(); cargo = (& cargo --version | Out-String).Trim();
+        tauri = (& bun run tauri --version | Out-String).Trim(); imageOS = $env:ImageOS; imageVersion = $env:ImageVersion }
+    if ($tools.bun -ne $env:BLOOM_BUN_VERSION -or $tools.node.TrimStart('v') -ne $env:BLOOM_NODE_VERSION -or
+        ((& rustc --version) -split ' ')[1] -ne $env:BLOOM_RUST_VERSION -or $tools.rustc -notmatch "host: $target") {
+        throw 'Unexpected toolchain version or Rust host.'
+    }
+    $vswhere = Join-Path ([Environment]::GetFolderPath('ProgramFilesX86')) 'Microsoft Visual Studio/Installer/vswhere.exe'
+    $vsPath = (& $vswhere -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath | Out-String).Trim()
+    if ($LASTEXITCODE -ne 0 -or !$vsPath) { throw 'MSVC build tools are required.' }
+    $tools.msvc = (Get-Content -LiteralPath (Join-Path $vsPath 'VC/Auxiliary/Build/Microsoft.VCToolsVersion.default.txt') -Raw).Trim()
+    $dumpbin = Join-Path $vsPath "VC/Tools/MSVC/$($tools.msvc)/bin/Hostx64/x64/dumpbin.exe"
+    if (!(Test-Path -LiteralPath $dumpbin)) { throw 'dumpbin is required to audit runtime imports.' }
+
+    # Rust's supported MSVC static CRT option; no runtime installer is run.
+    $env:RUSTFLAGS = '-C target-feature=+crt-static'
+    & bun run tauri build --config src-tauri/tauri.installer.conf.json --target $target --bundles nsis -- --locked 2>&1 |
+        Tee-Object -FilePath (Join-Path $output 'tauri-build.log') | Out-Host
+    if ($LASTEXITCODE -ne 0) { throw 'Tauri NSIS build failed.' }
+    Assert-CleanSource
+    $after = Get-InputHashes
+    foreach ($file in $hashes.Keys) { if ($hashes[$file] -ne $after[$file]) { throw "Build input changed: $file" } }
+    $installers = @(Get-ChildItem -LiteralPath $bundleDirectory -Filter '*.exe' -File)
+    if ($installers.Count -ne 1 -or $installers[0].Name -cne $expectedName) { throw 'Unexpected installer name or output count.' }
+    $exe = Join-Path $repoRoot "src-tauri/target/$target/release/bloom-next.exe"
+    Assert-PeMachine $exe 0x8664
+    # NSIS uses a 32-bit installer stub carrying the native x64 app payload.
+    Assert-PeMachine $installers[0].FullName 0x14c
+    $imports = & $dumpbin /nologo /imports $exe 2>&1 | Out-String
+    if ($LASTEXITCODE -ne 0) { throw 'Cannot audit executable imports.' }
+    $imports | Set-Content -LiteralPath (Join-Path $output 'pe-imports.log') -Encoding utf8
+    $dlls = @([regex]::Matches($imports, '(?im)^\s*([a-z0-9_.-]+\.dll)\s*$') |
+        ForEach-Object { $_.Groups[1].Value.ToLowerInvariant() } | Sort-Object -Unique)
+    if (!$dlls.Count) { throw 'Import audit returned no DLLs.' }
+    if (@($dlls | Where-Object { $_ -match '^(vcruntime|msvcp|msvcr|concrt|vcomp)\d|^api-ms-win-crt-' }).Count) {
+        throw 'Dynamic VC++ runtime dependency found; do not distribute until prerequisites are corrected.'
+    }
+    foreach ($file in @($exe, $installers[0].FullName)) {
+        if ((Get-AuthenticodeSignature -LiteralPath $file).Status.ToString() -ne 'NotSigned') { throw 'Expected unsigned test binaries.' }
+    }
+    $package = Join-Path $output 'package'
+    New-Item -ItemType Directory -Path $package | Out-Null
+    Copy-Item -LiteralPath $installers[0].FullName -Destination $package
+    Copy-Item -LiteralPath (Join-Path $repoRoot 'LICENSE') -Destination $package
+    Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'INSTALLER_README_AR.md') -Destination $package
+    $files = @(Get-ChildItem -LiteralPath $package -File | Sort-Object Name | ForEach-Object {
+        [ordered]@{ name = $_.Name; bytes = $_.Length; sha256 = (Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash }
+    })
+    [ordered]@{ formatVersion = 1; product = $config.productName; identifier = $config.identifier; version = $config.version;
+        sourceCommit = $commit; sourceClean = $true; repository = $env:GITHUB_REPOSITORY; ref = $env:GITHUB_REF;
+        runId = $env:GITHUB_RUN_ID; runAttempt = $env:GITHUB_RUN_ATTEMPT;
+        runUrl = "https://github.com/$($env:GITHUB_REPOSITORY)/actions/runs/$($env:GITHUB_RUN_ID)";
+        builtUtc = [DateTime]::UtcNow.ToString('o'); target = $target; profile = 'release'; bundle = 'nsis';
+        tools = $tools; inputSHA256 = $hashes; validationJobResult = $env:BLOOM_VALIDATION_RESULT;
+        executableSHA256 = (Get-FileHash -LiteralPath $exe -Algorithm SHA256).Hash; importedDLLs = $dlls;
+        crt = 'static; no dynamic VC++ redistributable imports'; webview2 = 'embedded bootstrapper; downloads Evergreen Runtime if absent; network required';
+        installMode = 'currentUser'; installDirectory = '%LOCALAPPDATA%\Bloom Next'; autostartDefault = $false;
+        launchAfterInstallDefault = $false; silentLaunchFlag = 'rejected'; signed = $false; interactiveQA = 'NOT VERIFIED';
+        files = $files } | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath (Join-Path $package 'manifest.json') -Encoding utf8
+    Get-ChildItem -LiteralPath $package -File | Sort-Object Name | ForEach-Object {
+        '{0}  {1}' -f (Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash, $_.Name
+    } | Set-Content -LiteralPath (Join-Path $package 'SHA256SUMS.txt') -Encoding ascii
+} catch {
+    $fatal = $_.Exception.Message
+    throw
+} finally {
+    if (!$CheckOnly -and (Test-Path -LiteralPath $output)) {
+        [ordered]@{ result = $(if ($fatal) { 'FAIL' } else { 'PASS' }); fatal = $fatal;
+            startedUtc = $started.ToString('o'); finishedUtc = [DateTime]::UtcNow.ToString('o');
+            expectedInstaller = $expectedName; installerExecuted = $false } |
+            ConvertTo-Json | Set-Content -LiteralPath (Join-Path $output 'results.json') -Encoding utf8
+        $summary = @("## Bloom Next NSIS - $(if ($fatal) { 'FAIL' } else { 'PASS' })", '',
+            "Expected installer: $expectedName", 'No installer, application or runtime was executed. Interactive QA: NOT VERIFIED.')
+        if ($fatal) { $summary += "Failure: $fatal" }
+        $summary | Set-Content -LiteralPath (Join-Path $output 'summary.md') -Encoding utf8
+        if ($env:GITHUB_STEP_SUMMARY) { $summary | Add-Content -LiteralPath $env:GITHUB_STEP_SUMMARY -Encoding utf8 }
+    }
+    $env:RUSTFLAGS = $previousRustflags
+    Set-Location -LiteralPath $previousLocation.Path
+}

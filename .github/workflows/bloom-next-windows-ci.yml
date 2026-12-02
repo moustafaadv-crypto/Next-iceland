@@ -8,7 +8,7 @@ on:
   workflow_dispatch:
     inputs:
       confirm_test_run:
-        description: Build a test artifact only; no release or desktop execution
+        description: Build an unsigned Next NSIS test installer; no release or execution
         type: boolean
         required: true
         default: false
@@ -99,7 +99,7 @@ jobs:
           retention-days: 7
 
   build:
-    name: Windows x64 Release test artifact
+    name: Windows x64 NSIS test installer
     needs: validate
     runs-on: windows-2022
     timeout-minutes: 120
@@ -144,24 +144,24 @@ jobs:
           Write-Host "Bun temporary directory: $env:BUN_TMPDIR"
           bun install --frozen-lockfile --ignore-scripts
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-      - name: Compile native Release and prepare the test package
-        run: ./.github/ci/windows-ci.ps1 -Phase Build -RequireCleanCheckout
+      - name: Build unsigned Next NSIS installer and integrity metadata
+        run: ./.github/ci/windows-installer.ps1
       - name: Preserve build diagnostics
         if: ${{ always() }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: Bloom-Next-build-report-${{ github.run_id }}-${{ github.run_attempt }}
           path: |
-            logs/windows-ci/build/*.json
-            logs/windows-ci/build/*.log
-            logs/windows-ci/build/summary.md
+            logs/windows-ci/installer/*.json
+            logs/windows-ci/installer/*.log
+            logs/windows-ci/installer/summary.md
           if-no-files-found: warn
           retention-days: 7
-      - name: Save the unsigned test executable and integrity metadata
+      - name: Save the unsigned test installer and integrity metadata
         if: ${{ success() }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: Bloom-Next-Windows-x64-test-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
-          path: logs/windows-ci/build/package/*
+          name: Bloom-Next-Windows-x64-NSIS-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: logs/windows-ci/installer/package/*
           if-no-files-found: error
           retention-days: 7
