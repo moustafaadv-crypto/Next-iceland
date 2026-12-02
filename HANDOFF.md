@@ -4,6 +4,15 @@
 
 Follow AGENTS.md and README_NEXT_AR.md. This is an independent clone; current installer development branch is ci/windows-foundation. Stable source ../bloom-publish is user-owned and must stay untouched.
 
+## Pending TypeScript CI correction — 2026-12-02
+
+- Installer snapshot was committed/pushed once as 0f4e6212be807d55c65546611e38ea602b3d909b. Run 46813749010 failed frontend tsc (42 diagnostics); 118 TS/58 Node/197 Rust (2 ignored), check/clippy passed. NSIS build was skipped. User now authorizes local diagnosis/correction only; no new commit/push/rerun/installer execution.
+- Compared with successful run 46760647523 at 0d0e81d: application source, dependencies/lock/config and validation command/CWD identical; Bun 1.4.0/Node 24.14.1 and installed package versions identical. Successful run had no Bun dependency cache hit and image 20261129.381.1; failed run restored that cache on image 20261123.376.1. Actual old compiler path/declaration hashes were not logged, so cache corruption versus runner effect is NOT PROVEN.
+- Exact committed source with a new isolated dependency install passed the original build without source changes; all type-resolution paths stayed inside the snapshot. Checker confirms valid Lucide strokeWidth, concrete Motion/Reorder event callback types at all 40 sites, and optional sortable resizeObserverConfig. No runtime typing/UX/source corrections were justified; do not claim local reproduction of the 42 diagnostics.
+- Pending correction: package build explicitly runs local TypeScript via Node; remove only Bun dependency cache restoration from both controlled jobs (frozen install/BUN_TMPDIR/Rust cache remain). New frontend-build-info.mjs adds in-memory compile-only contracts, lock/version checks, and compiler/config/type-file fingerprints to existing CI reports via windows-ci.ps1. No src/, CSS, lockfile, Rust/Tauri or installer identity/hooks changes.
+- Validation: original isolated build 0 errors; corrected second independent install/build 0 errors; 37 dist files byte-identical. Complete local helper passed 118 TS/58 Node/197 Rust (2 ignored), check/clippy; installer effective config and safety checks passed. Existing warnings plus sandbox hardlink-copy fallback remain. Evidence: logs/ts-ci-diagnosis and logs/windows-ci/typescript-correction. Full report TYPESCRIPT_CI_FIX_AR.md distinguishes facts from unproven cause.
+- Next action: review the pending diff and approve one corrective commit/push separately. READY FOR CORRECTIVE CI PUSH means ready to test the controlled clean path, not a claim that GitHub has passed or that the precise old cache/runner defect is established. No remote rerun or installer build/launch was performed in this task.
+
 ## Current installer implementation — 2026-12-02
 
 - User selected Codex → GitHub Actions → NSIS test artifact → controlled manual testing. Hyper-V/Sandbox/VM provisioning, M5 execution, Clipboard and UX implementation are paused/out of scope. Do not resume historical QA tasks below from this handoff alone.

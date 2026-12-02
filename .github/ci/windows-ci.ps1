@@ -132,7 +132,10 @@ try {
     $cargoLock = @('--locked')
     if ($Offline) { $cargoLock += '--offline' }
 
+    $environmentOk = Invoke-Check 'frontend-environment' 'node' @('scripts/frontend-build-info.mjs',
+        '--output', (Join-Path $output 'frontend-environment.json'))
     $frontendOk = Invoke-Check 'frontend-build' 'bun' @('run', 'build')
+    if (!$environmentOk) { $frontendOk = $false }
     if ($Phase -eq 'Validate') {
         $tsFiles = @(Get-ChildItem -LiteralPath 'scripts' -Filter '*.test.ts' | Sort-Object Name)
         $nodeFiles = @(Get-ChildItem -LiteralPath 'scripts' -Filter '*.test.mjs' | Sort-Object Name)

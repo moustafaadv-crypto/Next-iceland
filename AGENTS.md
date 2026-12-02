@@ -12,7 +12,8 @@ Run from the repo root unless noted. Bun 1.4.0, Rust stable.
 
 - `bun install` — deps (CI uses `bun install --frozen-lockfile`; never create a root `package-lock.json`)
 - `bun run tauri dev` — full dev loop. Vite is on strict port 1430 (remote HMR 1431); do not start `bun run dev` separately
-- `bun run build` — `tsc && vite build`; this is the frontend typecheck. `strict` + `noUnusedLocals`/`noUnusedParameters` fail the build. There is no root lint script
+- `bun run build` — `node ./node_modules/typescript/bin/tsc && vite build`; this is the frontend typecheck. `strict` + `noUnusedLocals`/`noUnusedParameters` fail the build. There is no root lint script
+- The build now invokes `node ./node_modules/typescript/bin/tsc` explicitly before Vite. Controlled CI installs from the frozen lockfile without restoring Bun dependency caches; keep the BUN_TMPDIR fix. `scripts/frontend-build-info.mjs` records compiler/type-resolution hashes and checks compile-only contracts before CI builds. Never weaken strict/noImplicitAny or patch node_modules to hide CI discrepancies; see TYPESCRIPT_CI_FIX_AR.md for evidence and unresolved runner/cache attribution.
 - `bun test scripts/*.test.ts` and `node --test scripts/*.test.mjs` — frontend and tooling unit tests, run by quality CI
 - `cargo check --locked`, `cargo clippy --locked --all-targets`, and `cargo test --locked` in `src-tauri` — quality CI's Rust gates
 - `bun run bump <x.y.z>` — bumps `package.json`, `tauri.conf.json`, `Cargo.toml`, `Cargo.lock` together

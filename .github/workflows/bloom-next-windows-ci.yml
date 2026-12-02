@@ -59,10 +59,6 @@ jobs:
           toolchain: ${{ env.BLOOM_RUST_VERSION }}
           components: clippy
           targets: x86_64-pc-windows-msvc
-      - uses: actions/cache@0400d5f644dc74513175e3cd8d07132dd4860809 # v4.2.4
-        with:
-          path: ${{ runner.temp }}/bloom-next-bun-cache
-          key: next-bun-${{ runner.os }}-${{ runner.arch }}-${{ env.BLOOM_BUN_VERSION }}-${{ hashFiles('bun.lock') }}
       - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2 (peeled commit)
         with:
           workspaces: src-tauri
@@ -70,6 +66,7 @@ jobs:
           cache-on-failure: false
       - name: Install locked frontend dependencies on the hosted runner
         env:
+          # Fresh runner-local cache; do not restore the dependency cache from the failed run.
           BUN_INSTALL_CACHE_DIR: ${{ runner.temp }}/bloom-next-bun-cache
           BUN_TMPDIR: ${{ runner.temp }}/bloom-next-bun-tmp
         run: |
@@ -120,10 +117,6 @@ jobs:
         with:
           toolchain: ${{ env.BLOOM_RUST_VERSION }}
           targets: x86_64-pc-windows-msvc
-      - uses: actions/cache@0400d5f644dc74513175e3cd8d07132dd4860809 # v4.2.4
-        with:
-          path: ${{ runner.temp }}/bloom-next-bun-cache
-          key: next-bun-${{ runner.os }}-${{ runner.arch }}-${{ env.BLOOM_BUN_VERSION }}-${{ hashFiles('bun.lock') }}
       - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2 (peeled commit)
         with:
           workspaces: src-tauri
@@ -131,6 +124,7 @@ jobs:
           cache-on-failure: false
       - name: Install locked frontend dependencies on the hosted runner
         env:
+          # Match validation: install from the lockfile without a restored dependency cache.
           BUN_INSTALL_CACHE_DIR: ${{ runner.temp }}/bloom-next-bun-cache
           BUN_TMPDIR: ${{ runner.temp }}/bloom-next-bun-tmp
         run: |
