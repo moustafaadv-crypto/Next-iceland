@@ -11,7 +11,9 @@ use tauri::{AppHandle, Emitter, Manager, WebviewWindow};
 static HISTORY: OnceLock<Mutex<History>> = OnceLock::new();
 static MONITOR: Mutex<Option<Monitor>> = Mutex::new(None);
 static PANEL: Mutex<()> = Mutex::new(());
+static READY_GENERATION: AtomicU64 = AtomicU64::new(0);
 static GENERATION: AtomicU64 = AtomicU64::new(0);
+static CONFIGURED: AtomicBool = AtomicBool::new(false);
 static STOPPING: AtomicBool = AtomicBool::new(false);
 fn history() -> &'static Mutex<History> {
     HISTORY.get_or_init(|| Mutex::new(History::default()))
@@ -65,18 +67,98 @@ pub fn listener_ended(app: &AppHandle) {
     drop(h);
     publish(app);
 }
-fn configure(app: &AppHandle, enabled: bool) -> Result<Status, String> {
+fn save_preference(app: &AppHandle, enabled: bool, remember: bool) -> Result<(), String> {
+    let path = app
+        .path()
+        .app_config_dir()
+        .map_err(|_| "Settings unavailable.")?
+        .join("settings.json");
+    let guard = crate::state::SETTINGS_FILE_LOCK
+        .lock()
+        .map_err(|_| "Settings unavailable.")?;
+    let mut settings = crate::utils::read_settings_file(&path)
+        .map_err(|_| "Could not read monitoring preference.")?;
+    crate::clipboard_preferences::patch(&mut settings, enabled, remember);
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent).map_err(|_| "Could not save monitoring preference.")?;
+    }
+    crate::utils::write_settings_file(&path, &settings)
+        .map_err(|_| "Could not save monitoring preference.")?;
+    crate::utils::replace_settings_cache(settings.clone());
+    drop(guard);
+    for key in [
+        crate::clipboard_preferences::REMEMBER_KEY,
+        crate::clipboard_preferences::ENABLED_KEY,
+    ] {
+        let _ = app.emit(
+            "settings-changed",
+            serde_json::json!({"key":key,"value":settings[key]}),
+        );
+    }
+    Ok(())
+}
+// Called once after the existing settings cache is loaded; no renderer is created.
+pub fn initialize(app: AppHandle) {
+    let prefs = crate::state::SETTINGS_CACHE
+        .get()
+        .and_then(|c| {
+            c.lock()
+                .ok()
+                .map(|s| crate::clipboard_preferences::startup(&s))
+        })
+        .unwrap_or((false, false));
+    if prefs.1 {
+        tauri::async_runtime::spawn_blocking(move || {
+            let _ = configure(&app, prefs.0, prefs.1, false);
+        });
+    }
+}
+fn configure(
+    app: &AppHandle,
+    enabled: bool,
+    remember: bool,
+    persist: bool,
+) -> Result<Status, String> {
     let mut monitor = MONITOR
         .lock()
         .map_err(|_| "Clipboard service unavailable.")?;
     if stopping() {
         return Err("Bloom is shutting down.".into());
     }
+    if !persist && CONFIGURED.swap(true, Ordering::AcqRel) {
+        return Ok(history()
+            .lock()
+            .map_err(|_| "Clipboard history unavailable.")?
+            .status());
+    }
+    CONFIGURED.store(true, Ordering::Release);
     let mut h = history()
         .lock()
         .map_err(|_| "Clipboard history unavailable.")?;
+    if persist {
+        // Commit both boolean values atomically through the shared Settings lock.
+        // If persistence fails, a manual stop still stops this session and reports failure.
+        if save_preference(app, enabled, remember).is_err() {
+            if !enabled {
+                h.disable();
+                drop(h);
+                monitor.take();
+                drop(monitor);
+                publish(app);
+            }
+            return Err("Could not save monitoring preference. This session was stopped if requested; check the saved preference before restarting.".into());
+        }
+    }
+    h.remember_monitoring = remember;
+    h.changed();
     if enabled && h.enabled {
-        return Ok(h.status());
+        drop(h);
+        drop(monitor);
+        publish(app);
+        return Ok(history()
+            .lock()
+            .map_err(|_| "Clipboard history unavailable.")?
+            .status());
     }
     h.disable();
     drop(h);
@@ -142,9 +224,10 @@ pub fn clipboard_configure(
     app: AppHandle,
     window: WebviewWindow,
     enabled: bool,
+    remember: bool,
 ) -> Result<Status, String> {
     authorize(&window, "settings")?;
-    configure(&app, enabled)
+    configure(&app, enabled, remember, true)
 }
 #[tauri::command(async)]
 pub fn clipboard_snapshot(window: WebviewWindow, generation: u64) -> Result<Snapshot, String> {
@@ -161,8 +244,10 @@ pub enum Action {
     Copy { id: u64 },
     Pin { id: u64 },
     Delete { id: u64 },
-    Undo,
+    Undo { id: u64 },
+    DismissUndo { id: u64 },
     Clear { confirmed: bool, revision: u64 },
+    ClearAndStop { confirmed: bool, revision: u64 },
 }
 #[tauri::command(async)]
 pub fn clipboard_action(
@@ -187,12 +272,30 @@ pub fn clipboard_action(
         }
         Action::Pin { id } => h.pin(id)?,
         Action::Delete { id } => h.delete(id)?,
-        Action::Undo => h.undo()?,
+        Action::Undo { id } => h.undo(id)?,
+        Action::DismissUndo { id } => h.dismiss_undo(id),
         Action::Clear {
             confirmed,
             revision,
         } => {
-            h.clear(confirmed, revision)?;
+            h.clear(confirmed, revision, false)?;
+            // Ignore notifications already pending at the clear boundary, not future copies.
+            h.skip_sequence = clipboard_native::sequence();
+        }
+        Action::ClearAndStop {
+            confirmed,
+            revision,
+        } => {
+            CONFIGURED.store(true, Ordering::Release);
+            // Validate before persisting or changing the native monitor.
+            if !confirmed || revision != h.revision {
+                return Err("History changed. Review and confirm again.".into());
+            }
+            let saved = save_preference(&app, false, h.remember_monitoring).is_ok();
+            h.clear(confirmed, revision, true)?;
+            if !saved {
+                h.error = Some("Monitoring stopped for this session, but the restart preference could not be saved. Check Settings before restarting.");
+            }
             drop(h);
             monitor.take();
             h = history()
@@ -209,8 +312,17 @@ pub fn clipboard_action(
 #[tauri::command(async)]
 pub fn clipboard_open(app: AppHandle, window: WebviewWindow) -> Result<(), String> {
     authorize(&window, "settings")?;
+    open_panel(&app)
+}
+fn open_panel(app: &AppHandle) -> Result<(), String> {
     let _panel = PANEL.lock().map_err(|_| "Clipboard window unavailable.")?;
+    if stopping() {
+        return Err("Bloom is shutting down.".into());
+    }
     if let Some(panel) = app.get_webview_window("clipboard") {
+        if READY_GENERATION.load(Ordering::Acquire) != GENERATION.load(Ordering::Acquire) {
+            return Ok(());
+        }
         panel.show().map_err(|_| "Could not show Clipboard.")?;
         return panel
             .set_focus()
@@ -226,7 +338,7 @@ pub fn clipboard_open(app: AppHandle, window: WebviewWindow) -> Result<(), Strin
         .ok_or("Clipboard template missing.")?
         .clone();
     config.url = tauri::WebviewUrl::App(format!("clipboard.html?generation={generation}").into());
-    let panel = tauri::WebviewWindowBuilder::from_config(&app, &config)
+    let panel = tauri::WebviewWindowBuilder::from_config(app, &config)
         .map_err(|_| "Clipboard configuration invalid.")?
         .on_navigation(|url| {
             url.path() == "/clipboard.html"
@@ -262,6 +374,7 @@ fn close(app: &AppHandle, generation: u64) -> Result<(), String> {
     if generation != GENERATION.load(Ordering::Acquire) {
         return Ok(());
     }
+    READY_GENERATION.store(0, Ordering::Release);
     GENERATION.fetch_add(1, Ordering::AcqRel);
     if let Some(window) = app.get_webview_window("clipboard") {
         let _ = window.hide();
@@ -290,22 +403,54 @@ pub fn clipboard_ready(window: WebviewWindow, generation: u64) -> Result<(), Str
     let _panel = PANEL.lock().map_err(|_| "Clipboard window unavailable.")?;
     session(&window, generation)?;
     window.center().map_err(|_| "Could not place Clipboard.")?;
+    READY_GENERATION.store(generation, Ordering::Release);
     window.show().map_err(|_| "Could not show Clipboard.")?;
     window
         .set_focus()
         .map_err(|_| "Could not focus Clipboard.".into())
 }
+#[tauri::command(async)]
+pub fn launcher_open_clipboard(
+    app: AppHandle,
+    window: WebviewWindow,
+    generation: u64,
+) -> Result<(), String> {
+    crate::launcher_window::dismiss_for_clipboard(&window, generation)?;
+    open_panel(&app)
+}
+#[tauri::command(async)]
+pub fn clipboard_theme(
+    window: WebviewWindow,
+) -> Result<std::collections::HashMap<String, String>, String> {
+    authorize(&window, "clipboard")?;
+    let app = window.app_handle();
+    Ok([
+        "bloom-theme-mode",
+        "bloom-theme-color",
+        "bloom-theme-opacity",
+        "bloom-theme-saturation",
+        "bloom-theme-brightness",
+    ]
+    .into_iter()
+    .filter_map(|key| crate::utils::get_setting_str(app, key).map(|value| (key.into(), value)))
+    .collect())
+}
 pub fn allowed(label: &str, command: &str) -> bool {
     if label == "clipboard" {
         return matches!(
             command,
-            "clipboard_snapshot"
+            "clipboard_theme"
+                | "get_system_accent_color"
+                | "clipboard_snapshot"
                 | "clipboard_action"
                 | "clipboard_close"
                 | "clipboard_ready"
                 | "plugin:event|listen"
                 | "plugin:event|unlisten"
         );
+    }
+    if command == "launcher_open_clipboard" {
+        return label == "launcher";
     }
     if command.starts_with("clipboard_") {
         return label == "settings"
@@ -334,10 +479,33 @@ pub fn handle<R: tauri::Runtime>(
 mod tests {
     use super::*;
     #[test]
+    fn explicit_destination_dismissal_preserves_normal_m2_state_machine() {
+        use crate::launcher_lifecycle::{Effect, Event, FocusTarget, Model, Phase};
+        let mut model = Model::default();
+        model.event(Event::Enabled(true));
+        model.event(Event::Activate(FocusTarget::default()));
+        let generation = model.generation;
+        model.event(Event::Created(generation));
+        model.event(Event::Ready(generation));
+        model.event(Event::Shown(generation));
+        assert!(model.launch.destination_available());
+        assert_eq!(
+            model.event(Event::Dismiss(generation, false)),
+            [Effect::Destroy(generation)]
+        );
+        assert!(!model.restore);
+        assert_eq!(model.phase, Phase::Closing);
+        assert!(model.event(Event::Dismiss(generation, false)).is_empty());
+        model.event(Event::Destroyed(generation));
+        assert_eq!(model.phase, Phase::Closed);
+        assert!(model.event(Event::Dismiss(generation, false)).is_empty());
+    }
+    #[test]
     fn clipboard_is_private_to_its_window_and_enable_only_settings() {
         for label in ["main", "dock", "launcher", "overlay", "other"] {
             for command in [
                 "clipboard_configure",
+                "clipboard_theme",
                 "clipboard_snapshot",
                 "clipboard_action",
                 "clipboard_open",
@@ -358,6 +526,16 @@ mod tests {
             assert!(!allowed("clipboard", command));
         }
         assert!(allowed("clipboard", "clipboard_action"));
+        assert!(allowed("clipboard", "clipboard_theme"));
+        assert!(!allowed("clipboard", "load_settings"));
+        assert!(crate::launcher_ipc::allowed(
+            "launcher",
+            "launcher_open_clipboard"
+        ));
+        assert!(allowed("launcher", "launcher_open_clipboard"));
+        for label in ["main", "settings", "clipboard", "dock", "other"] {
+            assert!(!allowed(label, "launcher_open_clipboard"));
+        }
         assert!(allowed("clipboard", "plugin:event|listen"));
         assert!(allowed("dock", "open_app"));
     }

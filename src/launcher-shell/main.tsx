@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
-import { Search, X, Command, RefreshCw, AppWindow, Check } from "lucide-react";
+import { Search, X, Command, RefreshCw, AppWindow, Check, ClipboardList } from "lucide-react";
 import { initTheme } from "../theme";
 import { canFocusSession, currentGeneration, shouldDismiss } from "./session";
 import { CatalogController } from "./catalog";
@@ -22,6 +22,8 @@ function LauncherShell() {
 	const input = useRef<HTMLInputElement>(null);
 	const alive = useRef(false);
 	const closing = useRef(false);
+	const destinationPending = useRef(false);
+	const [openingClipboard, setOpeningClipboard] = useState(false);
 	const updateStarted = useRef(0);
 	const [error, setError] = useState("");
 	const [catalog, setCatalog] = useState<CatalogState | null>(null);
@@ -31,6 +33,19 @@ function LauncherShell() {
 	const launchBlocked = launch
 		? ["pending", "accepted", "uncertain", "closing"].includes(launch.phase)
 		: false;
+	const openClipboard = async () => {
+		if (!generation || closing.current || destinationPending.current || launchBlocked) return;
+		destinationPending.current = true;
+		setOpeningClipboard(true);
+		try {
+			await invoke("launcher_open_clipboard", { generation });
+		} catch {
+			if (alive.current) setError("تعذّر فتح الحافظة. أعد المحاولة من Launcher أو Settings.");
+		} finally {
+			destinationPending.current = false;
+			if (alive.current) setOpeningClipboard(false);
+		}
+	};
 	const dismiss = async () => {
 		if (!generation || closing.current) return;
 		closing.current = true;
@@ -165,6 +180,19 @@ function LauncherShell() {
 			className="launcher-shell"
 			aria-label="Bloom Next Launcher"
 			onKeyDown={(event) => {
+				if (
+					event.ctrlKey &&
+					!event.altKey &&
+					!event.metaKey &&
+					!event.shiftKey &&
+					(event.key === "2" || event.code === "Digit2") &&
+					!event.nativeEvent.isComposing &&
+					event.nativeEvent.keyCode !== 229
+				) {
+					event.preventDefault();
+					if (!event.repeat) void openClipboard();
+					return;
+				}
 				if (shouldDismiss(event.key, event.nativeEvent.isComposing, event.repeat)) {
 					event.preventDefault();
 					void dismiss();
@@ -181,6 +209,17 @@ function LauncherShell() {
 					</strong>
 				</div>
 				<span className="shell-stage">التطبيقات · M4</span>
+				<button
+					type="button"
+					className="clipboard-destination"
+					aria-label="فتح الحافظة"
+					aria-keyshortcuts="Control+2"
+					disabled={launchBlocked || openingClipboard}
+					onMouseDown={(event) => event.preventDefault()}
+					onClick={() => void openClipboard()}
+				>
+					<ClipboardList size={14} /> الحافظة <kbd>Ctrl+2</kbd>
+				</button>
 				<button type="button" aria-label="إغلاق" onClick={() => void dismiss()}>
 					<X size={17} />
 				</button>
@@ -191,7 +230,7 @@ function LauncherShell() {
 					ref={input}
 					value={catalog?.query ?? ""}
 					maxLength={160}
-					readOnly={launchBlocked}
+					readOnly={launchBlocked || openingClipboard}
 					dir="auto"
 					aria-label="البحث في التطبيقات المثبتة"
 					placeholder="اكتب اسم برنامج…"
@@ -211,6 +250,7 @@ function LauncherShell() {
 						catalogController.current?.setQuery(event.target.value);
 					}}
 					onKeyDown={(event) => {
+						if (openingClipboard) return;
 						if (event.key === "Enter") {
 							event.preventDefault();
 							launchController.current?.key({
@@ -272,11 +312,11 @@ function LauncherShell() {
 						key={app.id}
 						className={`catalog-row ${catalog.selectedId === app.id ? "selected" : ""}`}
 						onMouseMove={() => {
-							if (!launchBlocked) catalogController.current?.select(app.id);
+							if (!launchBlocked && !openingClipboard) catalogController.current?.select(app.id);
 						}}
 						onMouseDown={(event) => event.preventDefault()}
 						onClick={(event) => {
-							if (launchBlocked || event.detail > 1) return;
+							if (launchBlocked || openingClipboard || event.detail > 1) return;
 							catalogController.current?.select(app.id);
 							launchController.current?.click(event.detail);
 						}}

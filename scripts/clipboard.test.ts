@@ -1,12 +1,27 @@
 import { expect, test } from "bun:test";
-import { ClipboardController, move, results, selection } from "../src/clipboard-shell/model";
+import {
+	ClipboardController,
+	move,
+	results,
+	selection,
+	reveal
+} from "../src/clipboard-shell/model";
 import type { Clip, Snapshot, Status, Transport } from "../src/clipboard-shell/model";
 const items: Clip[] = [
 	{ id: 1, text: "مَرْحَبًا بالعالم", pinned: true },
 	{ id: 2, text: "English\r\nText", pinned: false }
 ];
 const snapshot = (revision = 1, entries = items): Snapshot => ({
-	status: { revision, enabled: true, count: entries.length, canUndo: false, error: null },
+	status: {
+		revision,
+		enabled: true,
+		count: entries.length,
+		canUndo: false,
+		undoId: null,
+		undoRemainingMs: 0,
+		rememberMonitoring: false,
+		error: null
+	},
 	items: entries
 });
 function deferred<T>() {
@@ -186,4 +201,28 @@ test("retry repairs a failed event subscription and later disposal unregisters i
 	expect((value as Snapshot | null)?.items.length).toBe(2);
 	controller.dispose();
 	expect(boundary.stops).toBe(1);
+});
+test("pins lead main/search views stably without mutation or duplicate views", () => {
+	const input = [
+		{ id: 3, text: "match newest", pinned: false },
+		{ id: 2, text: "match middle", pinned: true },
+		{ id: 1, text: "match oldest", pinned: true }
+	];
+	expect(results(input, "", false).map((i) => i.id)).toEqual([2, 1, 3]);
+	expect(results(input, "MATCH", false).map((i) => i.id)).toEqual([2, 1, 3]);
+	expect(results(input, "", true).map((i) => i.id)).toEqual([2, 1]);
+	input[1].pinned = false;
+	expect(results(input, "match", false).map((i) => i.id)).toEqual([1, 3, 2]);
+	expect(input.map((i) => i.id)).toEqual([3, 2, 1]);
+	expect(selection(results(input, "", false), 2)).toBe(2);
+});
+test("targeted reveal scrolls only the list by the minimum necessary distance", () => {
+	const list = { scrollTop: 100, getBoundingClientRect: () => ({ top: 20, bottom: 120 }) };
+	const row = (top: number, bottom: number) => ({ getBoundingClientRect: () => ({ top, bottom }) });
+	reveal(list as HTMLElement, row(30, 60) as HTMLElement);
+	expect(list.scrollTop).toBe(100);
+	reveal(list as HTMLElement, row(110, 150) as HTMLElement);
+	expect(list.scrollTop).toBe(130);
+	reveal(list as HTMLElement, row(0, 30) as HTMLElement);
+	expect(list.scrollTop).toBe(110);
 });

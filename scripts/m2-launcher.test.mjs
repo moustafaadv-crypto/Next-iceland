@@ -34,7 +34,7 @@ test("Launcher capabilities grant only its event subscriptions, not native windo
 	}
 	assert.doesNotMatch(
 		read("src/launcher-shell/main.tsx"),
-		/LauncherPanel|clipboard|open_app|launcher_activate/
+		/LauncherPanel|clipboard_snapshot|clipboard_action|open_app|launcher_activate/
 	);
 });
 

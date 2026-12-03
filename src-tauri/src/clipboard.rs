@@ -9,6 +9,8 @@ pub struct Item {
     pub id: u64,
     pub text: String,
     pub pinned: bool,
+    #[serde(skip)]
+    pin_order: u64,
 }
 #[derive(Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -17,6 +19,9 @@ pub struct Status {
     pub count: usize,
     pub revision: u64,
     pub can_undo: bool,
+    pub undo_id: Option<u64>,
+    pub undo_remaining_ms: u64,
+    pub remember_monitoring: bool,
     pub error: Option<&'static str>,
 }
 #[derive(Serialize)]
@@ -30,24 +35,63 @@ pub struct History {
     pub revision: u64,
     pub error: Option<&'static str>,
     items: Vec<Item>,
-    undo: Option<(usize, Item)>,
+    undo: Option<Deletion>,
+    pub remember_monitoring: bool,
     next_id: u64,
+    next_pin: u64,
     pub skip_sequence: u32,
+}
+pub const UNDO_DURATION: std::time::Duration = std::time::Duration::from_secs(6);
+struct Deletion {
+    at: usize,
+    following: Option<u64>,
+    item: Item,
+    id: u64,
+    deadline: std::time::Instant,
 }
 impl History {
     pub fn status(&self) -> Status {
+        let undo = self.live_undo();
         Status {
             enabled: self.enabled,
             count: self.items.len(),
             revision: self.revision,
-            can_undo: self.undo.is_some(),
+            can_undo: undo.is_some(),
+            undo_id: undo.map(|u| u.id),
+            undo_remaining_ms: undo.map_or(0, |u| {
+                u.deadline
+                    .saturating_duration_since(std::time::Instant::now())
+                    .as_millis() as u64
+            }),
+            remember_monitoring: self.remember_monitoring,
             error: self.error,
         }
     }
     pub fn snapshot(&self) -> Snapshot {
         Snapshot {
             status: self.status(),
-            items: self.items.clone(),
+            items: {
+                let mut items = self.items.clone();
+                // Newest explicit pin leads; unpin returns to unchanged copy-recency order.
+                items.sort_by_key(|item| {
+                    (
+                        !item.pinned,
+                        std::cmp::Reverse(if item.pinned { item.pin_order } else { 0 }),
+                    )
+                });
+                items
+            },
+        }
+    }
+    fn live_undo(&self) -> Option<&Deletion> {
+        self.undo
+            .as_ref()
+            .filter(|u| u.deadline > std::time::Instant::now())
+    }
+    pub fn dismiss_undo(&mut self, id: u64) {
+        if self.undo.as_ref().is_some_and(|u| u.id == id) {
+            self.undo = None;
+            self.changed();
         }
     }
     pub fn changed(&mut self) {
@@ -107,6 +151,7 @@ impl History {
                     id: self.next_id,
                     text,
                     pinned: false,
+                    pin_order: 0,
                 },
             );
         }
@@ -155,6 +200,10 @@ impl History {
             .find(|i| i.id == id)
             .ok_or("Item no longer exists.")?;
         item.pinned = !item.pinned;
+        if item.pinned {
+            self.next_pin += 1;
+            item.pin_order = self.next_pin;
+        }
         self.changed();
         Ok(())
     }
@@ -164,31 +213,76 @@ impl History {
             .iter()
             .position(|i| i.id == id)
             .ok_or("Item no longer exists.")?;
-        self.undo = Some((at, self.items.remove(at)));
+        let item = self.items.remove(at);
+        self.undo = Some(Deletion {
+            at,
+            following: self.items.get(at).map(|i| i.id),
+            item,
+            id: self.revision + 1,
+            deadline: std::time::Instant::now() + UNDO_DURATION,
+        });
         self.changed();
         Ok(())
     }
-    pub fn undo(&mut self) -> Result<(), &'static str> {
-        let (at, item) = self.undo.take().ok_or("Nothing to undo.")?;
+    pub fn undo(&mut self, id: u64) -> Result<(), &'static str> {
+        if self.live_undo().is_none_or(|u| u.id != id) {
+            return Err("Undo expired or was replaced.");
+        }
+        let deletion = self.undo.take().ok_or("Nothing to undo.")?;
+        let Deletion {
+            at,
+            following,
+            item,
+            ..
+        } = deletion;
+        let at = following
+            .and_then(|id| self.items.iter().position(|i| i.id == id))
+            .unwrap_or_else(|| {
+                if following.is_none() {
+                    self.items.len()
+                } else {
+                    at.min(self.items.len())
+                }
+            });
         if let Some(existing) = self.items.iter_mut().find(|i| i.text == item.text) {
+            if !existing.pinned && item.pinned {
+                existing.pin_order = item.pin_order;
+            }
             existing.pinned |= item.pinned;
         } else if self.make_room(item.text.len()) {
             self.items.insert(at.min(self.items.len()), item);
         } else {
-            self.undo = Some((at, item));
+            self.undo = Some(Deletion {
+                at,
+                following,
+                item,
+                ..deletion
+            });
             return Err("Unpin or delete an item before restoring this item.");
         }
         self.changed();
         Ok(())
     }
-    pub fn clear(&mut self, confirmed: bool, revision: u64) -> Result<(), &'static str> {
+    pub fn clear(
+        &mut self,
+        confirmed: bool,
+        revision: u64,
+        stop: bool,
+    ) -> Result<(), &'static str> {
         if !confirmed {
             return Err("Clearing requires confirmation.");
         }
         if revision != self.revision {
             return Err("History changed. Review and confirm again.");
         }
-        self.disable();
+        if stop {
+            self.disable();
+        } else {
+            self.items.clear();
+            self.undo = None;
+            self.error = None;
+            self.changed();
+        }
         Ok(())
     }
 }
@@ -213,7 +307,7 @@ mod tests {
         h.disable();
         assert!(!h.enabled);
         assert!(h.items.is_empty());
-        assert!(h.undo().is_err());
+        assert!(h.undo(h.status().undo_id.unwrap_or(0)).is_err());
         h.enabled = true;
         assert!(h.items.is_empty());
     }
@@ -266,13 +360,13 @@ mod tests {
         h.pin(1).unwrap();
         h.capture("b".into());
         h.delete(1).unwrap();
-        h.undo().unwrap();
+        h.undo(h.status().undo_id.unwrap_or(0)).unwrap();
         assert_eq!(h.items[1].text, "a");
         assert!(h.items[1].pinned);
-        assert!(h.undo().is_err());
+        assert!(h.undo(h.status().undo_id.unwrap_or(0)).is_err());
         h.delete(1).unwrap();
         h.capture("a".into());
-        h.undo().unwrap();
+        h.undo(h.status().undo_id.unwrap_or(0)).unwrap();
         assert_eq!(h.items.len(), 2);
         assert!(h.items[0].pinned);
     }
@@ -283,16 +377,16 @@ mod tests {
         h.capture("b".into());
         h.delete(1).unwrap();
         h.delete(2).unwrap();
-        h.undo().unwrap();
+        h.undo(h.status().undo_id.unwrap_or(0)).unwrap();
         assert_eq!(h.items.len(), 1);
         assert_eq!(h.items[0].text, "b");
-        assert!(h.clear(false, h.revision).is_err());
-        assert!(h.clear(true, h.revision - 1).is_err());
-        h.clear(true, h.revision).unwrap();
+        assert!(h.clear(false, h.revision, true).is_err());
+        assert!(h.clear(true, h.revision - 1, true).is_err());
+        h.clear(true, h.revision, true).unwrap();
         h.capture("new".into());
         assert!(!h.enabled);
         assert!(h.items.is_empty());
-        assert!(h.undo().is_err());
+        assert!(h.undo(h.status().undo_id.unwrap_or(0)).is_err());
     }
     #[test]
     fn production_read_gate_prevents_disabled_and_self_copy_reads() {
@@ -321,5 +415,96 @@ mod tests {
             .is_err());
         assert!(h.copy(1, |_| Err("Clipboard busy")).is_err());
         assert_eq!(h.revision, revision);
+    }
+    #[test]
+    fn pin_snapshot_groups_are_stable_and_unpin_restores_recency() {
+        let mut h = history();
+        for text in ["old", "middle", "new"] {
+            h.capture(text.into());
+        }
+        h.pin(1).unwrap();
+        assert_eq!(
+            h.snapshot().items.iter().map(|i| i.id).collect::<Vec<_>>(),
+            [1, 3, 2]
+        );
+        h.pin(2).unwrap();
+        assert_eq!(
+            h.snapshot().items.iter().map(|i| i.id).collect::<Vec<_>>(),
+            [2, 1, 3]
+        );
+        h.pin(1).unwrap();
+        assert_eq!(
+            h.snapshot().items.iter().map(|i| i.id).collect::<Vec<_>>(),
+            [2, 3, 1]
+        );
+        h.pin(2).unwrap();
+        assert_eq!(
+            h.snapshot().items.iter().map(|i| i.id).collect::<Vec<_>>(),
+            [3, 2, 1]
+        );
+        h.pin(3).unwrap();
+        h.pin(1).unwrap();
+        assert_eq!(
+            h.snapshot().items.iter().map(|i| i.id).collect::<Vec<_>>(),
+            [1, 3, 2]
+        );
+        h.capture("new".into()); // Recopy does not implicitly reprioritize explicit pins.
+        assert_eq!(
+            h.snapshot().items.iter().map(|i| i.id).collect::<Vec<_>>(),
+            [1, 3, 2]
+        );
+    }
+    #[test]
+    fn both_clear_modes_validate_and_preserve_or_stop_capture_explicitly() {
+        for enabled in [false, true] {
+            let mut h = history();
+            h.capture("fixture".into());
+            h.delete(1).unwrap();
+            h.enabled = enabled;
+            assert!(h.clear(false, h.revision, false).is_err());
+            assert!(h.clear(true, h.revision - 1, false).is_err());
+            h.clear(true, h.revision, false).unwrap();
+            assert_eq!(h.enabled, enabled);
+            assert!(!h.status().can_undo);
+            h.capture("after clear".into());
+            assert_eq!(h.items.len(), usize::from(enabled));
+            h.clear(true, h.revision, true).unwrap();
+            assert!(!h.enabled);
+            h.update(30, || panic!("must not read after clear-and-stop"));
+            assert!(h.items.is_empty());
+        }
+    }
+    #[test]
+    fn deletion_token_and_deadline_reject_stale_undo_and_dismissal() {
+        let mut h = history();
+        h.capture("a".into());
+        h.capture("b".into());
+        h.delete(1).unwrap();
+        let old = h.status().undo_id.unwrap();
+        h.delete(2).unwrap();
+        let current = h.status().undo_id.unwrap();
+        assert!(h.undo(old).is_err());
+        h.dismiss_undo(old);
+        assert_eq!(h.status().undo_id, Some(current));
+        h.undo.as_mut().unwrap().deadline =
+            std::time::Instant::now() - std::time::Duration::from_millis(1);
+        assert!(!h.status().can_undo);
+        assert!(h.undo(current).is_err());
+        h.dismiss_undo(current);
+        assert!(h.undo.is_none());
+    }
+    #[test]
+    fn undo_after_a_new_capture_preserves_recency_and_pinned_identity() {
+        let mut h = history();
+        h.capture("old".into());
+        h.pin(1).unwrap();
+        h.capture("new".into());
+        h.delete(1).unwrap();
+        let token = h.status().undo_id.unwrap();
+        h.capture("newest".into());
+        h.undo(token).unwrap();
+        assert_eq!(h.items.iter().map(|i| i.id).collect::<Vec<_>>(), [3, 2, 1]);
+        assert_eq!(h.snapshot().items[0].id, 1);
+        assert!(h.snapshot().items[0].pinned);
     }
 }

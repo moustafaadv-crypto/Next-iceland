@@ -27,6 +27,8 @@ Current M4 behavior: a valid opted-in press toggles the independent Launcher. Ar
 | --- | --- | --- | --- |
 | `bloom-launcher-enabled` | `"true"` / `"false"` | `"false"` | Explicit opt-in. Valid M1 hotkey presses toggle the independent Launcher. M4 Enter/click request launch of a verified catalog id. The original Notch is unaffected. |
 | `bloom-launcher-shortcut` | string | `"Ctrl+Shift+Space"` | Ctrl/Alt/Shift plus Space, A–Z, 0–9 or F1–F11. Shift-only typing, Windows-key combinations, Alt+Space, Alt+F4, F12 and unsupported system keys are rejected. |
+| `bloom-clipboard-remember-monitoring` | `"true"` / `"false"` | `"false"` | Explicit Settings consent to remember monitoring state. Stores preference only; never Clipboard history, pins or undo. |
+| `bloom-clipboard-monitoring-enabled` | `"true"` / `"false"` | `"false"` | Resume text monitoring only when this AND remember-monitoring equal the literal string `"true"`. Manual Stop / Clear & Stop save OFF; Clear History leaves both preferences unchanged. Removing consent saves OFF here while preserving the current session's monitoring. |
 
 Use General → Launcher shortcut. The dedicated command commits both values as strings in one existing settings-file transaction, after registering a replacement and before releasing the previous registration. Failed registration/persistence keeps the previous working registration. Unregistration or rollback failures remain explicit errors; the displayed saved configuration and live registration may differ. Extra registrations awaiting cleanup block further changes and require a Next restart.
 

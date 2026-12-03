@@ -1,8 +1,8 @@
 :root {
 	font-family: "Segoe UI", Tahoma, sans-serif;
 	color-scheme: dark light;
-	color: #f3f4f3;
-	background: #1b201d;
+	color: var(--bloom-text, #f2f3f1);
+	background: var(--bloom-bg-expanded, #1b201d);
 	font-synthesis: none;
 }
 * {
@@ -10,6 +10,7 @@
 }
 body {
 	margin: 0;
+	overflow: hidden;
 }
 button,
 input {
@@ -17,117 +18,167 @@ input {
 	color: inherit;
 }
 button {
-	border: 1px solid #ffffff25;
-	border-radius: 8px;
-	background: #ffffff09;
-	cursor: pointer;
 	display: inline-flex;
 	align-items: center;
 	justify-content: center;
 	gap: 5px;
-	padding: 7px 10px;
+	min-height: 28px;
+	border: 1px solid var(--bloom-border, #ffffff28);
+	border-radius: 7px;
+	background: transparent;
+	cursor: pointer;
+	padding: 5px 8px;
 }
 button:hover {
-	background: #ffffff18;
+	background: var(--bloom-group-bg, #ffffff16);
 }
 button:disabled {
 	opacity: 0.45;
 	cursor: default;
 }
 button:focus-visible,
-input:focus-visible,
-pre:focus-visible {
-	outline: 2px solid #a4cfb2;
+pre:focus-visible,
+.results:focus-visible {
+	outline: 2px solid var(--bloom-accent, #a8c794);
 	outline-offset: 2px;
 }
 button[aria-pressed="true"] {
-	background: #a4cfb230;
-	border-color: #a4cfb2;
+	background: var(--bloom-group-bg, #ffffff16);
+	border-color: var(--bloom-accent, #a8c794);
 }
 .clipboard-shell {
-	min-height: 100dvh;
-	padding: 18px;
+	height: 100dvh;
+	padding: 14px 17px 11px;
 	position: relative;
+	border: 1px solid var(--bloom-border, #ffffff28);
 }
 .clipboard-main {
+	height: 100%;
 	display: flex;
 	flex-direction: column;
-	gap: 12px;
+	gap: 9px;
+	min-height: 0;
 }
 header {
 	display: flex;
 	align-items: center;
 	gap: 10px;
+	flex-shrink: 0;
 }
 header h1 {
-	font-size: 18px;
+	font-size: 14px;
 	margin: 0;
+	letter-spacing: -0.2px;
+}
+.clipboard-mark {
+	display: grid;
+	place-items: center;
+	width: 26px;
+	height: 26px;
+	background: var(--bloom-group-bg, #ffffff10);
+	border: 1px solid var(--bloom-border, #ffffff28);
+	border-radius: 8px;
+	flex-shrink: 0;
 }
 header h1 span {
 	font-weight: 400;
-	opacity: 0.65;
-	font-size: 13px;
+	opacity: 0.68;
+	font-size: 12px;
 }
 header small {
-	opacity: 0.6;
+	color: var(--bloom-text-muted, #ffffffa6);
+	font-size: 10px;
 }
 header > button {
 	margin-inline-start: auto;
+	border: 0;
+	width: 28px;
+	padding: 0;
 }
 p {
 	line-height: 1.6;
 	margin: 0;
 }
 .privacy {
-	font-size: 12px;
-	opacity: 0.72;
+	font-size: 11px;
+	color: var(--bloom-text-muted, #ffffffa6);
+	flex-shrink: 0;
 }
 .search {
 	display: flex;
 	gap: 10px;
 	align-items: center;
-	border: 1px solid #ffffff30;
-	background: #ffffff06;
-	border-radius: 12px;
-	padding: 10px;
+	border: 1px solid var(--bloom-border, #ffffff35);
+	background: var(--bloom-group-bg, #ffffff08);
+	border-radius: 10px;
+	padding: 10px 12px;
+	flex-shrink: 0;
+}
+.search:focus-within {
+	outline: 2px solid var(--bloom-accent, #a8c794);
+	outline-offset: 2px;
 }
 .search input {
 	width: 100%;
 	border: 0;
-	background: transparent;
+	outline: 0;
+	background: none;
 	min-width: 0;
-	direction: auto;
-	padding: 3px;
+	font-size: 15px;
+	line-height: 1.5;
+}
+.search input::placeholder {
+	color: inherit;
+	opacity: 0.65;
+}
+.search > button {
+	border: 0;
+	min-height: 22px;
+	padding: 0;
 }
 nav {
 	display: flex;
 	flex-wrap: wrap;
 	gap: 6px;
+	flex-shrink: 0;
 }
 nav button {
-	font-size: 12px;
+	font-size: 11px;
 }
 .session-status {
-	font-size: 12px;
-	opacity: 0.7;
+	font-size: 11px;
+	color: var(--bloom-text-muted, #ffffffa6);
+	flex-shrink: 0;
 }
 .results {
 	display: flex;
 	flex-direction: column;
-	gap: 7px;
+	gap: 4px;
+	overflow: auto;
+	flex: 1 1 auto;
+	min-height: 48px;
+	overscroll-behavior: contain;
+	scrollbar-color: var(--bloom-scrollbar-thumb, #ffffff28) transparent;
+}
+.results:empty {
+	display: none;
 }
 .clip-row {
-	border: 1px solid #ffffff1c;
-	border-radius: 11px;
-	background: #ffffff05;
+	border: 1px solid transparent;
+	border-radius: 8px;
 	display: flex;
 	align-items: center;
 	gap: 5px;
-	padding: 5px;
+	padding: 4px;
+	flex-shrink: 0;
+	min-height: 44px;
+}
+.clip-row:hover {
+	background: var(--bloom-group-bg, #ffffff08);
 }
 .clip-row.selected {
-	background: #9bbba914;
-	border-color: #a4cfb2aa;
+	background: var(--bloom-group-bg, #ffffff15);
+	border-color: var(--bloom-accent, #a8c794);
 }
 .clip-text {
 	border: 0;
@@ -156,111 +207,159 @@ nav button {
 }
 .row-actions button {
 	border: 0;
-	padding: 7px;
-	background: transparent;
+	padding: 6px;
+	min-width: 28px;
 }
 .empty {
-	padding: 28px 12px;
+	flex: 1;
+	min-height: 48px;
+	padding: 14px 8px;
+	display: grid;
+	place-items: center;
 	text-align: center;
-	opacity: 0.7;
+	font-size: 12px;
+	color: var(--bloom-text-muted, #ffffffa6);
 }
 .preview {
-	border: 1px solid #ffffff30;
+	border: 1px solid var(--bloom-border, #ffffff28);
 	border-radius: 10px;
-	padding: 12px;
+	padding: 10px;
+	min-height: 65px;
+	max-height: 34%;
+	overflow: auto;
+	flex-shrink: 1;
+}
+.preview strong {
+	font-size: 12px;
 }
 .preview pre {
 	white-space: pre-wrap;
 	overflow-wrap: anywhere;
-	max-height: 200px;
-	overflow: auto;
+	margin: 6px 0 0;
 	font:
 		13px/1.7 "Segoe UI",
 		Tahoma,
 		sans-serif;
 }
 .error {
-	padding: 10px;
-	border: 1px solid #e49a8e;
-	border-radius: 8px;
-	color: #f9c2b8;
+	padding: 7px;
+	border-inline-start: 3px solid #df6c76;
+	font-size: 11px;
+	flex-shrink: 0;
 }
 .error button {
 	margin-inline-start: 8px;
 }
 footer {
-	font-size: 11px;
-	opacity: 0.6;
-	padding-block: 8px;
+	font-size: 10px;
+	line-height: 1.6;
+	color: var(--bloom-text-muted, #ffffffa6);
+	padding-top: 8px;
+	border-top: 1px solid var(--bloom-border, #ffffff20);
+	flex-shrink: 0;
+}
+.undo-toast {
+	position: absolute;
+	inset-inline: 18px;
+	bottom: 18px;
+	margin-inline: auto;
+	width: max-content;
+	max-width: calc(100% - 36px);
+	display: flex;
+	align-items: center;
+	gap: 16px;
+	padding: 8px 12px;
+	background: var(--bloom-bg-expanded, #1b201d);
+	border: 1px solid var(--bloom-border, #ffffff28);
+	border-radius: 10px;
+	box-shadow: 0 8px 20px rgba(0, 0, 0, 0.2);
+	backdrop-filter: blur(24px);
+	font-size: 12px;
+	pointer-events: none;
+	z-index: 1;
+}
+.undo-toast button {
+	pointer-events: auto;
+	border-color: var(--bloom-accent, #a8c794);
+}
+.has-toast {
+	padding-bottom: 58px;
 }
 .confirm {
-	position: fixed;
+	position: absolute;
 	inset: 12px;
-	background: #202a24;
-	box-shadow: 0 0 0 100vmax #0009;
-	border: 1px solid #a4cfb2;
-	border-radius: 16px;
+	background: var(--bloom-bg-expanded, #1b201d);
+	backdrop-filter: blur(25px) saturate(200%);
+	box-shadow:
+		0 4px 24px rgba(0, 0, 0, 0.4),
+		0 0 0 100vmax #0009;
+	border: 1px solid var(--bloom-border, #ffffff28);
+	border-radius: 10px;
 	margin: auto;
-	padding: 24px;
+	padding: 20px;
 	max-width: 450px;
 	height: fit-content;
+	max-height: calc(100% - 24px);
+	overflow: auto;
 	z-index: 2;
 }
 .confirm h2 {
-	font-size: 18px;
+	font-size: 14px;
 	margin-top: 0;
+}
+.confirm p {
+	font-size: 12px;
 }
 .confirm > div {
 	display: flex;
 	justify-content: flex-end;
 	gap: 10px;
-	margin-top: 20px;
+	margin-top: 16px;
 }
-@media (prefers-color-scheme: light) {
-	:root {
-		color: #202a24;
-		background: #f5f7f5;
-	}
+@media (prefers-reduced-motion: no-preference) {
 	button,
-	.clip-row,
-	.search {
-		border-color: #23352b30;
-		background: #23352b06;
+	.clip-row {
+		transition:
+			background 100ms ease,
+			border-color 100ms ease;
 	}
-	button:hover {
-		background: #23352b15;
-	}
-	.clip-row.selected {
-		border-color: #427b55;
-		background: #5c956711;
-	}
-	button:focus-visible,
-	input:focus-visible,
-	pre:focus-visible {
-		outline-color: #427b55;
-	}
-	button[aria-pressed="true"] {
-		background: #5c956722;
-		border-color: #427b55;
-	}
-	.preview {
-		border-color: #23352b30;
-	}
-	.error {
-		color: #8c2c20;
-	}
-	.confirm {
-		background: #f5f7f5;
+	.undo-toast {
+		animation: clipboard-toast-in 100ms ease;
 	}
 }
-@media (max-width: 480px) {
+@keyframes clipboard-toast-in {
+	from {
+		opacity: 0;
+		transform: translateY(4px);
+	}
+	to {
+		opacity: 1;
+		transform: none;
+	}
+}
+@media (max-width: 480px), (max-height: 420px) {
 	.clipboard-shell {
-		padding: 12px;
+		padding: 10px;
+	}
+	.clipboard-main {
+		gap: 6px;
+	}
+	.privacy {
+		font-size: 10px;
 	}
 	.clip-row {
 		flex-wrap: wrap;
 	}
 	.row-actions {
 		margin-inline-start: auto;
+	}
+	nav {
+		gap: 4px;
+	}
+	nav button {
+		padding: 4px 6px;
+	}
+	.has-toast {
+		padding-bottom: 50px;
 	}
 }

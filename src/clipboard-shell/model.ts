@@ -8,6 +8,9 @@ export interface Status {
 	count: number;
 	revision: number;
 	canUndo: boolean;
+	undoId: number | null;
+	undoRemainingMs: number;
+	rememberMonitoring: boolean;
 	error: string | null;
 }
 export interface Snapshot {
@@ -16,8 +19,8 @@ export interface Snapshot {
 }
 export type Action =
 	| { kind: "copy" | "pin" | "delete"; id: number }
-	| { kind: "undo" }
-	| { kind: "clear"; confirmed: boolean; revision: number };
+	| { kind: "undo" | "dismissUndo"; id: number }
+	| { kind: "clear" | "clearAndStop"; confirmed: boolean; revision: number };
 export const normalize = (text: string) =>
 	text
 		.normalize("NFKC")
@@ -25,7 +28,9 @@ export const normalize = (text: string) =>
 		.replace(/[\u064B-\u065F\u0670]/g, "");
 export function results(items: Clip[], query: string, pinned: boolean): Clip[] {
 	const needle = normalize(query.trim());
-	return items.filter((item) => (!pinned || item.pinned) && normalize(item.text).includes(needle));
+	return items
+		.filter((item) => (!pinned || item.pinned) && normalize(item.text).includes(needle))
+		.sort((a, b) => Number(b.pinned) - Number(a.pinned));
 }
 export function selection(items: Clip[], id: number | null): number | null {
 	return items.some((item) => item.id === id) ? id : (items[0]?.id ?? null);
@@ -37,6 +42,13 @@ export function move(items: Clip[], id: number | null, delta: number): number | 
 		items.findIndex((item) => item.id === id)
 	);
 	return items[Math.max(0, Math.min(items.length - 1, index + delta))].id;
+}
+// Scroll only the list viewport. Never scroll the document/search/preview.
+export function reveal(list: HTMLElement, row: HTMLElement) {
+	const viewport = list.getBoundingClientRect(),
+		bounds = row.getBoundingClientRect();
+	if (bounds.top < viewport.top) list.scrollTop -= viewport.top - bounds.top;
+	else if (bounds.bottom > viewport.bottom) list.scrollTop += bounds.bottom - viewport.bottom;
 }
 export interface Transport {
 	snapshot(): Promise<Snapshot>;

@@ -337,6 +337,33 @@ pub fn authorize_read(window: &WebviewWindow, generation: u64) -> Result<(), Str
     }
 }
 
+/// Explicit destination handoff only; ordinary M2 blur/Escape behavior is unchanged.
+/// Runs on a command worker, never the UI thread, and never races a reserved M4 launch.
+pub fn dismiss_for_clipboard(window: &WebviewWindow, generation: u64) -> Result<(), String> {
+    let coordinator = coordinator(window, generation)?;
+    let effects = {
+        let mut model = coordinator
+            .model
+            .lock()
+            .map_err(|_| "Launcher unavailable.")?;
+        if coordinator.stopping()
+            || !model.current(generation, Phase::Open)
+            || !model.launch.destination_available()
+        {
+            return Err("Launcher is busy or closed.".into());
+        }
+        model.event(Event::Dismiss(generation, false))
+    };
+    for effect in effects {
+        coordinator.clone().effect(effect);
+    }
+    if coordinator.current(generation, Phase::Closed) {
+        Ok(())
+    } else {
+        Err("Launcher could not hand off focus safely.".into())
+    }
+}
+
 #[tauri::command]
 pub fn launcher_shell_rows(window: WebviewWindow, generation: u64, rows: u8) -> Result<(), String> {
     authorize_read(&window, generation)?;

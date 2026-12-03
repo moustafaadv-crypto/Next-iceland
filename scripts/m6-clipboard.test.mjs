@@ -44,7 +44,6 @@ test("listener is event-driven, bounded busy retries, and real adapter excluded 
 test("history has no disk/network/log or broad content broadcast; lifecycle and caller gate retained", () => {
 	for (const path of [
 		"src-tauri/src/clipboard.rs",
-		"src-tauri/src/clipboard_service.rs",
 		"src/clipboard-shell/model.ts",
 		"src/clipboard-shell/main.tsx"
 	]) {
@@ -65,17 +64,20 @@ test("history has no disk/network/log or broad content broadcast; lifecycle and 
 		state.indexOf("clipboard_service::shutdown()") < state.indexOf("runtime_identity::release()")
 	);
 	assert.doesNotMatch(service, /clipboard_native::read_text\(\)/);
-});
-test("Clipboard does not register a shortcut, start a renderer or share Launcher state at startup", () => {
-	const main = read("src-tauri/src/main.rs");
+	assert.match(service, /SETTINGS_FILE_LOCK/);
+	assert.match(service, /clipboard_preferences::patch/);
 	assert.doesNotMatch(
-		main,
-		/clipboard_(?:service|native)::(?:initialize|create|start|clipboard_open)\s*\(/
+		service,
+		/JSON.stringify|serde_json::to_(?:string|vec)\([^)]*(?:history|snapshot|items)/
 	);
+});
+test("Clipboard starts only an opt-in listener, no startup renderer or global shortcut", () => {
+	const main = read("src-tauri/src/main.rs");
+	assert.doesNotMatch(main, /clipboard_(?:service|native)::(?:create|start|clipboard_open)\s*\(/);
 	const service = read("src-tauri/src/clipboard_service.rs");
 	assert.doesNotMatch(
 		service,
-		/RegisterHotKey|launcher_window::|set_taskbar_visibility|SHAppBarMessage|BloomSingleInstance/
+		/RegisterHotKey|set_taskbar_visibility|SHAppBarMessage|BloomSingleInstance/
 	);
 	const launcher = JSON.parse(read("src-tauri/tauri.conf.json")).app.windows.find(
 		(w) => w.label === "launcher"
@@ -95,7 +97,7 @@ test("UI has explicit privacy toggle, confirmation, undo, preview and IME-safe k
 		"Escape",
 		"Enter",
 		"aria-activedescendant",
-		'kind: "clear"',
+		'"clearAndStop"',
 		'kind: "undo"'
 	])
 		assert.ok(ui.includes(token));
@@ -103,4 +105,20 @@ test("UI has explicit privacy toggle, confirmation, undo, preview and IME-safe k
 	assert.match(settings, /checked=\{status\?\.enabled \?\? false\}/);
 	assert.match(settings, /لا يوجد كشف تلقائي/);
 	assert.match(settings, /لهذه الجلسة/);
+});
+
+test("M6.1 persisted preference is boolean-only and never enables a new user", () => {
+	const prefs = read("src-tauri/src/clipboard_preferences.rs");
+	assert.match(prefs, /remember && settings.get\(ENABLED_KEY\)/);
+	assert.match(prefs, /Some\("true"\)/);
+	assert.doesNotMatch(
+		prefs,
+		/clipboard_native|text:|items:|History|Snapshot|reqwest|diagnostics::/
+	);
+	const service = read("src-tauri/src/clipboard_service.rs");
+	assert.match(service, /CONFIGURED.swap\(true/);
+	assert.match(service, /Action::ClearAndStop/);
+	assert.match(service, /h.clear\(confirmed, revision, false\)/);
+	assert.match(service, /READY_GENERATION/);
+	assert.doesNotMatch(service, /WindowEvent::Focused|always_on_top/);
 });

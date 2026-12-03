@@ -8,6 +8,7 @@ mod catalog_scan;
 mod clipboard;
 mod clipboard_native;
 mod clipboard_service;
+mod clipboard_preferences;
 mod commands;
 mod diagnostics;
 mod dock_extras;
@@ -112,6 +113,8 @@ fn main() {
                 invoke,
                 tauri::generate_handler![
                     clipboard_service::clipboard_status,
+                    clipboard_service::clipboard_theme,
+                    clipboard_service::launcher_open_clipboard,
                     clipboard_service::clipboard_configure,
                     clipboard_service::clipboard_open,
                     clipboard_service::clipboard_snapshot,
@@ -482,6 +485,7 @@ fn main() {
             if let Err(error) = hotkey_service::initialize(app.handle().clone()) {
                 diagnostics::record("hotkey_initialization_failed", &error);
             }
+            clipboard_service::initialize(app.handle().clone());
             Ok(())
         })
         .build(tauri::generate_context!());

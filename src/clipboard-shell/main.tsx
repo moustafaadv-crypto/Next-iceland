@@ -3,8 +3,9 @@ import { createRoot } from "react-dom/client";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { ClipboardList, Copy, Pin, Trash2, Undo2, X, Search, Eye } from "lucide-react";
-import { ClipboardController, move, results, selection } from "./model";
+import { ClipboardController, move, results, selection, reveal } from "./model";
 import type { Action, Snapshot, Status } from "./model";
+import { initClipboardTheme } from "./theme";
 import "./shell.css";
 
 function ClipboardApp() {
@@ -15,7 +16,12 @@ function ClipboardApp() {
 	const [pinned, setPinned] = useState(false);
 	const [selectedId, setSelectedId] = useState<number | null>(null);
 	const [preview, setPreview] = useState(false);
-	const [confirmRevision, setConfirmRevision] = useState<number | null>(null);
+	const [confirmation, setConfirmation] = useState<{ revision: number; stop: boolean } | null>(
+		null
+	);
+	const [toast, setToast] = useState<number | null>(null);
+	const undoButton = useRef<HTMLButtonElement>(null);
+	const list = useRef<HTMLDivElement>(null);
 	const [busy, setBusy] = useState(false);
 	const controller = useRef<ClipboardController | null>(null);
 	const alive = useRef(false);
@@ -30,6 +36,7 @@ function ClipboardApp() {
 		);
 	useEffect(() => {
 		alive.current = true;
+		const stopTheme = initClipboardTheme();
 		const value = new ClipboardController(
 			{
 				snapshot: () => invoke("clipboard_snapshot", { generation }),
@@ -61,32 +68,54 @@ function ClipboardApp() {
 		return () => {
 			alive.current = false;
 			value.dispose();
+			stopTheme();
 			controller.current = null;
 		};
 	}, [generation]);
 	useEffect(() => {
-		if (confirmRevision !== null) cancelClear.current?.focus();
-	}, [confirmRevision]);
+		if (confirmation !== null) cancelClear.current?.focus();
+	}, [confirmation]);
 	useEffect(() => {
 		if (selected === null) setPreview(false);
-		document.getElementById(`clip-${selected}`)?.scrollIntoView({ block: "nearest" });
-	}, [selected]);
+		const row = document.getElementById(`clip-${selected}`);
+		if (list.current && row) reveal(list.current, row);
+	}, [selected, rows.map((row) => row.id).join(",")]);
+	useEffect(() => {
+		const id = snapshot?.status.undoId ?? null;
+		setToast(id);
+		if (id === null) return;
+		const timer = window.setTimeout(
+			() => {
+				if (document.activeElement === undoButton.current) input.current?.focus();
+				setToast(null);
+				void controller.current?.action({ kind: "dismissUndo", id });
+			},
+			Math.min(6000, snapshot?.status.undoRemainingMs ?? 0)
+		);
+		return () => window.clearTimeout(timer);
+	}, [snapshot?.status.undoId]);
 	const act = async (action: Action) => {
 		if (busy) return;
+		setSelectedId(selected);
 		setBusy(true);
 		const ok = await controller.current?.action(action);
 		if (!alive.current) return;
 		setBusy(false);
+		if (ok && action.kind === "delete") input.current?.focus({ preventScroll: true });
+		if (!ok && (action.kind === "clear" || action.kind === "clearAndStop")) {
+			setConfirmation(null);
+			input.current?.focus();
+		}
 		if (ok && action.kind === "copy") await close();
-		if (ok && action.kind === "clear") {
-			setConfirmRevision(null);
+		if (ok && (action.kind === "clear" || action.kind === "clearAndStop")) {
+			setConfirmation(null);
 			setQuery("");
 			setPreview(false);
 			input.current?.focus();
 		}
 	};
 	const cancel = () => {
-		setConfirmRevision(null);
+		setConfirmation(null);
 		input.current?.focus();
 	};
 	return (
@@ -94,40 +123,54 @@ function ClipboardApp() {
 			className="clipboard-shell"
 			aria-label="Bloom Next Clipboard"
 			onKeyDown={(event) => {
-				if (event.nativeEvent.isComposing || event.repeat) return;
+				if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return;
 				if (event.key === "Escape") {
+					if (event.repeat) return;
 					event.preventDefault();
-					if (confirmRevision !== null) cancel();
+					if (confirmation !== null) cancel();
 					else if (preview) {
 						setPreview(false);
 						input.current?.focus();
 					} else void close();
 					return;
 				}
-				if (confirmRevision !== null || busy) return;
+				if (confirmation !== null || busy || event.altKey || event.ctrlKey || event.metaKey) return;
 				const target = event.target as HTMLElement;
-				if (target.closest("button") && target.getAttribute("role") !== "option") return;
+				const inList = !!target.closest("#clipboard-results");
+				if (target !== input.current && !inList) return;
 				if (["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) {
 					// Home/End retain normal caret editing while the search input has focus.
 					if (target.tagName === "INPUT" && ["Home", "End"].includes(event.key)) return;
+					if (!rows.length) return;
 					event.preventDefault();
-					setSelectedId(
+					const next =
 						event.key === "Home"
 							? (rows[0]?.id ?? null)
 							: event.key === "End"
 								? (rows[rows.length - 1]?.id ?? null)
-								: move(rows, selected, event.key === "ArrowDown" ? 1 : -1)
-					);
-				} else if (event.key === "Enter" && item) {
+								: move(rows, selected, event.key === "ArrowDown" ? 1 : -1);
+					setSelectedId(next);
+					if (inList) document.getElementById(`clip-${next}`)?.focus({ preventScroll: true });
+				} else if (
+					event.key === "Enter" &&
+					item &&
+					!event.repeat &&
+					(!target.closest("button") || target.getAttribute("role") === "option")
+				) {
 					event.preventDefault();
 					if (event.shiftKey) setPreview(true);
 					else void act({ kind: "copy", id: item.id });
 				}
 			}}
 		>
-			<div className="clipboard-main" inert={confirmRevision !== null}>
+			<div
+				className={`clipboard-main ${toast !== null ? "has-toast" : ""}`}
+				inert={confirmation !== null}
+			>
 				<header>
-					<ClipboardList size={22} />
+					<span className="clipboard-mark">
+						<ClipboardList size={16} />
+					</span>
 					<div>
 						<h1>
 							الحافظة <span>Clipboard</span>
@@ -135,15 +178,14 @@ function ClipboardApp() {
 						<small>نصوص مؤقتة · هذه الجلسة فقط</small>
 					</div>
 					<button aria-label="إغلاق الحافظة" onClick={() => void close()}>
-						<X size={18} />
+						<X size={17} />
 					</button>
 				</header>
 				<p className="privacy">
-					قد يحتوي السجل كلمات مرور ونصوصًا حساسة. لا يوجد كشف تلقائي لها. لا حفظ على القرص أو إرسال
-					للشبكة.
+					سجل مؤقت قد يتضمن كلمات مرور ونصوصًا حساسة؛ لا كشف تلقائي ولا حفظ أو إرسال للمحتوى.
 				</p>
 				<div className="search">
-					<Search size={18} />
+					<Search size={19} />
 					<input
 						ref={input}
 						aria-label="البحث في الحافظة"
@@ -173,17 +215,22 @@ function ClipboardApp() {
 					<button aria-pressed={pinned} onClick={() => setPinned((value) => !value)}>
 						<Pin size={14} /> المثبّتة
 					</button>
-					<button
-						disabled={busy || !snapshot?.status.canUndo}
-						onClick={() => void act({ kind: "undo" })}
-					>
-						<Undo2 size={14} /> تراجع عن آخر حذف
-					</button>
+
 					<button
 						disabled={busy || (!snapshot?.status.enabled && !snapshot?.items.length)}
-						onClick={() => setConfirmRevision(snapshot?.status.revision ?? null)}
+						onClick={() =>
+							snapshot && setConfirmation({ revision: snapshot.status.revision, stop: false })
+						}
 					>
-						<Trash2 size={14} /> مسح الجلسة
+						<Trash2 size={14} /> مسح التاريخ
+					</button>
+					<button
+						disabled={busy || !snapshot?.status.enabled}
+						onClick={() =>
+							snapshot && setConfirmation({ revision: snapshot.status.revision, stop: true })
+						}
+					>
+						مسح وإيقاف المراقبة
 					</button>
 				</nav>
 				<div role="status" className="session-status">
@@ -201,6 +248,8 @@ function ClipboardApp() {
 				)}
 				<div
 					id="clipboard-results"
+					ref={list}
+					tabIndex={0}
 					className="results"
 					role="listbox"
 					aria-label="النصوص المنسوخة"
@@ -238,7 +287,10 @@ function ClipboardApp() {
 									aria-label={row.pinned ? "إلغاء تثبيت النص" : "تثبيت النص"}
 									aria-pressed={row.pinned}
 									disabled={busy}
-									onClick={() => void act({ kind: "pin", id: row.id })}
+									onClick={(event) => {
+										event.stopPropagation();
+										void act({ kind: "pin", id: row.id });
+									}}
 								>
 									<Pin size={15} />
 								</button>
@@ -292,7 +344,19 @@ function ClipboardApp() {
 				)}
 				<footer>↑ ↓ اختيار · Enter نسخ وإغلاق · Shift+Enter معاينة · Escape رجوع</footer>
 			</div>
-			{confirmRevision !== null && (
+			{toast !== null && snapshot?.status.canUndo && (
+				<div className="undo-toast" role="status">
+					<span>حُذف النص</span>
+					<button
+						ref={undoButton}
+						disabled={busy}
+						onClick={() => void act({ kind: "undo", id: toast })}
+					>
+						<Undo2 size={14} /> تراجع
+					</button>
+				</div>
+			)}
+			{confirmation !== null && (
 				<section
 					className="confirm"
 					role="alertdialog"
@@ -310,10 +374,14 @@ function ClipboardApp() {
 						}
 					}}
 				>
-					<h2 id="clear-title">مسح الجلسة وإيقاف المراقبة؟</h2>
+					<h2 id="clear-title">
+						{confirmation.stop ? "مسح التاريخ وإيقاف المراقبة؟" : "مسح التاريخ؟"}
+					</h2>
 					<p id="clear-description">
-						يشمل ذلك النصوص المثبّتة والتراجع. لا يمكن التراجع عن مسح الجلسة. لن تتغير حافظة Windows
-						الحالية.
+						يشمل ذلك النصوص المثبّتة والتراجع، ولا يمكن التراجع عنه. لن تتغير حافظة Windows الحالية.{" "}
+						{confirmation.stop
+							? "ستتوقف المراقبة ويُحفظ التوقف إن كنت تتذكر التفضيل."
+							: "ستبقى حالة المراقبة كما هي."}
 					</p>
 					<div>
 						<button ref={cancelClear} disabled={busy} onClick={cancel}>
@@ -322,12 +390,14 @@ function ClipboardApp() {
 						<button
 							disabled={busy}
 							onClick={() => {
-								void act({ kind: "clear", confirmed: true, revision: confirmRevision }).then(() =>
-									setConfirmRevision(null)
-								);
+								void act({
+									kind: confirmation.stop ? "clearAndStop" : "clear",
+									confirmed: true,
+									revision: confirmation.revision
+								});
 							}}
 						>
-							مسح وإيقاف
+							{confirmation.stop ? "مسح وإيقاف" : "تأكيد مسح التاريخ"}
 						</button>
 					</div>
 				</section>

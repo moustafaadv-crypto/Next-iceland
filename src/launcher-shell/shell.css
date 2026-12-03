@@ -276,3 +276,20 @@ input {
 .catalog-summary {
 	flex-shrink: 0;
 }
+.launcher-shell .clipboard-destination {
+	display: flex;
+	gap: 5px;
+	width: auto;
+	padding: 4px 7px;
+	font-size: 11px;
+	border: 1px solid var(--bloom-border, #ffffff28);
+}
+.clipboard-destination:disabled {
+	opacity: 0.5;
+	cursor: default;
+}
+@media (max-width: 440px) {
+	.clipboard-destination kbd {
+		display: none;
+	}
+}

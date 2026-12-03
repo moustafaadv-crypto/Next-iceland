@@ -4,7 +4,8 @@ pub fn allowed(label: &str, command: &str) -> bool {
     label != "launcher"
         || matches!(
             command,
-            "launcher_shell_ready"
+            "launcher_open_clipboard"
+                | "launcher_shell_ready"
                 | "launcher_shell_dismiss"
                 | "launcher_shell_input_ready"
                 | "launcher_shell_rows"
@@ -57,6 +58,7 @@ mod tests {
         for command in [
             "launcher_catalog_snapshot",
             "launcher_catalog_icons",
+            "launcher_open_clipboard",
             "launcher_shell_ready",
             "launcher_shell_dismiss",
             "load_settings",

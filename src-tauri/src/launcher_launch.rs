@@ -170,6 +170,9 @@ impl Gate {
         }
         true
     }
+    pub fn destination_available(&self) -> bool {
+        self.stage == Stage::Idle
+    }
     pub fn prevents_restore(&self) -> bool {
         matches!(self.stage, Stage::Committed(_) | Stage::Accepted(_))
     }
@@ -251,6 +254,21 @@ pub async fn launcher_launch_selected(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn destination_handoff_is_denied_during_every_reserved_launch_stage() {
+        let mut gate = Gate::default();
+        assert!(gate.destination_available());
+        gate.reserve("launcher", 7, true, &request(1)).unwrap();
+        assert!(!gate.destination_available());
+        gate.commit(1, true).unwrap();
+        assert!(!gate.destination_available());
+        gate.finish(1, false);
+        assert!(gate.destination_available());
+        gate.reserve("launcher", 7, true, &request(2)).unwrap();
+        gate.commit(2, true).unwrap();
+        gate.finish(2, true);
+        assert!(!gate.destination_available());
+    }
     #[test]
     fn worker_capacity_is_shared_across_sessions_and_freed_on_unwind() {
         let slot = WorkerSlot::default();

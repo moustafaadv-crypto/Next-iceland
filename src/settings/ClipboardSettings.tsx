@@ -39,11 +39,11 @@ export function ClipboardSettings() {
 			void stop.then((unlisten) => unlisten()).catch(() => {});
 		};
 	}, []);
-	const configure = async (enabled: boolean) => {
+	const configure = async (enabled: boolean, remember = status?.rememberMonitoring ?? false) => {
 		setBusy(true);
 		setError("");
 		try {
-			apply(await invoke<Status>("clipboard_configure", { enabled }));
+			apply(await invoke<Status>("clipboard_configure", { enabled, remember }));
 		} catch {
 			if (alive.current) setError("تعذّر تغيير حالة الحافظة. أعد المحاولة.");
 		} finally {
@@ -71,8 +71,23 @@ export function ClipboardSettings() {
 					disabled={busy || !status}
 					onChange={(event) => void configure(event.target.checked)}
 				/>{" "}
-				مراقبة النص المنسوخ لهذه الجلسة
+				مراقبة النص المنسوخ
 			</label>
+			<label style={{ display: "block", marginTop: 12 }}>
+				<input
+					type="checkbox"
+					aria-describedby="clipboard-warning clipboard-remember"
+					checked={status?.rememberMonitoring ?? false}
+					disabled={busy || !status}
+					onChange={(event) => void configure(status?.enabled ?? false, event.target.checked)}
+				/>{" "}
+				أتذكر حالة المراقبة بعد إعادة تشغيل Bloom Next
+			</label>
+			<p id="clipboard-remember">
+				اختياري وبموافقتك فقط: يُحفظ التفضيل وحده، ولا يُحفظ التاريخ أو المثبّتات. عند اختيار التذكّر،
+				يستأنف التطبيق حالتك الحالية بعد إعادة التشغيل. إيقاف المراقبة يمحو تاريخ الجلسة ويُحفظ
+				كتوقف.
+			</p>
 			<p role="status">
 				{status
 					? `${status.enabled ? "المراقبة مفعّلة" : "المراقبة متوقفة"} · ${status.count} عنصر`
