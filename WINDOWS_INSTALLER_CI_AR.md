@@ -1,5 +1,11 @@
 # Bloom Next — إعداد مُثبّت GitHub Windows
 
+## تصحيح تصنيف runtime imports — 2026-12-03
+
+Run `46941008279` اجتاز Git/input-hash guards وRelease/NSIS، ثم رفض عقود UCRT السبعة بسبب regex يصنف كل `api-ms-win-crt-*` كـVC++ خارجي. التصحيح المحلي المعلق يميّز عقود Windows UCRT الدقيقة عن VCRUNTIME/MSVCP والمكتبات غير المعروفة، ويقرأ PE normal/delay imports مباشرةً. لا تغيير Rust/Tauri أو `+crt-static` أو هوية NSIS. الحراسة الجديدة تمسح setup stub وكل PE مستخرج ساكنًا من NSIS باستخدام 7-Zip الموجود على runner، مع hash ومقارنة بايتات payload؛ أي تبعية غير مصنفة/حقيقية أو PE معطوب يمنع الرفع. يبقى تقرير dumpbin وتضاف أدلة JSON إلى diagnostics وmanifest. لا يُنفذ Setup أو أي ملف مستخرج.
+
+البيئة المعلنة لهذا التدقيق Windows 10/11 desktop مع WebView2 منفصل؛ لا ضمان دعم Windows أقدم استنادًا إلى Tauri وحده. راجع `WINDOWS_RUNTIME_CLASSIFIER_AR.md` للأسماء والأدلة والاختبارات والحدود. لم يُنفذ commit/push/rerun، ولم يُتحقق من artifact NSIS بعيد ناجح.
+
 ## تحديث سلامة Git بعد البناء — 2026-12-02
 
 Run `46926957175` عند `8b67bcff759c23ca88890a6e1f4cce973167612c` نجح في validation وWindows Release وNSIS، ثم فشل في حراسة المصدر؛ لم يُرفع المثبّت ولم تُنفذ فحوص PE/import/signature اللاحقة. أُعيد محليًا تحويل `src-tauri/Cargo.toml` من CRLF إلى LF بواسطة تهيئة Tauri 2.11.5، مع status معدّل وdiff نصي فارغ. قاعدة `.gitattributes` ضيقة لهذا الملف تجعل checkout يبدأ بـLF؛ نجحت إعادة العملية في نسخة جديدة دون تغيّر status أو البايتات. الحراسة الصارمة وتدقيق hashes محفوظان؛ تقارير `source-integrity/*.json` تسجل المسارات والجذر والـcommit وحالة index/untracked ونهايات الأسطر حتى عند الفشل، وتُرفع مع build diagnostics لمدة 7 أيام.

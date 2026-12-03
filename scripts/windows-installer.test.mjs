@@ -71,8 +71,12 @@ test("installer helper gates hosted clean exact-commit builds and fails on dynam
   assert.match(script, /\$env:RUSTFLAGS = '-C target-feature=\+crt-static'/);
   assert.match(script, /--bundles nsis -- --locked/);
   assert.match(script, /Assert-PeMachine \$exe 0x8664/);
-  assert.match(script, /Dynamic VC\+\+ runtime dependency found/);
-  assert.ok(script.indexOf("Dynamic VC++ runtime dependency found") < script.indexOf("Copy-Item"));
+  assert.match(script, /windows-runtime-audit\.mjs'\) --bundle \$runtimeReportPath \$exe \$installers\[0\]\.FullName \$extracted/);
+  assert.match(script, /Runtime import audit failed \(external VC\+\+ runtime, unknown dependency or malformed PE\)/);
+  assert.ok(script.indexOf("Runtime import audit failed") < script.indexOf("Copy-Item"));
+  assert.match(script, /& \$sevenZip x -y/);
+  assert.match(script, /runtimeAudit = \$runtimeReport/);
+  assert.doesNotMatch(script, /\^api-ms-win-crt-/);
   assert.match(script, /SHA256SUMS\.txt/);
   assert.match(script, /sourceCommit = \$commit/);
   assert.match(script, /finally[\s\S]*?\$env:RUSTFLAGS = \$previousRustflags/);

@@ -50,7 +50,9 @@ try {
             executable = "$($overlay.mainBinaryName).exe"; expectedInstaller = $expectedName;
             outputDirectory = $bundleDirectory; installDirectory = '%LOCALAPPDATA%\Bloom Next';
             installMode = $overlay.bundle.windows.nsis.installMode; webview2 = $overlay.bundle.windows.webviewInstallMode;
-            crt = 'static; CI audits imports before upload'; installerExecuted = $false } | ConvertTo-Json -Depth 5
+            crt = '+crt-static requested; all shipped PE imports audited before upload';
+            runtimeContract = 'Windows 10/11 desktop; Windows UCRT allowed, external MSVC/unknown imports blocked';
+            installerExecuted = $false } | ConvertTo-Json -Depth 5
         return
     }
     # Building an installer is authorized on the disposable hosted CI runner only.
@@ -88,6 +90,9 @@ try {
     $tools.msvc = (Get-Content -LiteralPath (Join-Path $vsPath 'VC/Auxiliary/Build/Microsoft.VCToolsVersion.default.txt') -Raw).Trim()
     $dumpbin = Join-Path $vsPath "VC/Tools/MSVC/$($tools.msvc)/bin/Hostx64/x64/dumpbin.exe"
     if (!(Test-Path -LiteralPath $dumpbin)) { throw 'dumpbin is required to audit runtime imports.' }
+    $sevenZip = Join-Path $env:ProgramFiles '7-Zip/7z.exe'
+    if (!(Test-Path -LiteralPath $sevenZip)) { throw 'Hosted runner 7-Zip is required for static NSIS payload inspection.' }
+    $tools.sevenZip = [Diagnostics.FileVersionInfo]::GetVersionInfo($sevenZip).FileVersion
 
     # Rust's supported MSVC static CRT option; no runtime installer is run.
     $env:RUSTFLAGS = '-C target-feature=+crt-static'
@@ -108,12 +113,20 @@ try {
     $imports = & $dumpbin /nologo /imports $exe 2>&1 | Out-String
     if ($LASTEXITCODE -ne 0) { throw 'Cannot audit executable imports.' }
     $imports | Set-Content -LiteralPath (Join-Path $output 'pe-imports.log') -Encoding utf8
-    $dlls = @([regex]::Matches($imports, '(?im)^\s*([a-z0-9_.-]+\.dll)\s*$') |
-        ForEach-Object { $_.Groups[1].Value.ToLowerInvariant() } | Sort-Object -Unique)
-    if (!$dlls.Count) { throw 'Import audit returned no DLLs.' }
-    if (@($dlls | Where-Object { $_ -match '^(vcruntime|msvcp|msvcr|concrt|vcomp)\d|^api-ms-win-crt-' }).Count) {
-        throw 'Dynamic VC++ runtime dependency found; do not distribute until prerequisites are corrected.'
-    }
+    # Static archive extraction only: never launch Setup, its bootstrapper or DLLs.
+    # Audit the setup stub AND every extracted PE (app, NSIS plugins, bootstrapper,
+    # uninstaller/additional DLLs if present), not only bloom-next.exe's imports.
+    $extracted = Join-Path $output 'extracted-nsis'
+    New-Item -ItemType Directory -Path $extracted | Out-Null
+    & $sevenZip x -y "-o$extracted" $installers[0].FullName 2>&1 |
+        Tee-Object -FilePath (Join-Path $output 'nsis-extraction.log') | Out-Host
+    if ($LASTEXITCODE -ne 0) { throw 'Cannot statically extract the complete NSIS payload; distribution blocked.' }
+    $runtimeReportPath = Join-Path $output 'runtime-audit.json'
+    & node (Join-Path $repoRoot 'scripts/windows-runtime-audit.mjs') --bundle $runtimeReportPath $exe $installers[0].FullName $extracted
+    if ($LASTEXITCODE -ne 0) { throw 'Runtime import audit failed (external VC++ runtime, unknown dependency or malformed PE); inspect runtime-audit.json.' }
+    $runtimeReport = Get-Content -LiteralPath $runtimeReportPath -Raw | ConvertFrom-Json
+    if (!$runtimeReport.accepted) { throw 'Runtime import audit did not approve distribution.' }
+    $dlls = @($runtimeReport.binaries[0].imports | ForEach-Object name | Sort-Object -Unique)
     foreach ($file in @($exe, $installers[0].FullName)) {
         if ((Get-AuthenticodeSignature -LiteralPath $file).Status.ToString() -ne 'NotSigned') { throw 'Expected unsigned test binaries.' }
     }
@@ -132,7 +145,9 @@ try {
         builtUtc = [DateTime]::UtcNow.ToString('o'); target = $target; profile = 'release'; bundle = 'nsis';
         tools = $tools; inputSHA256 = $hashes; validationJobResult = $env:BLOOM_VALIDATION_RESULT;
         executableSHA256 = (Get-FileHash -LiteralPath $exe -Algorithm SHA256).Hash; importedDLLs = $dlls;
-        crt = 'static; no dynamic VC++ redistributable imports'; webview2 = 'embedded bootstrapper; downloads Evergreen Runtime if absent; network required';
+        crt = 'crt-static requested; Windows UCRT/system imports accepted; external MSVC and unknown PE imports blocked';
+        runtimeAudit = $runtimeReport;
+        webview2 = 'embedded bootstrapper; downloads Evergreen Runtime if absent; network required';
         installMode = 'currentUser'; installDirectory = '%LOCALAPPDATA%\Bloom Next'; autostartDefault = $false;
         launchAfterInstallDefault = $false; silentLaunchFlag = 'rejected'; signed = $false; interactiveQA = 'NOT VERIFIED';
         files = $files } | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath (Join-Path $package 'manifest.json') -Encoding utf8
