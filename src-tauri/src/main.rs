@@ -5,6 +5,9 @@ mod battery;
 mod bluetooth;
 mod buds;
 mod catalog_scan;
+mod clipboard;
+mod clipboard_native;
+mod clipboard_service;
 mod commands;
 mod diagnostics;
 mod dock_extras;
@@ -87,6 +90,7 @@ fn main() {
     };
     let _hotkey_shutdown = hotkey_service::ShutdownGuard;
     let _launcher_shutdown = launcher_window::ShutdownGuard;
+    let _clipboard_shutdown = clipboard_service::ShutdownGuard;
     unsafe {
         let _ = SetConsoleCtrlHandler(Some(ctrl_handler), true);
     }
@@ -104,9 +108,16 @@ fn main() {
                 .build(),
         )
         .invoke_handler(|invoke| {
-            launcher_ipc::handle(
+            clipboard_service::handle(
                 invoke,
                 tauri::generate_handler![
+                    clipboard_service::clipboard_status,
+                    clipboard_service::clipboard_configure,
+                    clipboard_service::clipboard_open,
+                    clipboard_service::clipboard_snapshot,
+                    clipboard_service::clipboard_action,
+                    clipboard_service::clipboard_close,
+                    clipboard_service::clipboard_ready,
                     launcher_catalog::launcher_catalog_snapshot,
                     launcher_catalog::launcher_catalog_icons,
                     launcher_launch::launcher_launch_selected,
@@ -496,6 +507,7 @@ fn main() {
         ) {
             launcher_window::shutdown();
             hotkey_service::shutdown();
+            clipboard_service::shutdown();
         }
         if let tauri::RunEvent::Exit = event {
             diagnostics::record("exit", "restoring native taskbar");

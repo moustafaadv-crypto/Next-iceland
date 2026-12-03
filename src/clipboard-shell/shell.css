@@ -1,0 +1,266 @@
+:root {
+	font-family: "Segoe UI", Tahoma, sans-serif;
+	color-scheme: dark light;
+	color: #f3f4f3;
+	background: #1b201d;
+	font-synthesis: none;
+}
+* {
+	box-sizing: border-box;
+}
+body {
+	margin: 0;
+}
+button,
+input {
+	font: inherit;
+	color: inherit;
+}
+button {
+	border: 1px solid #ffffff25;
+	border-radius: 8px;
+	background: #ffffff09;
+	cursor: pointer;
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	gap: 5px;
+	padding: 7px 10px;
+}
+button:hover {
+	background: #ffffff18;
+}
+button:disabled {
+	opacity: 0.45;
+	cursor: default;
+}
+button:focus-visible,
+input:focus-visible,
+pre:focus-visible {
+	outline: 2px solid #a4cfb2;
+	outline-offset: 2px;
+}
+button[aria-pressed="true"] {
+	background: #a4cfb230;
+	border-color: #a4cfb2;
+}
+.clipboard-shell {
+	min-height: 100dvh;
+	padding: 18px;
+	position: relative;
+}
+.clipboard-main {
+	display: flex;
+	flex-direction: column;
+	gap: 12px;
+}
+header {
+	display: flex;
+	align-items: center;
+	gap: 10px;
+}
+header h1 {
+	font-size: 18px;
+	margin: 0;
+}
+header h1 span {
+	font-weight: 400;
+	opacity: 0.65;
+	font-size: 13px;
+}
+header small {
+	opacity: 0.6;
+}
+header > button {
+	margin-inline-start: auto;
+}
+p {
+	line-height: 1.6;
+	margin: 0;
+}
+.privacy {
+	font-size: 12px;
+	opacity: 0.72;
+}
+.search {
+	display: flex;
+	gap: 10px;
+	align-items: center;
+	border: 1px solid #ffffff30;
+	background: #ffffff06;
+	border-radius: 12px;
+	padding: 10px;
+}
+.search input {
+	width: 100%;
+	border: 0;
+	background: transparent;
+	min-width: 0;
+	direction: auto;
+	padding: 3px;
+}
+nav {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 6px;
+}
+nav button {
+	font-size: 12px;
+}
+.session-status {
+	font-size: 12px;
+	opacity: 0.7;
+}
+.results {
+	display: flex;
+	flex-direction: column;
+	gap: 7px;
+}
+.clip-row {
+	border: 1px solid #ffffff1c;
+	border-radius: 11px;
+	background: #ffffff05;
+	display: flex;
+	align-items: center;
+	gap: 5px;
+	padding: 5px;
+}
+.clip-row.selected {
+	background: #9bbba914;
+	border-color: #a4cfb2aa;
+}
+.clip-text {
+	border: 0;
+	background: transparent;
+	display: flex;
+	gap: 6px;
+	align-items: center;
+	text-align: start;
+	flex: 1;
+	min-width: 0;
+	justify-content: flex-start;
+}
+.clip-text bdi {
+	white-space: pre-wrap;
+	overflow-wrap: anywhere;
+	display: -webkit-box;
+	-webkit-line-clamp: 2;
+	-webkit-box-orient: vertical;
+	overflow: hidden;
+	font-size: 13px;
+	line-height: 1.6;
+}
+.row-actions {
+	display: flex;
+	gap: 2px;
+}
+.row-actions button {
+	border: 0;
+	padding: 7px;
+	background: transparent;
+}
+.empty {
+	padding: 28px 12px;
+	text-align: center;
+	opacity: 0.7;
+}
+.preview {
+	border: 1px solid #ffffff30;
+	border-radius: 10px;
+	padding: 12px;
+}
+.preview pre {
+	white-space: pre-wrap;
+	overflow-wrap: anywhere;
+	max-height: 200px;
+	overflow: auto;
+	font:
+		13px/1.7 "Segoe UI",
+		Tahoma,
+		sans-serif;
+}
+.error {
+	padding: 10px;
+	border: 1px solid #e49a8e;
+	border-radius: 8px;
+	color: #f9c2b8;
+}
+.error button {
+	margin-inline-start: 8px;
+}
+footer {
+	font-size: 11px;
+	opacity: 0.6;
+	padding-block: 8px;
+}
+.confirm {
+	position: fixed;
+	inset: 12px;
+	background: #202a24;
+	box-shadow: 0 0 0 100vmax #0009;
+	border: 1px solid #a4cfb2;
+	border-radius: 16px;
+	margin: auto;
+	padding: 24px;
+	max-width: 450px;
+	height: fit-content;
+	z-index: 2;
+}
+.confirm h2 {
+	font-size: 18px;
+	margin-top: 0;
+}
+.confirm > div {
+	display: flex;
+	justify-content: flex-end;
+	gap: 10px;
+	margin-top: 20px;
+}
+@media (prefers-color-scheme: light) {
+	:root {
+		color: #202a24;
+		background: #f5f7f5;
+	}
+	button,
+	.clip-row,
+	.search {
+		border-color: #23352b30;
+		background: #23352b06;
+	}
+	button:hover {
+		background: #23352b15;
+	}
+	.clip-row.selected {
+		border-color: #427b55;
+		background: #5c956711;
+	}
+	button:focus-visible,
+	input:focus-visible,
+	pre:focus-visible {
+		outline-color: #427b55;
+	}
+	button[aria-pressed="true"] {
+		background: #5c956722;
+		border-color: #427b55;
+	}
+	.preview {
+		border-color: #23352b30;
+	}
+	.error {
+		color: #8c2c20;
+	}
+	.confirm {
+		background: #f5f7f5;
+	}
+}
+@media (max-width: 480px) {
+	.clipboard-shell {
+		padding: 12px;
+	}
+	.clip-row {
+		flex-wrap: wrap;
+	}
+	.row-actions {
+		margin-inline-start: auto;
+	}
+}

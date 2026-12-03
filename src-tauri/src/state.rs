@@ -63,6 +63,8 @@ pub fn close_single_instance_handles() {
     crate::launcher_window::shutdown();
     // Complete owner-thread hotkey cleanup before the desktop restart handoff.
     crate::hotkey_service::shutdown();
+    // Erase the Clipboard session and stop its listener before owner handoff.
+    crate::clipboard_service::shutdown();
     crate::runtime_identity::release();
 }
 

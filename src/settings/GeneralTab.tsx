@@ -1,6 +1,7 @@
 import { Power, Clock, BatteryWarning, RefreshCw, RotateCcw, LogOut } from "lucide-react";
 import { SettingRow } from "./SettingRow";
 import { HotkeySettings } from "./HotkeySettings";
+import { ClipboardSettings } from "./ClipboardSettings";
 
 interface GeneralTabProps {
 	autostart: boolean;
@@ -68,6 +69,7 @@ export function GeneralTab({
 			</div>
 
 			<HotkeySettings />
+			<ClipboardSettings />
 			<div className="setting-group-label">App</div>
 			<div className="setting-group">
 				<SettingRow

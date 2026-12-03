@@ -1,0 +1,7 @@
+{
+	"$schema": "../gen/schemas/desktop-schema.json",
+	"identifier": "clipboard",
+	"description": "Private Clipboard window: metadata subscriptions only; custom commands enforce caller and generation.",
+	"windows": ["clipboard"],
+	"permissions": ["core:event:allow-listen", "core:event:allow-unlisten"]
+}
