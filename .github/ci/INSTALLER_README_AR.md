@@ -2,6 +2,8 @@
 
 هذه حزمة NSIS غير موقّعة للاختبار اليدوي المنضبط، وليست إصدار إنتاج. لا ينشئ CI أي GitHub Release ولا يشغّل التطبيق أو المثبّت. المصدر المطابق هو `sourceCommit` داخل `manifest.json`؛ يتضمن اسم artifact أيضًا commit وrun ID والمحاولة. قارن `SHA256SUMS.txt` بالملفات بعد تنزيلها، وسجل رابط Run وartifact digest من GitHub. checksums تشمل manifest وجميع ملفات الحزمة الأخرى.
 
+`manifest.executableSHA256` يخص EXE المضمّن فعلًا في NSIS، و`releaseExecutableSHA256` يخص ملف Release الذي يستعيده Tauri بعد التغليف. يثبت `runtimeAudit.payloadIdentity` تطابق كامل بايتات الصورة المضمّنة مع التحويل المحدد لعلامة Tauri 2.11.5 من UNK إلى NSS؛ وتبقى أي فروق أخرى محظورة.
+
 ## الهوية
 
 - التطبيق: `Bloom Next`؛ المعرف `com.bloomcustom.next`؛ التنفيذ `bloom-next.exe`.

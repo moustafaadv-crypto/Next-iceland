@@ -40,8 +40,10 @@ function peFixture(normal = ["KERNEL32.dll"], delay = [], x64 = true) {
       else { b.writeUInt32LE(1, at); b.writeUInt32LE(nameRva, at + 4); b.writeUInt32LE(thunkRva, at + 12); b.writeUInt32LE(thunkRva, at + 16); }
     });
   }
+  b.write("__TAURI_BUNDLE_TYPE_VAR_UNK", 0x5000, "ascii");
   return b;
 }
+function bundled(bytes) { const copy = Buffer.from(bytes); copy.write("NSS", 0x5018, "ascii"); return copy; }
 const scratch = () => mkdtempSync(join(tmpdir(), "bloom-runtime-"));
 function file(root, name, bytes) { const path = join(root, name); writeFileSync(path, bytes); return path; }
 
@@ -146,16 +148,23 @@ test("all bundle PEs, including embedded DLLs/bootstrapper, participate in the r
   const root = scratch(), extracted = join(root, "extracted"); mkdirSync(extracted);
   const appBytes = peFixture(["USER32.dll", ...ucrtContracts]);
   const app = file(root, "application.exe", appBytes), installer = file(root, "setup.exe", peFixture(["KERNEL32.dll"], [], false));
-  file(extracted, "bloom-next.exe", appBytes);
+  file(extracted, "bloom-next.exe", bundled(appBytes));
   file(extracted, "MicrosoftEdgeWebview2Setup.exe", peFixture(["WINHTTP.dll"], [], false));
-  assert.equal(auditBundle(app, installer, extracted).accepted, true);
+  const approved = auditBundle(app, installer, extracted);
+  assert.equal(approved.accepted, true);
+  assert.equal(approved.binaries[0].path, join(extracted, "bloom-next.exe"));
+  assert.equal(approved.binaries[0].sha256, approved.payloadIdentity.expectedNsisSHA256);
+  assert.equal(approved.binaries[1].role, "unbundled-release");
+  assert.equal(approved.binaries[1].sha256, approved.payloadIdentity.expectedRelease.sha256);
   file(extracted, "plugin.dll", peFixture(["MSVCP140.dll"], [], false));
   const audit = auditBundle(app, installer, extracted);
   assert.equal(audit.accepted, false);
   assert.equal(audit.binaries.length, 5);
   assert.ok(audit.binaries.some(b => b.path.endsWith("plugin.dll") && !b.accepted));
   writeFileSync(join(extracted, "bloom-next.exe"), peFixture(["KERNEL32.dll"]));
-  assert.throws(() => auditBundle(app, installer, extracted), /exact audited application/);
+  const mismatch = auditBundle(app, installer, extracted);
+  assert.equal(mismatch.accepted, false);
+  assert.equal(mismatch.payloadIdentity.condition, "NSIS_PAYLOAD_BYTES_MISMATCH");
 });
 
 test("CLI uses the real scanner, saves evidence and returns CI failure for an external runtime", () => {

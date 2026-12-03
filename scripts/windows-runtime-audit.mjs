@@ -1,7 +1,8 @@
 import { createHash } from "node:crypto";
-import { lstatSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
-import { basename, join, resolve } from "node:path";
+import { readFileSync, writeFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { inspectPayloadIdentity } from "./nsis-payload-identity.mjs";
 
 export const runtimeContract = Object.freeze({
   windows: "Windows 10 / Windows 11 desktop; WebView2 is a separate prerequisite",
@@ -156,38 +157,33 @@ export function auditFiles(files) {
   return { formatVersion: 1, runtimeContract, accepted: binaries.every(b => b.accepted), binaries };
 }
 
-function extractedPeFiles(directory) {
-  const found = [];
-  for (const name of readdirSync(directory)) {
-    const path = join(directory, name), stat = lstatSync(path);
-    if (stat.isSymbolicLink()) throw new Error("Linked extraction entries are not supported.");
-    if (stat.isDirectory()) found.push(...extractedPeFiles(path));
-    else {
-      const bytes = readFileSync(path);
-      if (/\.(exe|dll|drv)$/i.test(name) || (bytes.length >= 2 && bytes.readUInt16LE(0) === 0x5a4d)) found.push(path);
-    }
-  }
-  return found;
-}
-
-export function auditBundle(application, installer, extracted) {
-  const shipped = extractedPeFiles(extracted);
-  const payloads = shipped.filter(path => basename(path).toLowerCase() === "bloom-next.exe");
-  if (payloads.length !== 1 || !readFileSync(payloads[0]).equals(readFileSync(application))) {
-    throw new Error("Static NSIS extraction must contain the exact audited application payload.");
-  }
-  return auditFiles([{ path: application, role: "application", expectedMachine: "x64" },
+export function auditBundle(application, installer, extracted, extraction = null) {
+  const version = JSON.parse(readFileSync(new URL("../node_modules/@tauri-apps/cli/package.json", import.meta.url), "utf8")).version;
+  const payloadIdentity = inspectPayloadIdentity(application, extracted, version, extraction);
+  if (!payloadIdentity.accepted) return { formatVersion: 1, runtimeContract, accepted: false,
+    error: `NSIS payload identity failed: ${payloadIdentity.condition}`, payloadIdentity };
+  const shipped = payloadIdentity.files.filter(file => file.peEligible && file.path !== payloadIdentity.selectedPath);
+  const audit = auditFiles([{ path: payloadIdentity.selectedPath, role: "application", expectedMachine: "x64" },
+    { path: application, role: "unbundled-release", expectedMachine: "x64" },
     { path: installer, role: "nsis-installer", expectedMachine: "x86" },
-    ...shipped.map(path => ({ path, role: "embedded-file" }))]);
+    ...shipped.map(file => ({ path: file.path, role: "embedded-file" }))]);
+  if ((audit.binaries[0].sha256 && audit.binaries[0].sha256 !== payloadIdentity.expectedNsisSHA256) ||
+      (audit.binaries[1].sha256 && audit.binaries[1].sha256 !== payloadIdentity.expectedRelease.sha256)) {
+    return { ...audit, accepted: false, error: "Application/reference bytes changed during the audit.", payloadIdentity };
+  }
+  return { ...audit, payloadIdentity };
 }
 
 export function runAuditCli(args) {
   const [mode, report, ...paths] = args;
   let result;
   try {
-    if (mode === "--bundle" && paths.length === 3) result = auditBundle(...paths);
+    if (mode === "--bundle" && (paths.length === 3 || paths.length === 4)) {
+      const extraction = paths[3] ? JSON.parse(readFileSync(paths[3], "utf8")) : null;
+      result = auditBundle(paths[0], paths[1], paths[2], extraction);
+    }
     else if (mode === "--files" && paths.length) result = auditFiles(paths.map(path => ({ path })));
-    else throw new Error("Usage: --bundle report.json application.exe setup.exe extracted-dir | --files report.json PE...");
+    else throw new Error("Usage: --bundle report.json release.exe setup.exe extracted-dir [extraction.json] | --files report.json PE...");
   } catch (error) { result = { formatVersion: 1, runtimeContract, accepted: false, error: error.message }; }
   if (!report) throw new Error("Audit report path is required.");
   writeFileSync(report, JSON.stringify(result, null, 2) + "\n");

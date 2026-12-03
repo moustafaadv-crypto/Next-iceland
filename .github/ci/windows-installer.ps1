@@ -84,6 +84,7 @@ try {
         ((& rustc --version) -split ' ')[1] -ne $env:BLOOM_RUST_VERSION -or $tools.rustc -notmatch "host: $target") {
         throw 'Unexpected toolchain version or Rust host.'
     }
+    if ($tools.tauri -notmatch 'tauri-cli 2\.11\.5(?:\s|$)') { throw 'Payload representation rule requires the reviewed Tauri CLI 2.11.5.' }
     $vswhere = Join-Path ([Environment]::GetFolderPath('ProgramFilesX86')) 'Microsoft Visual Studio/Installer/vswhere.exe'
     $vsPath = (& $vswhere -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath | Out-String).Trim()
     if ($LASTEXITCODE -ne 0 -or !$vsPath) { throw 'MSVC build tools are required.' }
@@ -118,16 +119,42 @@ try {
     # uninstaller/additional DLLs if present), not only bloom-next.exe's imports.
     $extracted = Join-Path $output 'extracted-nsis'
     New-Item -ItemType Directory -Path $extracted | Out-Null
+    $instructionPath = Join-Path $repoRoot "src-tauri/target/$target/release/nsis/x64/installer.nsi"
+    $instructions = [ordered]@{ path = $instructionPath; available = (Test-Path -LiteralPath $instructionPath); sha256 = $null; selectedLines = @() }
+    if ($instructions.available) {
+        $instructions.sha256 = (Get-FileHash -LiteralPath $instructionPath -Algorithm SHA256).Hash
+        $instructions.selectedLines = @(Select-String -LiteralPath $instructionPath -Pattern '^!define (MAINBINARYNAME|MAINBINARYSRCPATH|VERSION|VERSIONWITHBUILD|ARCH|OUTFILE) ', '^\s*File .*MAINBINARYSRCPATH' | ForEach-Object Line)
+    }
+    $extractionPath = Join-Path $output 'nsis-extraction.json'
+    $extraction = [ordered]@{ tool = $sevenZip; version = $tools.sevenZip;
+        toolSHA256 = (Get-FileHash -LiteralPath $sevenZip -Algorithm SHA256).Hash;
+        arguments = @('x', '-y', "-o$extracted", $installers[0].FullName); outputDirectory = $extracted;
+        exitCode = $null; setupSHA256 = (Get-FileHash -LiteralPath $installers[0].FullName -Algorithm SHA256).Hash;
+        expectedReleaseSHA256 = (Get-FileHash -LiteralPath $exe -Algorithm SHA256).Hash;
+        instructions = $instructions; installerExecuted = $false }
+    $extraction | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath $extractionPath -Encoding utf8
     & $sevenZip x -y "-o$extracted" $installers[0].FullName 2>&1 |
         Tee-Object -FilePath (Join-Path $output 'nsis-extraction.log') | Out-Host
-    if ($LASTEXITCODE -ne 0) { throw 'Cannot statically extract the complete NSIS payload; distribution blocked.' }
+    $extraction.exitCode = $LASTEXITCODE
+    $extraction | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath $extractionPath -Encoding utf8
     $runtimeReportPath = Join-Path $output 'runtime-audit.json'
-    & node (Join-Path $repoRoot 'scripts/windows-runtime-audit.mjs') --bundle $runtimeReportPath $exe $installers[0].FullName $extracted
-    if ($LASTEXITCODE -ne 0) { throw 'Runtime import audit failed (external VC++ runtime, unknown dependency or malformed PE); inspect runtime-audit.json.' }
+    # Always retain the inventory/identity condition, including partial extraction failures.
+    & node (Join-Path $repoRoot 'scripts/windows-runtime-audit.mjs') --bundle $runtimeReportPath $exe $installers[0].FullName $extracted $extractionPath
+    $auditExitCode = $LASTEXITCODE
+    if ($extraction.exitCode -ne 0) { throw 'Cannot statically extract the complete NSIS payload; distribution blocked.' }
+    if ($auditExitCode -ne 0) { throw 'Runtime import or payload identity audit failed; inspect runtime-audit.json.' }
     $runtimeReport = Get-Content -LiteralPath $runtimeReportPath -Raw | ConvertFrom-Json
     if (!$runtimeReport.accepted) { throw 'Runtime import audit did not approve distribution.' }
+    $payload = $runtimeReport.payloadIdentity.selectedPath
+    $payloadSHA = (Get-FileHash -LiteralPath $payload -Algorithm SHA256).Hash
+    $releaseSHA = (Get-FileHash -LiteralPath $exe -Algorithm SHA256).Hash
+    $setupSHA = (Get-FileHash -LiteralPath $installers[0].FullName -Algorithm SHA256).Hash
+    if ($payloadSHA -ne $runtimeReport.payloadIdentity.expectedNsisSHA256 -or
+        $releaseSHA -ne $runtimeReport.payloadIdentity.expectedRelease.sha256 -or $setupSHA -ne $extraction.setupSHA256) {
+        throw 'Audited payload/release/setup bytes changed; distribution blocked.'
+    }
     $dlls = @($runtimeReport.binaries[0].imports | ForEach-Object name | Sort-Object -Unique)
-    foreach ($file in @($exe, $installers[0].FullName)) {
+    foreach ($file in @($exe, $payload, $installers[0].FullName)) {
         if ((Get-AuthenticodeSignature -LiteralPath $file).Status.ToString() -ne 'NotSigned') { throw 'Expected unsigned test binaries.' }
     }
     $package = Join-Path $output 'package'
@@ -138,13 +165,17 @@ try {
     $files = @(Get-ChildItem -LiteralPath $package -File | Sort-Object Name | ForEach-Object {
         [ordered]@{ name = $_.Name; bytes = $_.Length; sha256 = (Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash }
     })
+    if (@($files | Where-Object { $_.name -ceq $expectedName -and $_.sha256 -eq $setupSHA }).Count -ne 1) {
+        throw 'Packaged Setup does not match the statically inspected archive.'
+    }
     [ordered]@{ formatVersion = 1; product = $config.productName; identifier = $config.identifier; version = $config.version;
         sourceCommit = $commit; sourceClean = $true; repository = $env:GITHUB_REPOSITORY; ref = $env:GITHUB_REF;
         runId = $env:GITHUB_RUN_ID; runAttempt = $env:GITHUB_RUN_ATTEMPT;
         runUrl = "https://github.com/$($env:GITHUB_REPOSITORY)/actions/runs/$($env:GITHUB_RUN_ID)";
         builtUtc = [DateTime]::UtcNow.ToString('o'); target = $target; profile = 'release'; bundle = 'nsis';
         tools = $tools; inputSHA256 = $hashes; validationJobResult = $env:BLOOM_VALIDATION_RESULT;
-        executableSHA256 = (Get-FileHash -LiteralPath $exe -Algorithm SHA256).Hash; importedDLLs = $dlls;
+        executableSHA256 = $payloadSHA;
+        releaseExecutableSHA256 = $releaseSHA; importedDLLs = $dlls;
         crt = 'crt-static requested; Windows UCRT/system imports accepted; external MSVC and unknown PE imports blocked';
         runtimeAudit = $runtimeReport;
         webview2 = 'embedded bootstrapper; downloads Evergreen Runtime if absent; network required';

@@ -71,9 +71,13 @@ test("installer helper gates hosted clean exact-commit builds and fails on dynam
   assert.match(script, /\$env:RUSTFLAGS = '-C target-feature=\+crt-static'/);
   assert.match(script, /--bundles nsis -- --locked/);
   assert.match(script, /Assert-PeMachine \$exe 0x8664/);
-  assert.match(script, /windows-runtime-audit\.mjs'\) --bundle \$runtimeReportPath \$exe \$installers\[0\]\.FullName \$extracted/);
-  assert.match(script, /Runtime import audit failed \(external VC\+\+ runtime, unknown dependency or malformed PE\)/);
-  assert.ok(script.indexOf("Runtime import audit failed") < script.indexOf("Copy-Item"));
+  assert.match(script, /windows-runtime-audit\.mjs'\) --bundle \$runtimeReportPath \$exe \$installers\[0\]\.FullName \$extracted \$extractionPath/);
+  assert.match(script, /Runtime import or payload identity audit failed/);
+  assert.ok(script.indexOf("Runtime import or payload identity audit failed") < script.indexOf("Copy-Item"));
+  assert.match(script, /executableSHA256 = \$payloadSHA/);
+  assert.match(script, /releaseExecutableSHA256 = \$releaseSHA/);
+  assert.match(script, /\$payloadSHA -ne \$runtimeReport\.payloadIdentity\.expectedNsisSHA256/);
+  assert.match(script, /Packaged Setup does not match the statically inspected archive/);
   assert.match(script, /& \$sevenZip x -y/);
   assert.match(script, /runtimeAudit = \$runtimeReport/);
   assert.doesNotMatch(script, /\^api-ms-win-crt-/);
