@@ -60,10 +60,13 @@ fn health_percent(full_mwh: i32, design_mwh: i32) -> Option<u8> {
     Some((full_mwh as u64 * 100 / design_mwh as u64).min(100) as u8)
 }
 
-fn from_power_status(status: &SYSTEM_POWER_STATUS) -> BatteryDetails {
-    let present = status.BatteryFlag != UNKNOWN_U8 && status.BatteryFlag & NO_SYSTEM_BATTERY == 0;
+fn from_power_status(status: &SYSTEM_POWER_STATUS) -> Result<BatteryDetails, String> {
+    if status.BatteryFlag == UNKNOWN_U8 {
+        return Err("Battery information is unavailable.".into());
+    }
+    let present = status.BatteryFlag & NO_SYSTEM_BATTERY == 0;
     let plugged_in = status.ACLineStatus == 1;
-    BatteryDetails {
+    Ok(BatteryDetails {
         present,
         percent: (present && status.BatteryLifePercent <= 100).then_some(status.BatteryLifePercent),
         plugged_in,
@@ -72,7 +75,7 @@ fn from_power_status(status: &SYSTEM_POWER_STATUS) -> BatteryDetails {
             .then_some(status.BatteryLifeTime as u64)
             .filter(|secs| *secs > 0 && *secs <= MAX_ESTIMATE_SECS),
         ..Default::default()
-    }
+    })
 }
 
 fn read_power_mode(plugged_in: bool) -> Option<&'static str> {
@@ -101,21 +104,21 @@ fn read_power_mode(plugged_in: bool) -> Option<&'static str> {
     power_mode_name(&String::from_utf16_lossy(&buffer[..len]))
 }
 
-fn details_sync() -> BatteryDetails {
+fn details_sync() -> Result<BatteryDetails, String> {
     let mut status = SYSTEM_POWER_STATUS::default();
     if unsafe { GetSystemPowerStatus(&mut status) }.is_err() {
-        return BatteryDetails::default();
+        return Err("Battery information is unavailable.".into());
     }
-    let mut details = from_power_status(&status);
+    let mut details = from_power_status(&status)?;
     details.power_mode = read_power_mode(details.plugged_in);
     if !details.present {
-        return details;
+        return Ok(details);
     }
 
     // The aggregate report covers every battery and adds what
     // GetSystemPowerStatus lacks: the charge rate and the capacities.
     let Ok(report) = Battery::AggregateBattery().and_then(|battery| battery.GetReport()) else {
-        return details;
+        return Ok(details);
     };
     let read = |value: windows::core::Result<windows::Foundation::IReference<i32>>| {
         value.and_then(|value| value.Value()).ok()
@@ -136,7 +139,7 @@ fn details_sync() -> BatteryDetails {
     if let (Some(full), Some(design)) = (full, design) {
         details.health_percent = health_percent(full, design);
     }
-    details
+    Ok(details)
 }
 
 /// Initializes COM on the current thread for the guard's lifetime. Every
@@ -172,7 +175,7 @@ pub async fn get_battery_details() -> Result<BatteryDetails, String> {
         details_sync()
     })
     .await
-    .map_err(|e| e.to_string())
+    .map_err(|e| e.to_string())?
 }
 
 #[cfg(test)]
@@ -268,20 +271,20 @@ mod tests {
 
     #[test]
     fn reads_power_status() {
-        let on_battery = from_power_status(&status(0, 1, 72, 3 * 3600));
+        let on_battery = from_power_status(&status(0, 1, 72, 3 * 3600)).unwrap();
         assert!(on_battery.present && !on_battery.plugged_in && !on_battery.charging);
         assert_eq!(on_battery.percent, Some(72));
         assert_eq!(on_battery.seconds_left, Some(3 * 3600));
 
-        let charging = from_power_status(&status(1, CHARGING_FLAG, 87, u32::MAX));
+        let charging = from_power_status(&status(1, CHARGING_FLAG, 87, u32::MAX)).unwrap();
         assert!(charging.plugged_in && charging.charging);
         assert_eq!(charging.seconds_left, None);
 
-        let desktop = from_power_status(&status(1, NO_SYSTEM_BATTERY, UNKNOWN_U8, u32::MAX));
+        let desktop = from_power_status(&status(1, NO_SYSTEM_BATTERY, UNKNOWN_U8, u32::MAX)).unwrap();
         assert!(!desktop.present);
         assert_eq!(desktop.percent, None);
 
         let unknown = from_power_status(&status(UNKNOWN_U8, UNKNOWN_U8, UNKNOWN_U8, u32::MAX));
-        assert!(!unknown.present && !unknown.plugged_in);
+        assert!(unknown.is_err());
     }
 }

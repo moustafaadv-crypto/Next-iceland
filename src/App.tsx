@@ -6,7 +6,15 @@ import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 import { getVersion } from "@tauri-apps/api/app";
 import type { UpdateCheckResult } from "./updater";
 import { batteryTooltip, type BatteryDetails } from "./batteryTooltip";
+import { observeBattery, type BrowserBattery } from "./batteryState";
+import { isActionKey, isComposing } from "./keyboardInput";
 import { createRegionSender, measureElements, notchPillBox, type RegionRect } from "./windowRegion";
+import {
+	activationReport,
+	changedActivation,
+	restingNotchWidth,
+	type ActivationReport
+} from "./activationGeometry";
 import "./App.css";
 import { initTheme } from "./theme";
 import {
@@ -32,6 +40,7 @@ import { writeText } from "@tauri-apps/plugin-clipboard-manager";
 import { startDrag } from "@crabnebula/tauri-plugin-drag";
 import type { WidgetConfig } from "./components/StatusWidgetConfig";
 import { EdgeSurface } from "./components/EdgeSurface";
+import { NotchClipboardAction } from "./components/NotchClipboardAction";
 import { ShelfTypeIcon } from "./components/ShelfTypeIcon";
 import { WifiPanel } from "./components/WifiPanel";
 import { BluetoothPanel } from "./components/BluetoothPanel";
@@ -225,9 +234,10 @@ function BatteryIcon({
 	threshold = 20
 }: {
 	charging: boolean;
-	level: number;
+	level: number | null;
 	threshold?: number;
 }) {
+	if (level === null) return null;
 	const percentage = Math.min(Math.max(level, 0), 100);
 
 	return (
@@ -585,7 +595,9 @@ const TitleMarquee = ({ title }: { title: string }) => {
 				setIsOverflowing(overflow);
 				if (overflow) {
 					const distance = textWidth - containerWidth;
-					setScrollDistance(distance);
+					setScrollDistance(
+						getComputedStyle(textRef.current).direction === "rtl" ? -distance : distance
+					);
 					setScrollDuration(Math.max(distance / MARQUEE_SPEED, MARQUEE_MIN_DURATION));
 				}
 			}
@@ -604,6 +616,8 @@ const TitleMarquee = ({ title }: { title: string }) => {
 		>
 			<span
 				ref={textRef}
+				dir="auto"
+				title={title}
 				className={`premium-title ${isOverflowing ? "marquee" : ""}`}
 				style={
 					{
@@ -644,9 +658,11 @@ function App() {
 		() => localStorage.getItem("bloom-time-format-24h") === "true"
 	);
 
-	const [batteryLevel, setBatteryLevel] = useState(100);
+	const [batteryLevel, setBatteryLevel] = useState<number | null>(null);
 	const [isCharging, setIsCharging] = useState(false);
-	const [batteryPresent, setBatteryPresent] = useState(false);
+	const [batteryPresent, setBatteryPresent] = useState<boolean | null>(null);
+	const batteryMeasured = batteryPresent === true && batteryLevel !== null;
+	const batteryRefreshRef = useRef<(() => Promise<void>) | null>(null);
 	const [notchBatteryIndicator, setNotchBatteryIndicator] = useState(
 		() => localStorage.getItem("bloom-notch-battery-indicator") !== "false"
 	);
@@ -713,6 +729,10 @@ function App() {
 	});
 
 	useEffect(() => {
+		if (!batteryMeasured) {
+			prevChargingRef.current = null;
+			return;
+		}
 		if (isReady && prevChargingRef.current !== null && prevChargingRef.current !== isCharging) {
 			setShowPowerPulse(true);
 			if (notchMode === "peek") triggerEventPeek(4000);
@@ -722,12 +742,14 @@ function App() {
 			}, 4000);
 		}
 		prevChargingRef.current = isCharging;
-	}, [isCharging, isReady, notchMode, triggerEventPeek]);
+	}, [batteryMeasured, isCharging, isReady, notchMode, triggerEventPeek]);
 
 	useEffect(() => {
 		// Trigger pulse when dropping below threshold while discharging
 		if (
 			isReady &&
+			batteryMeasured &&
+			batteryLevel !== null &&
 			batteryLevel <= lowBatteryThreshold &&
 			!isCharging &&
 			!lowBatteryPulseShownRef.current
@@ -739,10 +761,22 @@ function App() {
 		}
 
 		// Reset the "shown" state if battery is charged or threshold is lowered
-		if (isCharging || batteryLevel > lowBatteryThreshold) {
+		if (
+			batteryMeasured &&
+			batteryLevel !== null &&
+			(isCharging || batteryLevel > lowBatteryThreshold)
+		) {
 			lowBatteryPulseShownRef.current = false;
 		}
-	}, [batteryLevel, isCharging, lowBatteryThreshold, isReady, notchMode, triggerEventPeek]);
+	}, [
+		batteryMeasured,
+		batteryLevel,
+		isCharging,
+		lowBatteryThreshold,
+		isReady,
+		notchMode,
+		triggerEventPeek
+	]);
 
 	// Weather state (managed by useWeather hook)
 
@@ -911,6 +945,10 @@ function App() {
 	const musicBubbleRef = useRef<HTMLButtonElement>(null);
 	const shelfBubbleRef = useRef<HTMLButtonElement>(null);
 	const reportNotchRect = useRef<() => void>(() => {});
+	const naturalActivation = useRef<() => ActivationReport>(() =>
+		activationReport(0, false, "startup")
+	);
+	const activationSignature = useRef("");
 	// The pill's target box in window CSS px, and the sender that applies the
 	// notch window's region (holding earlier regions while it shrinks).
 	const pillTargetRef = useRef<RegionRect | null>(null);
@@ -988,7 +1026,7 @@ function App() {
 
 	useEffect(() => {
 		const updateRect = () => {
-			if (bloomRef.current && windowLabel === "main") {
+			if (bloomRef.current && isNotchWindow) {
 				// Activity bubbles sit beside the pill and must stay clickable too.
 				const rects = [bloomRef.current, musicBubbleRef.current, shelfBubbleRef.current]
 					.filter((el): el is NonNullable<typeof el> => el !== null)
@@ -998,6 +1036,7 @@ function App() {
 				const right = Math.max(...rects.map((r) => r.right));
 				const bottom = Math.max(...rects.map((r) => r.bottom));
 				invoke("update_notch_rect", {
+					activation: changedActivation(activationSignature, naturalActivation.current()),
 					rect: {
 						x: Math.round(left),
 						y: Math.round(top),
@@ -2592,55 +2631,23 @@ function App() {
 		};
 	}, [timeFormat24h]);
 
-	// Battery API
 	useEffect(() => {
-		let battery: any = null;
-
-		const initBattery = async () => {
-			try {
-				battery = await (navigator as any).getBattery();
-
-				const updateBattery = () => {
-					setBatteryLevel(Math.round(battery.level * 100));
-					setIsCharging(battery.charging);
-				};
-
-				updateBattery();
-
-				battery.addEventListener("levelchange", updateBattery);
-				battery.addEventListener("chargingchange", updateBattery);
-
-				return () => {
-					battery.removeEventListener("levelchange", updateBattery);
-					battery.removeEventListener("chargingchange", updateBattery);
-				};
-			} catch (e) {
-				// Battery API not supported
+		const battery = observeBattery(
+			() => invoke<BatteryDetails>("get_battery_details"),
+			() => (navigator as Navigator & { getBattery: () => Promise<BrowserBattery> }).getBattery(),
+			(state) => {
+				setBatteryPresent(state.present);
+				setBatteryLevel(state.level);
+				setIsCharging(state.charging ?? false);
+				setBatteryDetails(state.details);
 			}
-		};
-
-		initBattery();
-	}, []);
-
-	useEffect(() => {
-		let cancelled = false;
-		const refresh = () => {
-			invoke<BatteryDetails>("get_battery_details")
-				.then((details) => {
-					if (cancelled) return;
-					setBatteryPresent(details.present);
-					if (details.present) {
-						if (details.percent !== null) setBatteryLevel(details.percent);
-						setIsCharging(details.charging);
-					}
-				})
-				.catch(() => {});
-		};
-		refresh();
-		const timer = setInterval(refresh, 30000);
+		);
+		batteryRefreshRef.current = battery.refresh;
+		const timer = setInterval(() => void battery.refresh(), 30000);
 		return () => {
-			cancelled = true;
+			batteryRefreshRef.current = null;
 			clearInterval(timer);
+			battery.stop();
 		};
 	}, []);
 
@@ -3027,9 +3034,7 @@ function App() {
 	});
 
 	const refreshBatteryDetails = useCallback(() => {
-		invoke<BatteryDetails>("get_battery_details")
-			.then(setBatteryDetails)
-			.catch((err) => console.error("Failed to read battery details:", err));
+		void batteryRefreshRef.current?.();
 	}, []);
 
 	// Battery Saver - opens settings (no public API to toggle without admin)
@@ -3209,7 +3214,7 @@ function App() {
 					</>
 				);
 			case "battery":
-				if (isOpen) return null;
+				if (isOpen || !batteryMeasured) return null;
 				return statusWidget(
 					"battery",
 					batteryTooltip(
@@ -3296,7 +3301,7 @@ function App() {
 	// The battery changes places when status widgets open; never draw both copies.
 	const showClockBattery =
 		notchBatteryIndicator &&
-		batteryPresent &&
+		batteryMeasured &&
 		!isOpen &&
 		!(
 			!showCompactMusicIcons &&
@@ -3330,16 +3335,62 @@ function App() {
 			);
 		}
 		if (isMusicMode && isOpen) return mediaLayout === "compact" ? 300 : 340;
-		if ((showPowerPulse || showLowBatteryPulse || showUpdatePulse) && !isHovered) return 200;
+		if (
+			(((showPowerPulse || showLowBatteryPulse) && batteryMeasured) || showUpdatePulse) &&
+			!isHovered
+		)
+			return 200;
 
-		let w = 140 - clock24hTrim + indicatorWidth * 2 + (keyboardIndicator ? 28 : 0);
-		if (isMusicMode) {
-			if (settingsVisualizerEnabled && isPlaying) w += 30;
-			if (settingsAlbumArtEnabled) w += 30;
-		}
-
-		return w;
+		return restingNotchWidth(
+			clock24hTrim,
+			indicatorWidth,
+			keyboardIndicator,
+			isMusicMode,
+			settingsVisualizerEnabled && isPlaying,
+			settingsAlbumArtEnabled
+		);
 	};
+
+	// The hidden reveal strip uses the collapsed mode, never an open panel or a spring frame.
+	const naturalBattery = notchBatteryIndicator && batteryMeasured;
+	const naturalIndicators =
+		(naturalBattery ? 20 + (notchBatteryPercentage ? 27 : 0) : 0) +
+		(showClockBluetooth ? 15 : 0) +
+		(naturalBattery && showClockBluetooth ? 5 : 0);
+	const naturalMusic = collapsedMode === "music";
+	const naturalWidth =
+		bloomMode === "announcement" && announcement && !announcementDismissed
+			? 380
+			: bloomMode === "device" && deviceAlert
+				? 330 * notchWidths.device
+				: ((showPowerPulse || showLowBatteryPulse) && batteryMeasured) || showUpdatePulse
+					? 200 * (naturalMusic ? notchWidths.music : notchWidths.resting)
+					: restingNotchWidth(
+							clock24hTrim,
+							naturalIndicators,
+							keyboardIndicator,
+							naturalMusic,
+							settingsVisualizerEnabled && isPlaying,
+							settingsAlbumArtEnabled
+						) * (naturalMusic ? notchWidths.music : notchWidths.resting);
+	naturalActivation.current = () =>
+		activationReport(
+			naturalWidth * scale,
+			isReady && isVisible,
+			`${notchMode}:${naturalMusic ? "music" : "status"}`
+		);
+	useLayoutEffect(() => {
+		reportNotchRect.current();
+	}, [naturalWidth, scale, notchMode, isReady, isVisible]);
+	useEffect(() => {
+		const pending = listen("activation-geometry-invalidated", () => {
+			activationSignature.current = "";
+			reportNotchRect.current();
+		});
+		return () => {
+			pending.then((unlisten) => unlisten());
+		};
+	}, []);
 
 	const getDynamicHeight = () => {
 		if (!isExpanded || !isVisible || isHidden) {
@@ -3432,6 +3483,16 @@ function App() {
 		if (isNotchWindow) updateNotchRegion();
 	});
 
+	const expandedBattery =
+		isOpen && notchBatteryIndicator && batteryMeasured ? (
+			<div className="expanded-battery" aria-label={`Computer battery ${batteryLevel}%`}>
+				<motion.span layoutId="notch-battery-icon" style={{ display: "inline-flex" }}>
+					<BatteryIcon charging={isCharging} level={batteryLevel} threshold={lowBatteryThreshold} />
+				</motion.span>
+				{notchBatteryPercentage && <span>{batteryLevel}%</span>}
+			</div>
+		) : null;
+
 	const screenRadius = radii.screen;
 	const leftCornerClip = `path("M 0 0 L ${screenRadius} 0 C ${screenRadius / 2} 0, 0 ${screenRadius / 2}, 0 ${screenRadius} Z")`;
 	const rightCornerClip = `path("M ${screenRadius} 0 L 0 0 C ${screenRadius / 2} 0, ${screenRadius} ${screenRadius / 2}, ${screenRadius} ${screenRadius} Z")`;
@@ -3480,7 +3541,7 @@ function App() {
 				<DeviceArtDefs />
 				<motion.div
 					ref={bloomRef}
-					className={`bloom ${isHovered ? "expanded" : ""} ${isImpacted ? "is-impacted" : ""} ${isDragHovering ? "drag-hover" : ""}`}
+					className={`bloom ${windowLabel === "main" ? "primary-notch" : ""} ${isHovered ? "expanded" : ""} ${isImpacted ? "is-impacted" : ""} ${isDragHovering ? "drag-hover" : ""}`}
 					onMouseEnter={() => setIsNotchHovered(true)}
 					onMouseLeave={() => setIsNotchHovered(false)}
 					onWheel={handleWheel}
@@ -3597,21 +3658,7 @@ function App() {
 								}}
 							>
 								{/* Faster Waiting Transition Area */}
-								{isOpen && notchBatteryIndicator && batteryPresent && (
-									<div
-										className="expanded-battery"
-										aria-label={`Computer battery ${batteryLevel}%`}
-									>
-										<motion.span layoutId="notch-battery-icon" style={{ display: "inline-flex" }}>
-											<BatteryIcon
-												charging={isCharging}
-												level={batteryLevel}
-												threshold={lowBatteryThreshold}
-											/>
-										</motion.span>
-										{notchBatteryPercentage && <span>{batteryLevel}%</span>}
-									</div>
-								)}
+								{!(isOpen && isMusicMode && !isCalendarMode) && expandedBattery}
 								<AnimatePresence mode="wait">
 									{isOpen && isMusicMode && !isCalendarMode ? (
 										<motion.div
@@ -3625,6 +3672,7 @@ function App() {
 											{mediaLayout === "compact" ? (
 												<CompactMediaPlayer
 													mediaInfo={mediaInfo}
+													status={expandedBattery}
 													albumArtUrl={albumArtUrl}
 													albumArtKey={albumArtKey}
 													isPlaying={isPlaying}
@@ -3708,7 +3756,13 @@ function App() {
 														<div className="track-header-row">
 															<div className="track-info-middle">
 																<TitleMarquee title={mediaInfo.title} />
-																<span className="premium-artist">{mediaInfo.artist}</span>
+																<span
+																	className="premium-artist"
+																	dir="auto"
+																	title={mediaInfo.artist}
+																>
+																	{mediaInfo.artist}
+																</span>
 															</div>
 															<div className="header-visualizer-wrap">
 																<div className="header-visualizer">
@@ -3726,6 +3780,7 @@ function App() {
 																	<HeadphonesIcon size={20} style={{ opacity: 0.5 }} />
 																</motion.button>
 															</div>
+															{expandedBattery}
 														</div>
 
 														<div className="controls-row-sleek">
@@ -3900,7 +3955,8 @@ function App() {
 												}
 											>
 												<AnimatePresence mode="wait">
-													{(showPowerPulse || showLowBatteryPulse || showUpdatePulse) &&
+													{(((showPowerPulse || showLowBatteryPulse) && batteryMeasured) ||
+														showUpdatePulse) &&
 													!isHovered ? (
 														showUpdatePulse ? (
 															<motion.div
@@ -4294,7 +4350,11 @@ function App() {
 													</div>
 													<div className="cc-pill-info">
 														<span className="cc-pill-title">Wi-Fi</span>
-														<span className="cc-pill-status">
+														<span
+															className="cc-pill-status"
+															dir="auto"
+															title={wifiStatus?.ssid || undefined}
+														>
 															{wifiStatus === null
 																? "…"
 																: !wifiEnabled
@@ -4353,7 +4413,11 @@ function App() {
 													</div>
 													<div className="cc-pill-info">
 														<span className="cc-pill-title">Bluetooth</span>
-														<span className="cc-pill-status">
+														<span
+															className="cc-pill-status"
+															dir="auto"
+															title={btConnectedNames.join(", ") || undefined}
+														>
 															{!bluetoothEnabled
 																? "Off"
 																: btConnectedNames.length === 1
@@ -4442,6 +4506,7 @@ function App() {
 												>
 													<BellIcon />
 												</button>
+												{windowLabel === "main" && <NotchClipboardAction />}
 												<button
 													className="cc-circular-btn"
 													onClick={(e) => {
@@ -4706,12 +4771,24 @@ function App() {
 																	value={timerEditDigits}
 																	onChange={(e) =>
 																		setTimerEditDigits(
-																			e.target.value.replace(/\D/g, "").slice(0, 5)
+																			isComposing(e)
+																				? e.target.value
+																				: e.target.value.replace(/\D/g, "").slice(0, 5)
+																		)
+																	}
+																	onCompositionEnd={(e) =>
+																		setTimerEditDigits(
+																			e.currentTarget.value.replace(/\D/g, "").slice(0, 5)
 																		)
 																	}
 																	onKeyDown={(e) => {
-																		if (e.key === "Enter") commitTimerEdit(true);
-																		if (e.key === "Escape") {
+																		if (isComposing(e)) return;
+																		if (isActionKey(e, "Enter")) {
+																			e.preventDefault();
+																			commitTimerEdit(true);
+																		}
+																		if (isActionKey(e, "Escape")) {
+																			e.preventDefault();
 																			timerEditActiveRef.current = false;
 																			setIsEditingTimer(false);
 																		}
@@ -4727,6 +4804,10 @@ function App() {
 														<span className="timer-controls-spacer" aria-hidden="true" />
 														<button
 															onClick={handlePrimaryTimerAction}
+															onKeyDown={(e) => {
+																if (e.key === "Enter" && (e.repeat || isComposing(e)))
+																	e.preventDefault();
+															}}
 															onMouseDown={(e) => e.preventDefault()}
 															className="timer-btn-play"
 															title={primaryTimerLabel}

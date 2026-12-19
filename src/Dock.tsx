@@ -1,4 +1,5 @@
 import { useState, useEffect, useLayoutEffect, useMemo, useRef, memo } from "react";
+import { createPortal } from "react-dom";
 import { motion, AnimatePresence, Reorder } from "framer-motion";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
@@ -9,7 +10,11 @@ import { initTheme } from "./theme";
 import { settingHandler, settingState, useSettingsSync } from "./hooks/useSettingsSync";
 import { reloadIfMirrorWasStale } from "./hooks/settingsMirror";
 import { GLOBAL_RADIUS_KEY, readRadius } from "./radiusSettings";
+import { reconcilePreviewWindows } from "./dockPreview";
+import { currentMonitor } from "@tauri-apps/api/window";
+import { previewWorkArea, previewLayout, placePreview, previewRetention } from "./previewGeometry";
 import { dockOverlapSpan } from "./dockGeometry";
+import { activationReport, changedActivation } from "./activationGeometry";
 
 import {
 	dockIconKey,
@@ -20,7 +25,15 @@ import {
 	type TrayApp
 } from "./dockApps";
 import { driveLetter, hideDrive, removeCustomFolder, type DockExtra } from "./dockExtras";
-import { createRegionSender, measureElements, padRect, type RegionRect } from "./windowRegion";
+import {
+	createRegionSender,
+	measureElements,
+	padRect,
+	clipToWindow,
+	onPixelRatioChange,
+	type RegionRect
+} from "./windowRegion";
+import { isActionKey, isComposing } from "./keyboardInput";
 
 // Host processes (Edge/Chrome/Brave/ApplicationFrameHost) run every PWA/UWP
 // window, so their window title must be part of their identity — otherwise two
@@ -247,6 +260,8 @@ const Dock = memo(function Dock() {
 	const iconPickerTargetRef = useRef<string | null>(null);
 	const toastTimerRef = useRef<any>(null);
 	const dockRef = useRef<HTMLDivElement>(null);
+	const dockContainerRef = useRef<HTMLDivElement>(null);
+	const previewRef = useRef<HTMLDivElement>(null);
 	const [popupBottom, setPopupBottom] = useState(56);
 	const pinnedItemsRef = useRef<AppInfo[]>([]);
 	const handleAppClickRef = useRef<(app: AppInfo) => void>(() => {});
@@ -279,9 +294,36 @@ const Dock = memo(function Dock() {
 
 	const isCurrentlyHovered = isDockHovered || isEdgeHovered;
 	const [interactionState, setInteractionState] = useState<"active" | "grace" | "none">("none");
-	const isAnyInteraction = isCurrentlyHovered || !!contextMenu || showAddPopup || nativeMenuOpen;
+	const isAnyInteraction =
+		isCurrentlyHovered || !!contextMenu || showAddPopup || nativeMenuOpen || isDragging;
 
+	const previewArea = useRef<RegionRect | null>(null);
+	const refreshPreviewLayout = useRef<() => void>(() => {});
+	const reportDockRect = useRef<() => void>(() => {});
+	const reportDockRegion = useRef<() => void>(() => {});
+	const previewLeaveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+	const cancelPreviewLeave = () => {
+		if (previewLeaveTimer.current) clearTimeout(previewLeaveTimer.current);
+		previewLeaveTimer.current = null;
+	};
+	const enterPreviewApp = (id: string) => {
+		cancelPreviewLeave();
+		setHoveredApp(id);
+	};
+	const leavePreviewApp = () => {
+		cancelPreviewLeave();
+		if (previewData && dockPreviewEnabled && !isDragging) {
+			const id = previewData.id;
+			previewLeaveTimer.current = setTimeout(() => {
+				if (hoveredAppRef.current === id) setHoveredApp(null);
+			}, 250);
+		} else setHoveredApp(null);
+		setPressedApp(null);
+	};
 	const previewTimerRef = useRef<any>(null);
+	const previewCaptureSlots = useRef(0);
+	const pumpPreviewCaptures = useRef<() => void>(() => {});
+	const loadVisiblePreviews = useRef<() => void>(() => {});
 	const isPreviewHoveredRef = useRef(false);
 	const hoveredAppRef = useRef<string | null>(null);
 
@@ -353,11 +395,25 @@ const Dock = memo(function Dock() {
 		};
 	}, []);
 
+	const activationSignature = useRef("");
 	useEffect(() => {
 		const updateRect = () => {
 			if (dockRef.current) {
 				const rect = dockRef.current.getBoundingClientRect();
-				const hasPreview = !!previewData;
+				const preview =
+					previewRef.current?.dataset.previewSpatial === "ready" ? previewRef.current : null;
+				const previewBox =
+					preview &&
+					preview.dataset.previewId === hoveredApp &&
+					previewData?.id === hoveredApp &&
+					dockPreviewEnabled &&
+					!isDragging &&
+					!isHidden
+						? preview.getBoundingClientRect()
+						: null;
+				const retention = previewBox
+					? clipToWindow(previewRetention(rect, previewBox), window.innerWidth, window.innerHeight)
+					: null;
 				const content = dockRef.current.querySelector<HTMLElement>(".dock-reorder-container");
 				const style = getComputedStyle(dockRef.current);
 				const overlap = content
@@ -369,11 +425,15 @@ const Dock = memo(function Dock() {
 						)
 					: null;
 				invoke("update_dock_rect", {
-					rect: {
-						x: Math.round(rect.x) - (hasPreview ? 500 : 0),
-						y: Math.round(rect.y) - (hasPreview ? 320 : 0),
-						width: Math.round(rect.width) + (hasPreview ? 1000 : 0),
-						height: Math.round(rect.height) + (hasPreview ? 320 : 0)
+					activation: changedActivation(
+						activationSignature,
+						activationReport(overlap?.width ?? 0, isReady && isVisible, dockMode)
+					),
+					rect: retention ?? {
+						x: Math.round(rect.x),
+						y: Math.round(rect.y),
+						width: Math.round(rect.width),
+						height: Math.round(rect.height)
 					},
 					overlapRect: overlap
 						? { ...overlap, y: Math.round(rect.y), height: Math.round(rect.height) }
@@ -382,6 +442,11 @@ const Dock = memo(function Dock() {
 			}
 		};
 
+		reportDockRect.current = updateRect;
+		const invalidated = listen("activation-geometry-invalidated", () => {
+			activationSignature.current = "";
+			updateRect();
+		});
 		updateRect();
 		window.addEventListener("resize", updateRect);
 		const observer = new ResizeObserver(updateRect);
@@ -390,10 +455,25 @@ const Dock = memo(function Dock() {
 		if (content) observer.observe(content);
 
 		return () => {
+			reportDockRect.current = () => {};
+			invalidated.then((unlisten) => unlisten());
 			window.removeEventListener("resize", updateRect);
 			observer.disconnect();
 		};
-	}, [pinnedApps, activeApps, isHidden, isExpanded, previewData, scale]);
+	}, [
+		pinnedApps,
+		activeApps,
+		isHidden,
+		isExpanded,
+		previewData,
+		hoveredApp,
+		dockPreviewEnabled,
+		isDragging,
+		scale,
+		isReady,
+		isVisible,
+		dockMode
+	]);
 
 	useEffect(() => {
 		const init = async () => {
@@ -995,38 +1075,56 @@ const Dock = memo(function Dock() {
 	// Keep the region around painted controls. A full-width bottom band blocks
 	// clicks on the secondary display, whose window has no primary click-through hook.
 	useEffect(() => {
-		const bar = dockRef.current?.getBoundingClientRect();
-		const wanted: RegionRect[] = [];
-		if (bar && !isHidden && isVisible)
+		const updatePreviewRegion = () => {
+			const bar = dockRef.current?.getBoundingClientRect();
+			const wanted: RegionRect[] = [];
+			if (bar && !isHidden && isVisible)
+				wanted.push(
+					padRect(
+						{ x: bar.left, y: bar.top, width: bar.width, height: bar.height },
+						(isSecondaryDock ? 16 : 42) * scale
+					)
+				);
+			if (isDragging) {
+				wanted.push({ x: 0, y: 0, width: window.innerWidth, height: window.innerHeight });
+			}
 			wanted.push(
-				padRect(
-					{ x: bar.left, y: bar.top, width: bar.width, height: bar.height },
-					(isSecondaryDock ? 16 : 42) * scale
-				)
+				...measureElements([
+					[".context-menu", 34],
+					[".submenu", 34],
+					[".dock-toast", 20]
+				])
 			);
-		if (isDragging) {
-			wanted.push({ x: 0, y: 0, width: window.innerWidth, height: window.innerHeight });
-		}
-		wanted.push(
-			...measureElements([
-				[".preview-tooltip", 40],
-				[".context-menu", 34],
-				[".submenu", 34],
-				[".dock-toast", 20]
-			])
-		);
-		// The Add App popup grows from scaleY 0, and that animation doesn't
-		// re-render the dock, so its own box would be measured collapsed. Its
-		// anchor isn't transformed and is exactly as tall as the open popup, so
-		// the height comes from there and the width from the popup itself.
-		const popup = popupRef.current;
-		const anchor = popup?.parentElement;
-		if (popup && anchor) {
-			const p = popup.getBoundingClientRect();
-			const a = anchor.getBoundingClientRect();
-			wanted.push(padRect({ x: p.left, y: a.top, width: p.width, height: a.height }, 40));
-		}
-		sendDockRegion(wanted);
+			const activePreview = previewRef.current;
+			if (
+				activePreview?.dataset.previewSpatial === "ready" &&
+				activePreview.dataset.previewId === hoveredApp &&
+				previewData?.id === hoveredApp &&
+				dockPreviewEnabled &&
+				!isDragging &&
+				!isHidden
+			) {
+				const r = activePreview.getBoundingClientRect();
+				wanted.push({ x: r.x, y: r.y, width: r.width, height: r.height });
+			}
+			// The Add App popup grows from scaleY 0, and that animation doesn't
+			// re-render the dock, so its own box would be measured collapsed. Its
+			// anchor isn't transformed and is exactly as tall as the open popup, so
+			// the height comes from there and the width from the popup itself.
+			const popup = popupRef.current;
+			const anchor = popup?.parentElement;
+			if (popup && anchor) {
+				const p = popup.getBoundingClientRect();
+				const a = anchor.getBoundingClientRect();
+				wanted.push(padRect({ x: p.left, y: a.top, width: p.width, height: a.height }, 40));
+			}
+			sendDockRegion(wanted);
+		};
+		reportDockRegion.current = updatePreviewRegion;
+		updatePreviewRegion();
+		return () => {
+			reportDockRegion.current = () => {};
+		};
 	});
 
 	useEffect(() => {
@@ -1258,12 +1356,169 @@ const Dock = memo(function Dock() {
 		return () => window.removeEventListener("blur", handleBlur);
 	}, []);
 
+	// Preview-only spatial updates. Existing F04 activation inputs remain independent.
+	useLayoutEffect(() => {
+		let disposed = false,
+			frame = 0,
+			revision = 0;
+		previewArea.current = null;
+		const preview = previewRef.current;
+		const items = preview?.querySelector<HTMLElement>(".preview-items");
+		const anchor = Array.from(
+			dockRef.current?.querySelectorAll<HTMLElement>("[data-preview-anchor]") ?? []
+		).find((node) => node.dataset.previewAnchor === previewData?.id);
+		if (
+			!preview ||
+			!items ||
+			!anchor ||
+			!dockPreviewEnabled ||
+			isDragging ||
+			previewData?.id !== hoveredApp ||
+			isHidden
+		)
+			return;
+		const place = () => {
+			frame = 0;
+			if (disposed || !preview.isConnected) return;
+			const area = previewArea.current;
+			const box = anchor.getBoundingClientRect();
+			const factor = anchor.offsetWidth ? box.width / anchor.offsetWidth : scale;
+			const layout =
+				area &&
+				previewLayout(
+					area,
+					box,
+					factor,
+					previewData?.previews.length ?? 0,
+					items.offsetWidth - items.clientWidth,
+					window.innerHeight
+				);
+			preview.dataset.previewSpatial = "unavailable";
+			if (layout) {
+				const css = (key: string, value: number) => {
+					const next = `${value}px`;
+					if (preview.style.getPropertyValue(key) !== next) preview.style.setProperty(key, next);
+				};
+				preview.style.setProperty("--preview-scale", String(factor));
+				css("--preview-width", layout.width);
+				css("--preview-card-width", layout.cardWidth);
+				css("--preview-image-height", layout.imageHeight);
+				css("--preview-max-height", layout.maxItemsHeight);
+				const measured = preview.getBoundingClientRect();
+				const target = placePreview(
+					layout.bounds,
+					box,
+					measured.width,
+					measured.height,
+					layout.gap
+				);
+				const host = dockContainerRef.current!.getBoundingClientRect();
+				css("--preview-left", target.x - host.x);
+				css("--preview-top", target.y - host.y);
+				if (
+					measured.width <= layout.bounds.width + 0.5 &&
+					measured.height <= layout.bounds.height + 0.5
+				)
+					preview.dataset.previewSpatial = "ready";
+			}
+			reportDockRect.current();
+			reportDockRegion.current();
+			loadVisiblePreviews.current();
+		};
+		const schedule = () => {
+			if (!disposed && !frame) frame = requestAnimationFrame(place);
+		};
+		refreshPreviewLayout.current = schedule;
+		const refresh = async () => {
+			const generation = ++revision;
+			previewArea.current = null;
+			preview.dataset.previewSpatial = "pending";
+			reportDockRect.current();
+			reportDockRegion.current();
+			try {
+				const win = getCurrentWebviewWindow();
+				const [monitor, origin, size, dpi] = await Promise.all([
+					currentMonitor(),
+					win.innerPosition(),
+					win.innerSize(),
+					win.scaleFactor()
+				]);
+				if (disposed || generation !== revision) return;
+				if (
+					monitor &&
+					Math.abs(size.width / dpi - window.innerWidth) <= 2 &&
+					Math.abs(size.height / dpi - window.innerHeight) <= 2
+				) {
+					previewArea.current = previewWorkArea(
+						{ ...monitor.workArea.position, ...monitor.workArea.size },
+						origin,
+						dpi,
+						{ width: window.innerWidth, height: window.innerHeight }
+					);
+				}
+			} catch {
+				/* Unknown work area stays unavailable; never invent full-screen bounds. */
+			}
+			schedule();
+		};
+		const win = getCurrentWebviewWindow();
+		const subscriptions = [
+			win.onMoved(refresh),
+			win.onScaleChanged(refresh),
+			listen("activation-geometry-invalidated", refresh),
+			// Existing Native broadcast also covers WM_SETTINGCHANGE (work-area changes).
+			listen("system-accent-changed", refresh)
+		].map((subscription) => subscription.catch(() => () => {}));
+		window.addEventListener("resize", refresh);
+		const unwatchDpi = onPixelRatioChange(refresh);
+		const observer = new ResizeObserver(schedule);
+		observer.observe(anchor);
+		observer.observe(preview);
+		observer.observe(items);
+		if (dockRef.current) observer.observe(dockRef.current);
+		void refresh();
+		return () => {
+			disposed = true;
+			revision++;
+			cancelAnimationFrame(frame);
+			observer.disconnect();
+			unwatchDpi();
+			window.removeEventListener("resize", refresh);
+			subscriptions.forEach((subscription) => {
+				void subscription.then((unlisten) => unlisten()).catch(() => {});
+			});
+			refreshPreviewLayout.current = () => {};
+			previewArea.current = null;
+		};
+	}, [
+		previewData?.id,
+		previewData?.previews.length,
+		hoveredApp,
+		scale,
+		dockPreviewEnabled,
+		isDragging
+	]);
+
+	useEffect(() => () => cancelPreviewLeave(), []);
+	useEffect(() => {
+		cancelPreviewLeave();
+		if (!dockPreviewEnabled || isDragging || isHidden) isPreviewHoveredRef.current = false;
+		if (isHidden) setHoveredApp(null);
+	}, [hoveredApp, dockPreviewEnabled, isDragging, isHidden]);
+
 	useEffect(() => {
 		let cancelled = false;
 		let unavailableTimer: ReturnType<typeof setTimeout> | undefined;
 		if (previewTimerRef.current) clearTimeout(previewTimerRef.current);
-		isPreviewHoveredRef.current = false;
+		if (hoveredAppRef.current !== hoveredApp || isDragging) isPreviewHoveredRef.current = false;
 		hoveredAppRef.current = hoveredApp;
+		loadVisiblePreviews.current = () => {};
+		pumpPreviewCaptures.current = () => {};
+		let previewFrame = 0;
+		if (!dockPreviewEnabled || isDragging || isHidden) {
+			setPreviewData(null);
+			return;
+		}
 
 		if (!hoveredApp) {
 			const timer = setTimeout(() => setPreviewData(null), 100);
@@ -1274,14 +1529,21 @@ const Dock = memo(function Dock() {
 			const app = dockItems.find((a) => itemKey(a) === hoveredApp);
 			if (app && app.is_running && !app.is_background) {
 				const hwndsToCapture = app.all_hwnds || (app.hwnd ? [[app.hwnd, app.name]] : []);
+				if (!hwndsToCapture.length) {
+					setPreviewData(null);
+					return;
+				}
 
 				previewTimerRef.current = setTimeout(() => {
 					const id = itemKey(app);
 					if (hoveredAppRef.current !== id) return;
-					setPreviewData({
+					setPreviewData((previous) => ({
 						id,
-						previews: hwndsToCapture.map(([hwnd, title]) => ({ hwnd, title, image: "" }))
-					});
+						previews: reconcilePreviewWindows(
+							previous?.id === id ? previous.previews : [],
+							hwndsToCapture as [number, string][]
+						)
+					}));
 					unavailableTimer = setTimeout(() => {
 						if (cancelled || hoveredAppRef.current !== id) return;
 						setPreviewData((current) =>
@@ -1315,16 +1577,34 @@ const Dock = memo(function Dock() {
 						);
 					};
 					const captureQueue: number[] = [];
-					let activeCaptures = 0;
+
 					const pumpCaptures = () => {
+						if (previewRef.current?.dataset.previewSpatial !== "ready") return;
 						while (
-							activeCaptures < 3 &&
+							previewCaptureSlots.current < 3 &&
 							captureQueue.length &&
 							!cancelled &&
 							hoveredAppRef.current === id
 						) {
 							const hwnd = captureQueue.shift()!;
-							activeCaptures++;
+							const card = previewRef.current?.querySelector<HTMLElement>(
+								`[data-preview-hwnd="${hwnd}"]`
+							);
+							const viewport = card?.closest(".preview-items");
+							const box = card?.getBoundingClientRect(),
+								visible = viewport?.getBoundingClientRect();
+							if (
+								!box ||
+								!visible ||
+								box.bottom <= visible.top ||
+								box.top >= visible.bottom ||
+								box.right <= visible.left ||
+								box.left >= visible.right
+							) {
+								requested.delete(hwnd);
+								continue;
+							}
+							previewCaptureSlots.current++;
 							void invoke<[string, number] | null>("capture_window_thumbnail", {
 								hwnd,
 								maxWidth: 320,
@@ -1333,26 +1613,53 @@ const Dock = memo(function Dock() {
 								.then((result) => update(hwnd, result?.[0] ?? null))
 								.catch(() => update(hwnd, null))
 								.finally(() => {
-									activeCaptures--;
-									pumpCaptures();
+									previewCaptureSlots.current--;
+									pumpPreviewCaptures.current();
 								});
 						}
 					};
-					for (const [hwnd] of hwndsToCapture) {
-						void invoke<[string, number] | null>("get_cached_window_thumbnail", { hwnd })
-							.then((cached) => {
-								if (cancelled || hoveredAppRef.current !== id) return;
-								if (cached) update(hwnd, cached[0]);
-								if (!cached || Date.now() - cached[1] >= 1500) {
+					pumpPreviewCaptures.current = pumpCaptures;
+					const requested = new Set<number>();
+					const requestVisible = () => {
+						if (cancelled || hoveredAppRef.current !== id) return;
+						const viewport = previewRef.current?.querySelector<HTMLElement>(".preview-items");
+						if (
+							!viewport ||
+							viewport.closest<HTMLElement>(".preview-tooltip")?.dataset.previewSpatial !== "ready"
+						)
+							return;
+						const visible = viewport.getBoundingClientRect();
+						for (const card of viewport.querySelectorAll<HTMLElement>("[data-preview-hwnd]")) {
+							const box = card.getBoundingClientRect();
+							if (
+								box.bottom <= visible.top ||
+								box.top >= visible.bottom ||
+								box.right <= visible.left ||
+								box.left >= visible.right
+							)
+								continue;
+							const hwnd = Number(card.dataset.previewHwnd);
+							if (requested.has(hwnd)) continue;
+							requested.add(hwnd);
+							void invoke<[string, number] | null>("get_cached_window_thumbnail", { hwnd })
+								.then((cached) => {
+									if (cancelled || hoveredAppRef.current !== id) return;
+									if (cached) update(hwnd, cached[0]);
+									if (!cached || Date.now() - cached[1] >= 1500) {
+										captureQueue.push(hwnd);
+										pumpCaptures();
+									}
+								})
+								.catch(() => {
+									if (cancelled || hoveredAppRef.current !== id) return;
 									captureQueue.push(hwnd);
 									pumpCaptures();
-								}
-							})
-							.catch(() => {
-								captureQueue.push(hwnd);
-								pumpCaptures();
-							});
-					}
+								});
+						}
+						pumpCaptures();
+					};
+					loadVisiblePreviews.current = requestVisible;
+					previewFrame = requestAnimationFrame(requestVisible);
 				}, 40);
 			} else {
 				setPreviewData(null);
@@ -1363,8 +1670,11 @@ const Dock = memo(function Dock() {
 			cancelled = true;
 			if (previewTimerRef.current) clearTimeout(previewTimerRef.current);
 			if (unavailableTimer) clearTimeout(unavailableTimer);
+			cancelAnimationFrame(previewFrame);
+			loadVisiblePreviews.current = () => {};
+			pumpPreviewCaptures.current = () => {};
 		};
-	}, [hoveredApp, isDragging, dockItems]);
+	}, [hoveredApp, isDragging, dockItems, dockPreviewEnabled, isHidden]);
 
 	const iconVariants = {
 		idle: { y: 0, scale: 1 },
@@ -1414,7 +1724,11 @@ const Dock = memo(function Dock() {
 	);
 
 	return (
-		<div className={`dock-container ${isDragging ? "dragging" : ""}`} onClick={closeMenu}>
+		<div
+			ref={dockContainerRef}
+			className={`dock-container ${isDragging ? "dragging" : ""}`}
+			onClick={closeMenu}
+		>
 			<div
 				style={{
 					width: "100%",
@@ -1426,12 +1740,14 @@ const Dock = memo(function Dock() {
 			>
 				<motion.div
 					ref={dockRef}
+					onAnimationComplete={() => refreshPreviewLayout.current()}
+					onLayoutAnimationComplete={() => refreshPreviewLayout.current()}
 					layout
 					className={`dock ${isExpanded && isVisible ? "dock-expanded" : ""} ${isImpacted && !isExpanded && !isHidden ? "dock-impacted" : ""} ${dockIconOnly ? "dock-icon-only" : ""} ${isAdaptive ? "dock-adaptive" : ""}`}
 					onMouseEnter={() => setIsDockHovered(true)}
 					onMouseLeave={() => {
 						setIsDockHovered(false);
-						setHoveredApp(null);
+						leavePreviewApp();
 						setPressedApp(null);
 					}}
 					initial={{
@@ -1637,75 +1953,105 @@ const Dock = memo(function Dock() {
 												animate={ITEM_ANIMATE}
 												exit={ITEM_EXIT}
 												transition={ITEM_ENTRY_TRANSITION}
-												onMouseEnter={() => setHoveredApp(itemKey(app))}
+												data-preview-anchor={itemKey(app)}
+												onAnimationComplete={() => refreshPreviewLayout.current()}
+												onLayoutAnimationComplete={() => refreshPreviewLayout.current()}
+												onMouseEnter={() => enterPreviewApp(itemKey(app))}
 												onMouseLeave={() => {
 													if (!isPreviewHoveredRef.current) {
-														setHoveredApp(null);
+														leavePreviewApp();
 														setPressedApp(null);
 													}
 												}}
 											>
-												<AnimatePresence>
-													{dockPreviewEnabled &&
-														previewData &&
-														previewData.id === itemKey(app) &&
-														hoveredApp === itemKey(app) && (
-															<motion.div
-																className={`preview-tooltip ${previewData.previews.length > 1 ? "multi" : ""}`}
-																initial={{ opacity: 0, y: 10, scale: 0.95 }}
-																animate={{ opacity: 1, y: 0, scale: 1 }}
-																exit={{ opacity: 0, scale: 0.95 }}
-																transition={{ duration: 0.15 }}
-																onMouseEnter={() => {
-																	isPreviewHoveredRef.current = true;
-																}}
-																onMouseLeave={() => {
-																	isPreviewHoveredRef.current = false;
-																	setHoveredApp(null);
-																	setPressedApp(null);
-																}}
-															>
-																<div className="preview-items">
-																	{previewData.previews.map((prev, idx) => (
+												{dockContainerRef.current &&
+													createPortal(
+														<AnimatePresence>
+															{dockPreviewEnabled &&
+																!isHidden &&
+																isVisible &&
+																previewData &&
+																previewData.id === itemKey(app) &&
+																hoveredApp === itemKey(app) && (
+																	<motion.div
+																		ref={(node) => {
+																			if (!node) return;
+																			previewRef.current = node;
+																			return () => {
+																				if (previewRef.current === node) previewRef.current = null;
+																			};
+																		}}
+																		data-preview-id={itemKey(app)}
+																		className={`preview-tooltip ${previewData.previews.length > 1 ? "multi" : ""}`}
+																		data-preview-spatial="pending"
+																		onAnimationComplete={() => refreshPreviewLayout.current()}
+																		initial={{ opacity: 0, y: 10, scale: 0.95 }}
+																		animate={{ opacity: 1, y: 0, scale: 1 }}
+																		exit={{ opacity: 0, scale: 0.95 }}
+																		transition={{ duration: 0.15 }}
+																		onMouseEnter={() => {
+																			if (hoveredAppRef.current !== itemKey(app)) return;
+																			isPreviewHoveredRef.current = true;
+																			enterPreviewApp(itemKey(app));
+																		}}
+																		onMouseLeave={() => {
+																			if (hoveredAppRef.current !== itemKey(app)) return;
+																			isPreviewHoveredRef.current = false;
+																			leavePreviewApp();
+																			setPressedApp(null);
+																		}}
+																	>
 																		<div
-																			key={prev.hwnd}
-																			className="preview-item"
-																			onClick={() => invoke("focus_window", { hwnd: prev.hwnd })}
+																			className="preview-items"
+																			onScroll={() => loadVisiblePreviews.current()}
 																		>
-																			{prev.image ? (
-																				<img src={prev.image} alt={`Preview ${idx}`} />
-																			) : (
-																				<div className="preview-placeholder">
-																					{prev.unavailable
-																						? "Preview unavailable"
-																						: "Loading preview…"}
-																				</div>
-																			)}
-																			<div className="preview-label">{prev.title || app.name}</div>
-																			<button
-																				className="preview-close-btn"
-																				onClick={(e) => handleClosePreview(e, prev.hwnd)}
-																				title="Close Window"
-																			>
-																				<svg
-																					width="10"
-																					height="10"
-																					viewBox="0 0 24 24"
-																					fill="none"
-																					stroke="currentColor"
-																					strokeWidth="3"
-																					strokeLinecap="round"
+																			{previewData.previews.map((prev, idx) => (
+																				<div
+																					key={prev.hwnd}
+																					className="preview-item"
+																					data-preview-hwnd={prev.hwnd}
+																					onClick={() =>
+																						invoke("focus_window", { hwnd: prev.hwnd })
+																					}
 																				>
-																					<line x1="18" y1="6" x2="6" y2="18"></line>
-																					<line x1="6" y1="6" x2="18" y2="18"></line>
-																				</svg>
-																			</button>
+																					{prev.image ? (
+																						<img src={prev.image} alt={`Preview ${idx}`} />
+																					) : (
+																						<div className="preview-placeholder">
+																							{prev.unavailable
+																								? "Preview unavailable"
+																								: "Loading preview…"}
+																						</div>
+																					)}
+																					<div className="preview-label">
+																						{prev.title || app.name}
+																					</div>
+																					<button
+																						className="preview-close-btn"
+																						onClick={(e) => handleClosePreview(e, prev.hwnd)}
+																						title="Close Window"
+																					>
+																						<svg
+																							width="10"
+																							height="10"
+																							viewBox="0 0 24 24"
+																							fill="none"
+																							stroke="currentColor"
+																							strokeWidth="3"
+																							strokeLinecap="round"
+																						>
+																							<line x1="18" y1="6" x2="6" y2="18"></line>
+																							<line x1="6" y1="6" x2="18" y2="18"></line>
+																						</svg>
+																					</button>
+																				</div>
+																			))}
 																		</div>
-																	))}
-																</div>
-															</motion.div>
-														)}
-												</AnimatePresence>
+																	</motion.div>
+																)}
+														</AnimatePresence>,
+														dockContainerRef.current
+													)}
 
 												{/* Fallback to text tooltip if previews are disabled, app isn't running, or preview failed to load */}
 												{(!dockPreviewEnabled ||
@@ -1802,10 +2148,13 @@ const Dock = memo(function Dock() {
 										exit={{ opacity: 0, scale: 0, transition: { duration: 0.12 } }}
 										className="dock-icon-wrapper"
 										onContextMenu={(e) => handleContextMenu(e, app)}
-										onMouseEnter={() => setHoveredApp(itemKey(app))}
+										data-preview-anchor={itemKey(app)}
+										onAnimationComplete={() => refreshPreviewLayout.current()}
+										onLayoutAnimationComplete={() => refreshPreviewLayout.current()}
+										onMouseEnter={() => enterPreviewApp(itemKey(app))}
 										onMouseLeave={() => {
 											if (!isPreviewHoveredRef.current) {
-												setHoveredApp(null);
+												leavePreviewApp();
 												setPressedApp(null);
 											}
 										}}
@@ -1818,67 +2167,90 @@ const Dock = memo(function Dock() {
 											handleAppClick(app);
 										}}
 									>
-										<AnimatePresence>
-											{dockPreviewEnabled &&
-												previewData &&
-												previewData.id === itemKey(app) &&
-												hoveredApp === itemKey(app) && (
-													<motion.div
-														className={`preview-tooltip ${previewData.previews.length > 1 ? "multi" : ""}`}
-														initial={{ opacity: 0, y: 10, scale: 0.95 }}
-														animate={{ opacity: 1, y: 0, scale: 1 }}
-														exit={{ opacity: 0, scale: 0.95 }}
-														transition={{ duration: 0.15 }}
-														onMouseEnter={() => {
-															isPreviewHoveredRef.current = true;
-														}}
-														onMouseLeave={() => {
-															isPreviewHoveredRef.current = false;
-															setHoveredApp(null);
-															setPressedApp(null);
-														}}
-													>
-														<div className="preview-items">
-															{previewData.previews.map((prev, idx) => (
+										{dockContainerRef.current &&
+											createPortal(
+												<AnimatePresence>
+													{dockPreviewEnabled &&
+														!isHidden &&
+														isVisible &&
+														previewData &&
+														previewData.id === itemKey(app) &&
+														hoveredApp === itemKey(app) && (
+															<motion.div
+																ref={(node) => {
+																	if (!node) return;
+																	previewRef.current = node;
+																	return () => {
+																		if (previewRef.current === node) previewRef.current = null;
+																	};
+																}}
+																data-preview-id={itemKey(app)}
+																className={`preview-tooltip ${previewData.previews.length > 1 ? "multi" : ""}`}
+																data-preview-spatial="pending"
+																onAnimationComplete={() => refreshPreviewLayout.current()}
+																initial={{ opacity: 0, y: 10, scale: 0.95 }}
+																animate={{ opacity: 1, y: 0, scale: 1 }}
+																exit={{ opacity: 0, scale: 0.95 }}
+																transition={{ duration: 0.15 }}
+																onMouseEnter={() => {
+																	if (hoveredAppRef.current !== itemKey(app)) return;
+																	isPreviewHoveredRef.current = true;
+																	enterPreviewApp(itemKey(app));
+																}}
+																onMouseLeave={() => {
+																	if (hoveredAppRef.current !== itemKey(app)) return;
+																	isPreviewHoveredRef.current = false;
+																	leavePreviewApp();
+																	setPressedApp(null);
+																}}
+															>
 																<div
-																	key={prev.hwnd}
-																	className="preview-item"
-																	onClick={() => invoke("focus_window", { hwnd: prev.hwnd })}
+																	className="preview-items"
+																	onScroll={() => loadVisiblePreviews.current()}
 																>
-																	{prev.image ? (
-																		<img src={prev.image} alt={`Preview ${idx}`} />
-																	) : (
-																		<div className="preview-placeholder">
-																			{prev.unavailable
-																				? "Preview unavailable"
-																				: "Loading preview…"}
-																		</div>
-																	)}
-																	<div className="preview-label">{prev.title || app.name}</div>
-																	<button
-																		className="preview-close-btn"
-																		onClick={(e) => handleClosePreview(e, prev.hwnd)}
-																		title="Close Window"
-																	>
-																		<svg
-																			width="10"
-																			height="10"
-																			viewBox="0 0 24 24"
-																			fill="none"
-																			stroke="currentColor"
-																			strokeWidth="3"
-																			strokeLinecap="round"
+																	{previewData.previews.map((prev, idx) => (
+																		<div
+																			key={prev.hwnd}
+																			className="preview-item"
+																			data-preview-hwnd={prev.hwnd}
+																			onClick={() => invoke("focus_window", { hwnd: prev.hwnd })}
 																		>
-																			<line x1="18" y1="6" x2="6" y2="18"></line>
-																			<line x1="6" y1="6" x2="18" y2="18"></line>
-																		</svg>
-																	</button>
+																			{prev.image ? (
+																				<img src={prev.image} alt={`Preview ${idx}`} />
+																			) : (
+																				<div className="preview-placeholder">
+																					{prev.unavailable
+																						? "Preview unavailable"
+																						: "Loading preview…"}
+																				</div>
+																			)}
+																			<div className="preview-label">{prev.title || app.name}</div>
+																			<button
+																				className="preview-close-btn"
+																				onClick={(e) => handleClosePreview(e, prev.hwnd)}
+																				title="Close Window"
+																			>
+																				<svg
+																					width="10"
+																					height="10"
+																					viewBox="0 0 24 24"
+																					fill="none"
+																					stroke="currentColor"
+																					strokeWidth="3"
+																					strokeLinecap="round"
+																				>
+																					<line x1="18" y1="6" x2="6" y2="18"></line>
+																					<line x1="6" y1="6" x2="18" y2="18"></line>
+																				</svg>
+																			</button>
+																		</div>
+																	))}
 																</div>
-															))}
-														</div>
-													</motion.div>
-												)}
-										</AnimatePresence>
+															</motion.div>
+														)}
+												</AnimatePresence>,
+												dockContainerRef.current
+											)}
 										{(!dockPreviewEnabled ||
 											(dockPreviewEnabled && hoveredApp === itemKey(app) && !previewData)) && (
 											<div className="tooltip">{app.name}</div>
@@ -2324,6 +2696,13 @@ function AddAppPopup({
 	const inputRef = useRef<HTMLInputElement>(null);
 	const listRef = useRef<HTMLDivElement>(null);
 	const mountedRef = useRef(false);
+	const actionTakenRef = useRef(false);
+	const chooseApp = (app: AppInfo) => {
+		if (actionTakenRef.current) return;
+		actionTakenRef.current = true;
+		if (pinned.some((p) => isSameApp(p, app))) onClose();
+		else onAdd(app);
+	};
 
 	useEffect(() => {
 		const timer = setTimeout(() => setDebouncedSearch(search), 150);
@@ -2421,7 +2800,9 @@ function AddAppPopup({
 
 	useEffect(() => {
 		const handleKeyDown = (e: KeyboardEvent) => {
-			if (e.key === "Escape") {
+			if (isComposing(e)) return;
+			if (isActionKey(e, "Escape")) {
+				e.preventDefault();
 				onClose();
 				return;
 			}
@@ -2431,13 +2812,11 @@ function AddAppPopup({
 			} else if (e.key === "ArrowUp") {
 				e.preventDefault();
 				setSelectedIndex((i) => Math.max(i - 1, 0));
-			} else if (e.key === "Enter") {
+			} else if (isActionKey(e, "Enter")) {
 				e.preventDefault();
 				const target = flat[selectedIndex];
 				if (!target) return;
-				// Already on the dock: just dismiss, never pin twice.
-				if (pinned.some((p) => isSameApp(p, target))) onClose();
-				else onAdd(target);
+				chooseApp(target);
 			}
 		};
 		const handleMouseDown = (e: MouseEvent) => {
@@ -2521,6 +2900,7 @@ function AddAppPopup({
 						type="text"
 						className="popup-search-input"
 						placeholder="Search apps..."
+						aria-label="Search apps to pin"
 						value={search}
 						onChange={(e) => setSearch(e.target.value)}
 					/>
@@ -2548,7 +2928,7 @@ function AddAppPopup({
 											key={`${app.path}::${app.name}`}
 											data-idx={gi}
 											className={`popup-app-row${gi === selectedIndex ? " selected" : ""}${alreadyPinned ? " is-pinned" : ""}`}
-											onClick={() => (alreadyPinned ? onClose() : onAdd(app))}
+											onClick={() => chooseApp(app)}
 											onMouseEnter={() => setSelectedIndex(gi)}
 										>
 											<div className="popup-app-icon">

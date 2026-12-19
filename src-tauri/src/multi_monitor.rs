@@ -44,7 +44,7 @@ impl DockEdgeDwell {
             if now - self.entered_ms >= delay {
                 self.armed = true;
             }
-        } else if !in_release || now - self.last_contact_ms > 90 {
+        } else if !self.armed || !in_release || now - self.last_contact_ms > 90 {
             *self = Self::default();
         }
         self.armed && in_release
@@ -52,6 +52,63 @@ impl DockEdgeDwell {
 }
 static DOCK_EDGE_DWELLS: LazyLock<Mutex<HashMap<usize, DockEdgeDwell>>> =
     LazyLock::new(|| Mutex::new(HashMap::new()));
+static NOTCH_EDGE_DWELLS: LazyLock<Mutex<HashMap<usize, DockEdgeDwell>>> =
+    LazyLock::new(|| Mutex::new(HashMap::new()));
+
+pub fn reset_pending_edges() {
+    NOTCH_EDGE_DWELLS.lock().unwrap_or_else(|e| e.into_inner()).clear();
+    DOCK_EDGE_DWELLS.lock().unwrap_or_else(|e| e.into_inner()).clear();
+}
+
+pub fn reset_edge_dwell(window_label: &str) {
+    for kind in ["main", "dock"] {
+        let index = if window_label == format!("{kind}-secondary") {
+            Some(2)
+        } else {
+            window_label
+                .strip_prefix(&format!("{kind}-display-"))
+                .and_then(|s| s.parse::<usize>().ok())
+        };
+        if let Some(index) = index {
+            let states = if kind == "main" {
+                &NOTCH_EDGE_DWELLS
+            } else {
+                &DOCK_EDGE_DWELLS
+            };
+            states
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .remove(&index);
+        }
+    }
+}
+
+fn notch_edge_hover(
+    app: &AppHandle,
+    index: usize,
+    cursor: windows::Win32::Foundation::POINT,
+    bounds: MonitorBounds,
+    now: i64,
+) -> bool {
+    let name = label("main", index);
+    let inside = !crate::services::capture_ui_active()
+        && crate::activation::contains(app, &name, cursor.x, cursor.y);
+    let dpi = app
+        .get_webview_window(&name)
+        .and_then(|w| w.scale_factor().ok())
+        .unwrap_or(1.0);
+    let within = inside && cursor.y >= bounds.1 && cursor.y < bounds.1 + (8.0 * dpi).ceil() as i32;
+    let delay = crate::utils::get_setting_str(app, "bloom-notch-edge-delay")
+        .and_then(|s| s.parse::<i64>().ok())
+        .unwrap_or(200)
+        .clamp(0, 2000);
+    NOTCH_EDGE_DWELLS
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .entry(index)
+        .or_default()
+        .update(within, within, now, delay)
+}
 static OTHER_OVERLAY_HOVERS: LazyLock<Mutex<HashMap<usize, (bool, bool)>>> =
     LazyLock::new(|| Mutex::new(HashMap::new()));
 type MonitorBounds = (i32, i32, i32, i32);
@@ -88,10 +145,7 @@ pub fn update_cursor(app: &AppHandle, cursor: windows::Win32::Foundation::POINT,
         return;
     };
     let within = cursor.x >= x && cursor.x < x + width;
-    let top = within
-        && app.get_webview_window("main-secondary").is_some()
-        && cursor.y >= y
-        && cursor.y <= y + 8;
+    let top = notch_edge_hover(app, 2, cursor, (x, y, width, height), now);
     let secondary_dock = app.get_webview_window("dock-secondary");
     let bottom = dock_edge_hover(
         app,
@@ -131,11 +185,13 @@ pub fn update_cursor(app: &AppHandle, cursor: windows::Win32::Foundation::POINT,
 
 /// Finish a pending dwell while the cursor is stationary on another monitor.
 pub fn dock_edge_pending() -> bool {
-    DOCK_EDGE_DWELLS.lock().is_ok_and(|states| {
-        states
-            .values()
-            .any(|state| state.entered_ms != 0 && !state.armed)
-    })
+    let pending = |states: &HashMap<usize, DockEdgeDwell>| {
+        states.values().any(|s| s.entered_ms != 0 && !s.armed)
+    };
+    NOTCH_EDGE_DWELLS
+        .lock()
+        .is_ok_and(|states| pending(&states))
+        || DOCK_EDGE_DWELLS.lock().is_ok_and(|states| pending(&states))
 }
 
 fn dock_edge_hover(
@@ -155,7 +211,10 @@ fn dock_edge_hover(
         return false;
     }
     let (x, y, width, height) = bounds;
-    let within_x = cursor.x >= x && cursor.x < x + width;
+    let within_x = cursor.x >= x
+        && cursor.x < x + width
+        && !crate::services::capture_ui_active()
+        && crate::activation::contains(app, &label("dock", index), cursor.x, cursor.y);
     let distance = y + height - 1 - cursor.y;
     let band = (16.0 * scale).round() as i32;
     let release = (24.0 * scale).round() as i32;
@@ -190,10 +249,7 @@ fn update_other_display_cursor(
         crate::utils::get_setting_str(app, "bloom-volume-side").as_deref() == Some("right");
     for (index, (x, y, width, height)) in bounds {
         let within = cursor.x >= x && cursor.x < x + width;
-        let top = within
-            && app.get_webview_window(&label("main", index)).is_some()
-            && cursor.y >= y
-            && cursor.y <= y + 8;
+        let top = notch_edge_hover(app, index, cursor, (x, y, width, height), now);
         let dock_window = app.get_webview_window(&label("dock", index));
         let bottom = dock_edge_hover(
             app,
@@ -236,30 +292,57 @@ fn update_other_display_cursor(
                 serde_json::json!({ "screen": index, "hovered": bottom }),
             );
         }
-        let overlay_enabled = app.get_webview_window(&label("overlay", index)).is_some();
+        let overlay_enabled = app.get_webview_window(&label("overlay", index)).is_some()
+            && !crate::services::capture_ui_active();
         let previous = overlay_hovers
             .get(&index)
             .copied()
             .unwrap_or((false, false));
-        let card_y = y + height / 2;
-        let in_card = cursor.y >= card_y - 110 && cursor.y <= card_y + 110;
+        let overlay_label = label("overlay", index);
+        let scale = crate::activation::hud_scale(app, &overlay_label, (x, y, width, height));
+        let card_height = (196.0 * scale) as i32;
+        let card_width = (42.0 * scale) as i32;
+        let card_top = y + (height - card_height) / 2;
+        let in_card = cursor.y >= card_top && cursor.y < card_top + card_height;
+        let left_edge = overlay_enabled
+            && crate::activation::hud_edge((x, y, width, height), cursor.x, cursor.y, scale, false);
+        let right_edge = overlay_enabled
+            && crate::activation::hud_edge((x, y, width, height), cursor.x, cursor.y, scale, true);
         let in_mixer =
             crate::services::volume_mixer_physical_rect_for(app, &label("overlay", index))
                 .is_some_and(|(mx, my, mw, mh)| {
                     cursor.x >= mx && cursor.x < mx + mw && cursor.y >= my && cursor.y < my + mh
                 });
-        let left = overlay_enabled
-            && cursor.y >= y
-            && cursor.y < y + height
-            && (cursor.x >= x && cursor.x <= x + 8
-                || in_mixer && !volume_on_right
-                || previous.0 && in_card && cursor.x <= x + 42 && cursor.x >= x);
-        let right = overlay_enabled
-            && cursor.y >= y
-            && cursor.y < y + height
-            && (cursor.x >= x + width - 8 && cursor.x < x + width
-                || in_mixer && volume_on_right
-                || previous.1 && in_card && cursor.x >= x + width - 42 && cursor.x < x + width);
+        let left_retained = in_mixer && !volume_on_right
+            || previous.0 && in_card && cursor.x >= x && cursor.x < x + card_width;
+        let right_retained = in_mixer && volume_on_right
+            || previous.1 && in_card && cursor.x >= x + width - card_width && cursor.x < x + width;
+        crate::activation::contact(
+            app,
+            &overlay_label,
+            false,
+            if volume_on_right {
+                "brightness"
+            } else {
+                "volume"
+            },
+            left_edge,
+            overlay_enabled && left_retained,
+        );
+        crate::activation::contact(
+            app,
+            &overlay_label,
+            true,
+            if volume_on_right {
+                "volume"
+            } else {
+                "brightness"
+            },
+            right_edge,
+            overlay_enabled && right_retained,
+        );
+        let left = overlay_enabled && (left_edge || left_retained);
+        let right = overlay_enabled && (right_edge || right_retained);
         overlay_hovers.insert(index, (left, right));
         if left != previous.0 {
             if left {
@@ -329,18 +412,60 @@ fn update_overlay_cursor(app: &AppHandle, cursor: windows::Win32::Foundation::PO
         .is_some_and(|(x, y, w, h)| {
             cursor.x >= x && cursor.x < x + w && cursor.y >= y && cursor.y < y + h
         });
-    let left_contact = inside
-        && (cursor.x <= left + 8
-            || (in_mixer && !volume_on_right)
+    let activation_scale =
+        crate::activation::hud_scale(app, "overlay-secondary", (left, top, width, height));
+    let left_edge = enabled
+        && crate::activation::hud_edge(
+            (left, top, width, height),
+            cursor.x,
+            cursor.y,
+            activation_scale,
+            false,
+        );
+    let right_edge = enabled
+        && crate::activation::hud_edge(
+            (left, top, width, height),
+            cursor.x,
+            cursor.y,
+            activation_scale,
+            true,
+        );
+    let left_retained = inside
+        && (in_mixer && !volume_on_right
             || SECONDARY_LEFT_HOVER.load(Ordering::Relaxed)
                 && over_card
-                && cursor.x <= left + card_width);
-    let right_contact = inside
-        && (cursor.x >= left + width - 8
-            || (in_mixer && volume_on_right)
+                && cursor.x < left + card_width);
+    let right_retained = inside
+        && (in_mixer && volume_on_right
             || SECONDARY_RIGHT_HOVER.load(Ordering::Relaxed)
                 && over_card
                 && cursor.x >= left + width - card_width);
+    crate::activation::contact(
+        app,
+        "overlay-secondary",
+        false,
+        if volume_on_right {
+            "brightness"
+        } else {
+            "volume"
+        },
+        left_edge,
+        left_retained,
+    );
+    crate::activation::contact(
+        app,
+        "overlay-secondary",
+        true,
+        if volume_on_right {
+            "volume"
+        } else {
+            "brightness"
+        },
+        right_edge,
+        right_retained,
+    );
+    let left_contact = left_edge || left_retained;
+    let right_contact = right_edge || right_retained;
     if left_contact {
         SECONDARY_LEFT_EXPIRY_MS.store(now + 500, Ordering::Relaxed);
     }
@@ -501,6 +626,7 @@ fn ensure_window(
         .map_err(|error| error.to_string())?
         .build()
         .map_err(|error| error.to_string())?;
+    crate::activation::watch(&window);
     // Window regions keep transparent areas click-through; painted controls on
     // the secondary display must remain interactive without the primary hook.
     let _ = window.set_ignore_cursor_events(false);
@@ -606,6 +732,7 @@ fn position(window: &WebviewWindow, monitor: &tauri::Monitor, notch: bool, mode:
 }
 
 fn remove(app: &AppHandle, label: &str) {
+    crate::activation::forget(app, label);
     if label == "dock-secondary" {
         if let Ok(mut rect) = crate::state::SECONDARY_DOCK_OVERLAP_RECT.lock() {
             *rect = None;
@@ -752,6 +879,10 @@ pub fn sync(app: &AppHandle) {
             remove(app, &overlay_label);
         }
     }
+    NOTCH_EDGE_DWELLS
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .retain(|index, _| *index <= all.len());
     // Remove windows from displays that were disconnected.
     for old_label in app.webview_windows().keys() {
         for kind in ["main", "dock", "overlay"] {
@@ -782,6 +913,7 @@ pub fn sync(app: &AppHandle) {
             }
         } else {
             if !PRIMARY_NOTCH_HIDDEN.swap(true, Ordering::Relaxed) {
+                crate::services::reset_activation_dwell("main");
                 crate::services::apply_main_appbar_mode(app, false);
             }
             let _ = main.hide();
@@ -798,6 +930,7 @@ pub fn sync(app: &AppHandle) {
                 }
             }
         } else if !PRIMARY_DOCK_HIDDEN.swap(true, Ordering::Relaxed) {
+            crate::services::reset_activation_dwell("dock");
             crate::services::disable_dock_appbar(dock);
         }
     }
@@ -828,16 +961,40 @@ mod tests {
     use super::{display_index_in_bounds, selected_from_setting, DockEdgeDwell};
 
     #[test]
-    fn dock_edge_waits_once_and_tolerates_small_cursor_jitter() {
+    fn pending_exit_cancels_but_confirmed_dock_retains_release_grace() {
         let mut dwell = DockEdgeDwell::default();
         assert!(!dwell.update(true, true, 1_000, 100));
         assert!(!dwell.update(false, true, 1_040, 100));
         assert!(!dwell.update(true, true, 1_080, 100));
-        assert!(dwell.update(true, true, 1_100, 100));
-        assert!(dwell.update(false, true, 1_140, 100));
-        assert!(!dwell.update(false, false, 1_141, 100));
-        assert!(!dwell.update(true, true, 1_150, 100));
-        assert!(dwell.update(true, true, 1_150, 0));
+        assert!(!dwell.update(true, true, 1_100, 100));
+        assert!(dwell.update(true, true, 1_180, 100));
+        assert!(dwell.update(false, true, 1_200, 100));
+        assert!(!dwell.update(false, false, 1_201, 100));
+        assert!(!dwell.update(true, true, 1_210, 100));
+        assert!(dwell.update(true, true, 1_210, 0));
+    }
+
+    #[test]
+    fn independent_pending_displays_and_disconnect_cancel_state() {
+        let mut states = std::collections::HashMap::<usize, DockEdgeDwell>::new();
+        assert!(!states.entry(2).or_default().update(true, true, 1000, 200));
+        assert!(!states.entry(3).or_default().update(true, true, 1100, 200));
+        assert!(states.get_mut(&2).unwrap().update(true, true, 1200, 200));
+        assert!(!states.get_mut(&3).unwrap().update(true, true, 1200, 200));
+        states.remove(&3);
+        assert!(!states.entry(3).or_default().update(true, true, 1400, 200));
+        assert!(!states.get_mut(&2).unwrap().update(false, false, 1400, 200));
+    }
+
+    #[test]
+    fn capture_transition_clears_pending_intent_on_every_display() {
+        super::NOTCH_EDGE_DWELLS.lock().unwrap().entry(2).or_default().update(true,true,1000,200);
+        super::DOCK_EDGE_DWELLS.lock().unwrap().entry(3).or_default().update(true,true,1000,100);
+        assert!(super::dock_edge_pending());
+        super::reset_pending_edges();
+        assert!(!super::dock_edge_pending());
+        assert!(super::NOTCH_EDGE_DWELLS.lock().unwrap().is_empty());
+        assert!(super::DOCK_EDGE_DWELLS.lock().unwrap().is_empty());
     }
 
     #[test]

@@ -1,0 +1,18 @@
+@import "./foundation.css";
+/* V2.2 compatibility names only. Values and light/dark resolution belong to foundation.css. */
+.bloom-design-system,
+.concept-lab {
+	--bn-surface: var(--ui-surface);
+	--bn-group: var(--ui-group);
+	--bn-text: var(--ui-text);
+	--bn-muted: var(--ui-helper);
+	--bn-line: var(--ui-border);
+	--bn-focus: var(--ui-accent);
+	--bn-danger: var(--ui-danger);
+	--bg-color: var(--bn-surface);
+	--group-bg: var(--bn-group);
+	--text-color: var(--bn-text);
+	--text-muted: var(--bn-muted);
+	color: var(--bn-text);
+	background: var(--bn-surface);
+}

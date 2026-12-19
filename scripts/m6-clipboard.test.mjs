@@ -103,8 +103,11 @@ test("UI has explicit privacy toggle, confirmation, undo, preview and IME-safe k
 		assert.ok(ui.includes(token));
 	const settings = read("src/settings/ClipboardSettings.tsx");
 	assert.match(settings, /checked=\{status\?\.enabled \?\? false\}/);
-	assert.match(settings, /لا يوجد كشف تلقائي/);
-	assert.match(settings, /لهذه الجلسة/);
+	const settingsText = settings.replace(/\s+/g, " ");
+	assert.match(settingsText, /Sensitive content is not detected automatically/);
+	assert.match(settingsText, /lasts only for this session/);
+	assert.match(settingsText, /does not clear the current Windows clipboard/);
+	assert.match(settingsText, /never history or pinned items/);
 });
 
 test("M6.1 persisted preference is boolean-only and never enables a new user", () => {

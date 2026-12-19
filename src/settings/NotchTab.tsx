@@ -17,6 +17,7 @@ import {
 	X
 } from "lucide-react";
 import { SettingRow } from "./SettingRow";
+import { isActionKey, isComposing } from "../keyboardInput";
 import { DisplaySelector } from "./DisplaySelector";
 import { StatusWidgetConfig } from "../components/StatusWidgetConfig";
 import type { WidgetConfig } from "./types";
@@ -30,6 +31,7 @@ const PANEL_CHOICES: readonly (readonly [NotchPanelChoice, string])[] = [
 ];
 
 interface NotchTabProps {
+	statusControls: React.ReactNode;
 	notchBatteryIndicator: boolean;
 	toggleNotchBatteryIndicator: () => void;
 	notchBatteryPercentage: boolean;
@@ -98,6 +100,7 @@ interface NotchTabProps {
 }
 
 export function NotchTab({
+	statusControls,
 	notchBatteryIndicator,
 	toggleNotchBatteryIndicator,
 	notchBatteryPercentage,
@@ -172,16 +175,38 @@ export function NotchTab({
 
 	return (
 		<>
-			<div className="setting-group-label">Notch</div>
+			<div className="setting-group-label">Behavior & displays</div>
 			<div className="setting-group">
-				<SettingRow icon={PanelTop} label="Keyboard language" desc="Show the active keyboard layout before the clock">
-					<label className="toggle-switch"><input type="checkbox" checked={keyboardIndicator} onChange={toggleKeyboardIndicator} /><span className="slider" /></label>
+				<SettingRow
+					icon={PanelTop}
+					label="Keyboard language"
+					desc="Show the active keyboard layout before the clock"
+				>
+					<label className="toggle-switch">
+						<input type="checkbox" checked={keyboardIndicator} onChange={toggleKeyboardIndicator} />
+						<span className="slider" />
+					</label>
 				</SettingRow>
 				<SettingRow icon={PanelTop} label="Displays" desc="Choose where to show the notch">
-					<DisplaySelector value={notchDisplays} onChange={setNotchDisplaysValue} label="Notch displays" />
+					<DisplaySelector
+						value={notchDisplays}
+						onChange={setNotchDisplaysValue}
+						label="Notch displays"
+					/>
 				</SettingRow>
-				<SettingRow icon={PanelTop} label="Hide in fullscreen" desc="Reveal at the top edge on the affected display">
-					<label className="toggle-switch"><input type="checkbox" checked={notchFullscreenAutoHide} onChange={toggleNotchFullscreenAutoHide} /><span className="slider"></span></label>
+				<SettingRow
+					icon={PanelTop}
+					label="Hide in fullscreen"
+					desc="Reveal at the top edge on the affected display"
+				>
+					<label className="toggle-switch">
+						<input
+							type="checkbox"
+							checked={notchFullscreenAutoHide}
+							onChange={toggleNotchFullscreenAutoHide}
+						/>
+						<span className="slider"></span>
+					</label>
 				</SettingRow>
 				<SettingRow icon={PanelTop} label="Notch Behavior" desc="Choose how the notch appears">
 					<select
@@ -216,26 +241,9 @@ export function NotchTab({
 						/>
 					</SettingRow>
 				)}
-
 			</div>
 
-			<div className="setting-group-label">Panel sizes</div>
-			<div className="setting-group">
-				{(["resting", "device", "music"] as NotchWidthMode[]).map((mode) => (
-					<SettingRow key={mode} icon={PanelTop} label={`${mode[0].toUpperCase() + mode.slice(1)} notch width`} desc={`${Math.round(notchWidths[mode] * 100)}% of normal width`}>
-						<input className="settings-slider" type="range" min="0.7" max="1.5" step="0.05" value={notchWidths[mode]}
-							onChange={(event) => handleNotchWidthChange(mode, Number(event.target.value))} aria-label={`${mode} notch width`} />
-					</SettingRow>
-				))}
-				{(["calendar", "command-center", "devices", "music"] as NotchCard[]).map((card) => (
-					<SettingRow key={card} icon={PanelTop} label={`${card === "command-center" ? "Command Center" : card[0].toUpperCase() + card.slice(1)} size`} desc={`${Math.round(notchCardScales[card] * 100)}% of normal size`}>
-						<input className="settings-slider" type="range" min="0.8" max="1.3" step="0.05" value={notchCardScales[card]} onChange={(event) => handleNotchCardScaleChange(card, Number(event.target.value))} aria-label={`${card} panel size`} />
-						<button className="scale-adjust-btn" type="button" onClick={() => handleNotchCardScaleChange(card, 1)} title={`Reset ${card} size`}>Reset</button>
-					</SettingRow>
-				))}
-			</div>
-
-			<div className="setting-group-label">Panels</div>
+			<div className="setting-group-label">Panels & opening</div>
 			<div className="setting-group">
 				<SettingRow icon={Calendar} label="Calendar & Timer" desc="Enable productivity split-view">
 					<label className="toggle-switch" title={lastPanelTitle(calendarEnabled)}>
@@ -279,7 +287,11 @@ export function NotchTab({
 					</SettingRow>
 				)}
 
-				<SettingRow icon={SlidersHorizontal} label="Command Center" desc="Quick toggles, Wi-Fi and Bluetooth">
+				<SettingRow
+					icon={SlidersHorizontal}
+					label="Command Center"
+					desc="Quick toggles, Wi-Fi and Bluetooth"
+				>
 					<label className="toggle-switch" title={lastPanelTitle(controlsPanelEnabled)}>
 						<input
 							type="checkbox"
@@ -313,13 +325,21 @@ export function NotchTab({
 					desc="Reopen the panel you last used; turn off to choose a fixed default"
 				>
 					<label className="toggle-switch">
-						<input type="checkbox" checked={notchRememberPanel} onChange={toggleNotchRememberPanel} />
+						<input
+							type="checkbox"
+							checked={notchRememberPanel}
+							onChange={toggleNotchRememberPanel}
+						/>
 						<span className="slider"></span>
 					</label>
 				</SettingRow>
 
 				{!notchRememberPanel && (
-					<SettingRow icon={PanelTop} label="Default Panel" desc="Open this panel when you click the notch">
+					<SettingRow
+						icon={PanelTop}
+						label="Default Panel"
+						desc="Open this panel when you click the notch"
+					>
 						<select
 							className="settings-select"
 							value={panelOn[notchDefaultPanel] ? notchDefaultPanel : firstPanelOn}
@@ -346,7 +366,9 @@ export function NotchTab({
 
 				{musicModeEnabled && (
 					<details className="settings-disclosure">
-						<summary>Music options <span>Layout and visual effects</span></summary>
+						<summary>
+							Music options <span>Layout and visual effects</span>
+						</summary>
 						<SettingRow
 							icon={Minimize2}
 							label="Compact Mode"
@@ -364,18 +386,20 @@ export function NotchTab({
 
 						<SettingRow icon={LayoutList} label="Media Layout" desc="Choose expanded player style">
 							<div className="unit-toggle-minimal wide">
-								<span
+								<button
+									type="button"
 									className={mediaLayout === "classic" ? "active" : ""}
 									onClick={() => toggleMediaLayout("classic")}
 								>
 									Classic
-								</span>
-								<span
+								</button>
+								<button
+									type="button"
 									className={mediaLayout === "compact" ? "active" : ""}
 									onClick={() => toggleMediaLayout("compact")}
 								>
 									Compact
-								</span>
+								</button>
 							</div>
 						</SettingRow>
 
@@ -409,22 +433,61 @@ export function NotchTab({
 				)}
 			</div>
 
-			<div className="setting-group-label">Shelf</div>
+			<div className="setting-group-label">Status & clock</div>
 			<div className="setting-group">
+				{statusControls}
 				<SettingRow
-					icon={Archive}
-					label="Keep Items"
-					desc="Keep shelf items after Bloom closes"
-					divider={false}
+					icon={BatteryFull}
+					label="Notch battery"
+					desc="Show the computer battery in the closed and open notch"
 				>
 					<label className="toggle-switch">
-						<input type="checkbox" checked={shelfPersist} onChange={toggleShelfPersist} />
-						<span className="slider"></span>
+						<input
+							type="checkbox"
+							checked={notchBatteryIndicator}
+							onChange={toggleNotchBatteryIndicator}
+						/>
+						<span className="slider" />
 					</label>
 				</SettingRow>
+				{notchBatteryIndicator && (
+					<SettingRow
+						icon={BatteryFull}
+						label="Battery percentage"
+						desc="Show the charge level beside the battery icon in both notch views"
+					>
+						<label className="toggle-switch">
+							<input
+								type="checkbox"
+								checked={notchBatteryPercentage}
+								onChange={toggleNotchBatteryPercentage}
+							/>
+							<span className="slider" />
+						</label>
+					</SettingRow>
+				)}
+				<SettingRow
+					icon={Bluetooth}
+					label="Connected Bluetooth icon"
+					desc="Show the icon only while a Bluetooth device is connected"
+				>
+					<label className="toggle-switch">
+						<input
+							type="checkbox"
+							checked={notchBluetoothIndicator}
+							onChange={toggleNotchBluetoothIndicator}
+						/>
+						<span className="slider" />
+					</label>
+				</SettingRow>
+				<details className="settings-disclosure settings-disclosure-standalone">
+					<summary>
+						Choose status widgets <span>Arrange what appears beside the clock</span>
+					</summary>
+					<StatusWidgetConfig value={statusWidgets} onChange={handleWidgetsChange} />
+				</details>
 			</div>
-
-			<div className="setting-group-label">Weather</div>
+			<div className="setting-group-label">Weather & location</div>
 			<div className="setting-group">
 				<SettingRow
 					icon={CloudSun}
@@ -432,10 +495,10 @@ export function NotchTab({
 					desc={cityName || "Auto-detect location"}
 				>
 					<div className="weather-controls">
-						<div className="unit-toggle-minimal" onClick={toggleTempUnit}>
+						<button type="button" className="unit-toggle-minimal" onClick={toggleTempUnit}>
 							<span className={!tempUnitFahrenheit ? "active" : ""}>C</span>
 							<span className={tempUnitFahrenheit ? "active" : ""}>F</span>
-						</div>
+						</button>
 						<label className="toggle-switch">
 							<input type="checkbox" checked={weatherEnabled} onChange={toggleWeather} />
 							<span className="slider"></span>
@@ -449,15 +512,17 @@ export function NotchTab({
 							<input
 								type="text"
 								placeholder="Search city..."
+								aria-label="Search city"
 								value={cityName}
 								onChange={(e) => setCityName(e.target.value)}
 								onFocus={() => citySearchResults.length > 0 && setShowCityDropdown(true)}
 								onKeyDown={(e) => {
-									if (e.key === "Enter" && citySearchResults.length > 0) {
+									if (isComposing(e)) return;
+									if (isActionKey(e, "Enter") && citySearchResults.length > 0) {
 										e.preventDefault();
 										selectCity(citySearchResults[0]);
 									}
-									if (e.key === "Escape") {
+									if (isActionKey(e, "Escape")) {
 										setShowCityDropdown(false);
 									}
 								}}
@@ -466,7 +531,7 @@ export function NotchTab({
 							{cityName && (
 								<button
 									className="city-clear-btn"
-									onMouseDown={(e) => {
+									onClick={(e) => {
 										e.preventDefault();
 										handleCityClear();
 									}}
@@ -497,24 +562,76 @@ export function NotchTab({
 				)}
 			</div>
 
-			<div className="setting-group-label">Widgets</div>
+			<div className="setting-group-label">Shelf</div>
 			<div className="setting-group">
-				<SettingRow icon={BatteryFull} label="Notch battery" desc="Show the computer battery in the closed and open notch">
-					<label className="toggle-switch"><input type="checkbox" checked={notchBatteryIndicator} onChange={toggleNotchBatteryIndicator} /><span className="slider" /></label>
+				<SettingRow
+					icon={Archive}
+					label="Keep Items"
+					desc="Keep shelf items after Bloom closes"
+					divider={false}
+				>
+					<label className="toggle-switch">
+						<input type="checkbox" checked={shelfPersist} onChange={toggleShelfPersist} />
+						<span className="slider"></span>
+					</label>
 				</SettingRow>
-				{notchBatteryIndicator && (
-					<SettingRow icon={BatteryFull} label="Battery percentage" desc="Show the charge level beside the battery icon in both notch views">
-						<label className="toggle-switch"><input type="checkbox" checked={notchBatteryPercentage} onChange={toggleNotchBatteryPercentage} /><span className="slider" /></label>
-					</SettingRow>
-				)}
-				<SettingRow icon={Bluetooth} label="Connected Bluetooth icon" desc="Show the icon only while a Bluetooth device is connected">
-					<label className="toggle-switch"><input type="checkbox" checked={notchBluetoothIndicator} onChange={toggleNotchBluetoothIndicator} /><span className="slider" /></label>
-				</SettingRow>
-				<details className="settings-disclosure settings-disclosure-standalone">
-					<summary>Choose status widgets <span>Arrange what appears beside the clock</span></summary>
-					<StatusWidgetConfig value={statusWidgets} onChange={handleWidgetsChange} />
-				</details>
 			</div>
+
+			<div className="setting-group-label">Size & layout</div>
+			<details className="settings-size-disclosure">
+				<summary>
+					<span className="settings-size-title">Advanced Size &amp; Layout</span>
+					<span className="settings-size-note">7 existing groups · widths and card sizes</span>
+				</summary>
+				<div className="setting-group">
+					{(["resting", "device", "music"] as NotchWidthMode[]).map((mode) => (
+						<SettingRow
+							key={mode}
+							icon={PanelTop}
+							label={`${mode[0].toUpperCase() + mode.slice(1)} notch width`}
+							desc={`${Math.round(notchWidths[mode] * 100)}% of normal width`}
+						>
+							<input
+								className="settings-slider"
+								type="range"
+								min="0.7"
+								max="1.5"
+								step="0.05"
+								value={notchWidths[mode]}
+								onChange={(event) => handleNotchWidthChange(mode, Number(event.target.value))}
+								aria-label={`${mode} notch width`}
+							/>
+						</SettingRow>
+					))}
+					{(["calendar", "command-center", "devices", "music"] as NotchCard[]).map((card) => (
+						<SettingRow
+							key={card}
+							icon={PanelTop}
+							label={`${card === "command-center" ? "Command Center" : card[0].toUpperCase() + card.slice(1)} size`}
+							desc={`${Math.round(notchCardScales[card] * 100)}% of normal size`}
+						>
+							<input
+								className="settings-slider"
+								type="range"
+								min="0.8"
+								max="1.3"
+								step="0.05"
+								value={notchCardScales[card]}
+								onChange={(event) => handleNotchCardScaleChange(card, Number(event.target.value))}
+								aria-label={`${card} panel size`}
+							/>
+							<button
+								className="scale-adjust-btn"
+								type="button"
+								onClick={() => handleNotchCardScaleChange(card, 1)}
+								title={`Reset ${card} size`}
+							>
+								Reset
+							</button>
+						</SettingRow>
+					))}
+				</div>
+			</details>
 		</>
 	);
 }

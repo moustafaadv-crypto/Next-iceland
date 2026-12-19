@@ -21,16 +21,17 @@ export function formatDuration(seconds: number): string {
 
 /**
  * The battery widget's tooltip: the taskbar battery icon's status line, then
- * what Windows' battery settings add. Until the details arrive (or on a
- * device that reports none), the status line comes from the webview's own
- * level and charging state.
+ * what Windows' battery settings add. The owner permits a measured browser
+ * fallback only after native presence was confirmed; unknown is never 100%.
  */
 export function batteryTooltip(
 	details: BatteryDetails | null,
-	fallback: { level: number; charging: boolean },
+	fallback: { level: number | null; charging: boolean },
 	energySaver: boolean
 ): string {
+	if (details?.present === false) return "No battery detected";
 	const percent = details?.percent ?? fallback.level;
+	if (percent === null) return "Battery information unavailable";
 	const charging = details ? details.charging : fallback.charging;
 	const pluggedIn = details ? details.plugged_in : fallback.charging;
 	const lines: string[] = [];

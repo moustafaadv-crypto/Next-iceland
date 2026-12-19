@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { isActionKey, isComposing } from "../keyboardInput";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import {
@@ -90,6 +91,7 @@ export function BluetoothPanel({ enabled, onToggle, onBack, onPinChange }: Bluet
 	const [nearby, setNearby] = useState<BtNearbyDevice[]>([]);
 	const [pairing, setPairing] = useState<string | null>(null);
 	const [prompt, setPrompt] = useState<BtPairingRequest | null>(null);
+	const answeredPrompt = useRef<BtPairingRequest | null>(null);
 	const [pin, setPin] = useState("");
 	// Bumped when a device's look is picked, so its row shows the new pick.
 	const [, setLooksVersion] = useState(0);
@@ -194,6 +196,8 @@ export function BluetoothPanel({ enabled, onToggle, onBack, onPinChange }: Bluet
 	};
 
 	const answer = (accept: boolean) => {
+		if (!prompt || answeredPrompt.current === prompt) return;
+		answeredPrompt.current = prompt;
 		invoke("bluetooth_pairing_respond", { accept, pin: accept ? pin : null }).catch(() => {});
 		setPrompt(null);
 	};
@@ -236,13 +240,15 @@ export function BluetoothPanel({ enabled, onToggle, onBack, onPinChange }: Bluet
 				<input
 					className="qp-input"
 					placeholder="PIN shown on the device"
+					aria-label="Bluetooth pairing PIN"
 					autoFocus
 					value={pin}
 					onChange={(e) => setPin(e.target.value)}
 					onKeyDown={(e) => {
 						e.stopPropagation();
-						if (e.key === "Enter" && pin) answer(true);
-						if (e.key === "Escape") answer(false);
+						if (isComposing(e)) return;
+						if (isActionKey(e, "Enter") && pin) { e.preventDefault(); answer(true); }
+						if (isActionKey(e, "Escape")) { e.preventDefault(); answer(false); }
 					}}
 				/>
 				<div className="qp-btn-row">

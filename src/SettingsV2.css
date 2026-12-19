@@ -1,0 +1,510 @@
+@import "./design-system/tokens.css";
+/* Settings-only refinements; native desktop surfaces retain their own styles. */
+.settings-container .settings-sidebar {
+	width: 184px;
+	padding: 12px 8px;
+	overflow: auto;
+}
+.settings-container .sidebar-tab {
+	min-height: 36px;
+	font-size: 12px;
+	border-radius: 8px;
+	gap: 9px;
+}
+.settings-container .sidebar-tab.active {
+	box-shadow: inset 3px 0 var(--bloom-accent, #007aff);
+	background: var(--group-bg);
+}
+.settings-container .sidebar-separator {
+	margin-top: 12px;
+	border-top: 1px solid var(--bloom-border);
+	padding-top: 12px;
+}
+.settings-container .settings-content {
+	min-width: 0;
+	padding: 18px 22px 28px;
+	overflow-x: hidden;
+}
+.settings-container .settings-page-heading h1 {
+	font-size: 24px;
+	line-height: 1.25;
+	font-weight: 650;
+	letter-spacing: -0.35px;
+}
+.settings-container .settings-page-heading p {
+	font-size: 12px;
+	line-height: 1.6;
+}
+.settings-container .setting-group-label {
+	font-size: 11px;
+	font-weight: 650;
+	letter-spacing: 0.15px;
+	margin: 20px 2px 8px;
+}
+.settings-container .setting-group > .setting-group-label {
+	padding: 12px 14px 0;
+}
+.settings-container .setting-item {
+	min-height: 58px;
+	padding: 12px 14px;
+	gap: 8px;
+}
+.settings-container .setting-info {
+	min-width: 0;
+	flex: 1;
+}
+.settings-container .setting-label {
+	font-size: 13.5px;
+	line-height: 1.45;
+	overflow-wrap: anywhere;
+}
+.settings-container .setting-desc {
+	font-size: 12px;
+	line-height: 1.5;
+	opacity: 1;
+	overflow-wrap: anywhere;
+}
+.settings-container button.setting-item {
+	width: 100%;
+	border: 0;
+	background: transparent;
+	color: inherit;
+	text-align: left;
+	font-family: inherit;
+	cursor: pointer;
+}
+.settings-container button.setting-item.danger {
+	color: #e55757;
+}
+.settings-container button.setting-item:hover {
+	background: var(--bloom-border);
+}
+.settings-container :is(button, input, select, summary, a):focus-visible {
+	outline: 2px solid var(--bloom-accent, #007aff);
+	outline-offset: 3px;
+}
+.settings-container .toggle-switch:focus-within .slider {
+	outline: 2px solid var(--bloom-accent, #007aff);
+	outline-offset: 3px;
+}
+.settings-container :disabled,
+.settings-container .toggle-switch:has(:disabled) {
+	opacity: 0.5;
+	cursor: not-allowed;
+}
+.settings-container .slider {
+	transition:
+		background-color 0.2s ease,
+		border-color 0.2s ease;
+}
+.settings-container .settings-select {
+	min-height: 32px;
+	font-size: 12px;
+	text-align: start;
+	padding: 5px 24px 5px 9px;
+	max-width: 210px;
+	appearance: auto;
+}
+.settings-container .feature-preview {
+	position: relative;
+	top: auto;
+	box-shadow: none;
+	margin-bottom: 14px;
+}
+.settings-container .feature-preview.collapsed {
+	padding: 10px 12px;
+}
+.settings-container .feature-preview.collapsed > :not(.feature-preview-heading) {
+	display: none;
+}
+.settings-container .feature-preview-heading h2 {
+	font-size: 12px;
+}
+.settings-section-jump {
+	display: flex;
+	gap: 10px;
+	align-items: center;
+	justify-content: flex-end;
+	font-size: 11.5px;
+	color: var(--text-muted);
+	margin-bottom: 12px;
+}
+.settings-section-jump select {
+	min-height: 30px;
+	max-width: 180px;
+	background: var(--group-bg);
+	color: var(--text-color);
+	border: 1px solid var(--bloom-border);
+	border-radius: 7px;
+	padding: 4px;
+}
+.settings-section-jump option {
+	background: var(--bloom-bg-expanded);
+	color: var(--bloom-text);
+}
+.settings-inline-error {
+	padding: 12px;
+	border: 1px solid #b96363;
+	border-radius: 8px;
+	font-size: 12px;
+	line-height: 1.6;
+}
+.settings-container [aria-label="Clipboard privacy"] {
+	line-height: 1.8;
+}
+.settings-container [aria-label="Clipboard privacy"] p {
+	font-size: 13px;
+	line-height: 1.85;
+	margin: 8px 0 14px;
+}
+.settings-container .clipboard-section-heading {
+	font-size: 14px;
+	margin: 0 0 10px;
+	font-weight: 650;
+}
+.settings-container #clipboard-warning {
+	border-inline-start: 2px solid #b48a41;
+	padding-inline-start: 10px;
+	color: var(--text-color);
+}
+.settings-inline-error button {
+	min-height: 32px;
+	font: 12px "Segoe UI";
+	border: 1px solid var(--bloom-border);
+	border-radius: 7px;
+	padding: 6px 12px;
+	background: var(--group-bg);
+	color: var(--text-color);
+	cursor: pointer;
+}
+.settings-container .unit-toggle-minimal button {
+	font: inherit;
+	color: inherit;
+	border: 0;
+	background: transparent;
+	padding: 4px 10px;
+	border-radius: 5px;
+	cursor: pointer;
+}
+.settings-container .unit-toggle-minimal button.active {
+	background: var(--bloom-border);
+}
+.settings-container button.unit-toggle-minimal {
+	border: 1px solid var(--bloom-border);
+	color: inherit;
+	font: inherit;
+}
+@media (max-width: 650px) {
+	.settings-container .settings-sidebar {
+		width: 148px;
+	}
+	.settings-container .settings-content {
+		padding: 16px;
+	}
+	.settings-container .setting-item {
+		flex-wrap: wrap;
+		row-gap: 10px;
+	}
+	.settings-container .setting-info {
+		min-width: 140px;
+	}
+	.settings-container .setting-item > :is(.settings-select, .settings-slider, .display-selector) {
+		margin-inline-start: 34px;
+		max-width: calc(100% - 34px);
+	}
+	.settings-container .hotkey-editor-controls {
+		flex-wrap: wrap;
+	}
+	.settings-container .hotkey-editor-controls input {
+		min-width: 0;
+		width: 100%;
+	}
+}
+@media (min-width: 900px) {
+	.settings-container .settings-content {
+		padding: 24px 30px;
+	}
+	.settings-container .setting-group,
+	.settings-container .settings-page-heading,
+	.settings-container .feature-preview {
+		max-width: 760px;
+	}
+}
+.settings-container [aria-label="Clipboard privacy"] p {
+	font-weight: 400;
+}
+.settings-container .widget-config-pool-chips button {
+	font: 11px "Segoe UI";
+	min-height: 28px;
+	background: var(--group-bg);
+	color: var(--text-color);
+	border: 1px solid var(--bloom-border);
+	border-radius: 5px;
+	margin: 4px 3px;
+}
+.settings-container .widget-pill-btn {
+	min-width: 22px;
+	min-height: 22px;
+}
+
+/* V04: compact hierarchy using the existing Settings tokens and control sizes. */
+.settings-container .setting-group-label {
+	text-transform: none;
+	color: var(--text-color);
+	display: flex;
+	align-items: center;
+	gap: 10px;
+}
+.settings-container .setting-group-label::after {
+	content: "";
+	height: 1px;
+	background: var(--bloom-border);
+	flex: 1;
+}
+.settings-container .sidebar-tab:not(:disabled) {
+	opacity: 1;
+	color: var(--text-muted);
+}
+.settings-container .sidebar-tab.active {
+	color: var(--text-color);
+}
+.settings-container .sidebar-tab.active .sidebar-tab-icon {
+	color: var(--bn-focus);
+}
+.settings-container .sidebar-separator {
+	position: relative;
+	border-top-color: transparent;
+}
+.settings-container .sidebar-separator::before {
+	content: "";
+	position: absolute;
+	left: 0;
+	right: 0;
+	top: 0;
+	height: 1px;
+	background: var(--bloom-border);
+	pointer-events: none;
+}
+.settings-container .setting-label {
+	font-weight: 550;
+}
+.settings-container
+	:is(.settings-select, .hotkey-editor-controls input, .manual-city-input input):not(:disabled) {
+	border-color: var(--bloom-border);
+	color: var(--text-color);
+	background: var(--group-bg);
+	font-weight: 500;
+}
+.settings-container input[type="checkbox"] {
+	accent-color: var(--bloom-accent);
+}
+.settings-container :is(.feature-preview-heading, .clipboard-section-heading) {
+	font-weight: 650;
+	letter-spacing: -0.1px;
+}
+.settings-container .hotkey-editor [role="status"] {
+	font-variant-numeric: tabular-nums;
+}
+.settings-container #clipboard-warning {
+	font-weight: 500;
+}
+.settings-container [aria-label="Clipboard privacy"] button {
+	font-weight: 600;
+}
+
+/* Same numbered monitor checkboxes, with wrapping labels rather than new display semantics. */
+.settings-container .display-selector {
+	max-width: 100%;
+	min-width: 0;
+}
+.settings-container .display-choice {
+	border: 1px solid var(--bloom-border);
+	background: var(--group-bg);
+	padding: 5px 7px;
+	border-radius: 6px;
+	max-width: 100%;
+	box-sizing: border-box;
+}
+.settings-container .display-choice:has(input:checked) {
+	border-color: var(--bloom-accent);
+}
+.settings-container .display-choice span {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	font-variant-numeric: tabular-nums;
+}
+.settings-container .display-choice span::before {
+	content: "";
+	width: 15px;
+	height: 10px;
+	border: 1.5px solid currentColor;
+	border-bottom-width: 3px;
+	opacity: 0.7;
+	flex: none;
+}
+.settings-container .display-choice:focus-within {
+	outline: 2px solid var(--bloom-accent);
+	outline-offset: 3px;
+}
+
+/* Disclosure is transient UI state; all seven sliders and four Reset handlers stay original. */
+.settings-container .settings-size-disclosure {
+	border: 1px solid var(--bloom-border);
+	border-radius: 12px;
+	background: var(--group-bg);
+	margin-bottom: 18px;
+}
+.settings-size-disclosure > summary {
+	position: relative;
+	padding: 12px 36px 12px 14px;
+	list-style: none;
+	cursor: pointer;
+	font-size: 13px;
+	font-weight: 600;
+	overflow-wrap: anywhere;
+}
+.settings-size-disclosure > summary::-webkit-details-marker {
+	display: none;
+}
+.settings-size-disclosure > summary::after {
+	content: "+";
+	position: absolute;
+	right: 14px;
+	top: 17px;
+	color: var(--text-muted);
+	font-size: 18px;
+	line-height: 1;
+}
+.settings-size-disclosure[open] > summary::after {
+	content: "−";
+}
+.settings-size-disclosure[open] > summary {
+	border-bottom: 1px solid var(--bloom-border);
+}
+.settings-size-title,
+.settings-size-note {
+	display: block;
+}
+.settings-size-note {
+	margin-top: 3px;
+	font-size: 11px;
+	font-weight: 400;
+	color: var(--text-muted);
+}
+.settings-size-disclosure > .setting-group {
+	border: 0;
+	border-radius: 0 0 12px 12px;
+}
+.settings-container .settings-size-disclosure > summary:focus-visible {
+	outline-offset: -3px;
+}
+/* V2.2: explicit content inheritance and opaque contrast floor for all theme tints. */
+.settings-container :is(.hotkey-editor, [aria-label="Clipboard privacy"]) {
+	color: var(--text-color);
+}
+.settings-container :is(.hotkey-editor p, [aria-label="Clipboard privacy"] p) {
+	opacity: 1;
+}
+.settings-container .sidebar-tab-icon {
+	color: var(--text-muted);
+	opacity: 1;
+}
+.settings-container :is(.title-text, .setting-desc, .settings-size-note) {
+	color: var(--text-muted);
+}
+.settings-container :is(button, input, select, summary, a):focus-visible {
+	outline-color: var(--bn-focus);
+}
+.settings-container .toggle-switch:focus-within .slider {
+	outline-color: var(--bn-focus);
+}
+.settings-container .slider {
+	border-color: var(--text-muted);
+}
+.settings-container input:checked + .slider {
+	background: var(--bn-focus);
+	border-color: var(--bn-focus);
+}
+.settings-container .slider::before {
+	box-sizing: border-box;
+	border: 1px solid var(--text-muted);
+}
+.settings-container input:checked + .slider::before {
+	background: var(--bn-surface);
+	border-color: var(--bn-surface);
+}
+.settings-container option {
+	background: var(--bn-surface);
+	color: var(--bn-text);
+}
+.settings-container .hotkey-editor {
+	padding: 12px 14px;
+}
+.settings-container .hotkey-editor button {
+	min-height: 32px;
+	background: var(--group-bg);
+}
+.settings-container .hotkey-editor-controls button {
+	background: var(--bn-focus);
+	color: var(--bn-surface);
+	border-color: transparent;
+	font-weight: 600;
+}
+.settings-container.bloom-design-system
+	:is(.settings-select, .settings-section-jump select, .hotkey-editor-controls input):not(
+		:disabled
+	) {
+	border-color: var(--ui-helper);
+}
+.settings-container .hotkey-diagnostics {
+	border-top: 1px solid var(--bn-line);
+	margin-top: 12px;
+	padding-top: 10px;
+}
+.settings-container .hotkey-diagnostics summary {
+	cursor: pointer;
+	color: var(--text-muted);
+}
+.settings-container .hotkey-diagnostics p {
+	font-variant-numeric: tabular-nums;
+}
+.settings-container [aria-label="Clipboard privacy"] {
+	padding: 14px;
+	margin-block: 16px;
+}
+.settings-container [aria-label="Clipboard privacy"] .setting-item {
+	padding-inline: 0;
+	align-items: center;
+}
+.settings-container [aria-label="Clipboard privacy"] .clipboard-section-heading:not(:first-child) {
+	margin-top: 20px;
+	padding-top: 14px;
+	border-top: 1px solid var(--bn-line);
+}
+.settings-container [aria-label="Clipboard privacy"] p {
+	font-size: 12px;
+	line-height: 1.65;
+}
+.settings-container #clipboard-warning {
+	border-color: var(--bn-focus);
+	padding: 8px 10px;
+	background: var(--group-bg);
+}
+.settings-container button.setting-item.danger {
+	color: var(--bn-danger);
+}
+.settings-container.bloom-design-system .setting-item.danger :is(.setting-label, .setting-icon-bg) {
+	color: var(--ui-danger);
+}
+.settings-container button:active:not(:disabled) {
+	filter: brightness(0.94);
+}
+@media (prefers-reduced-motion: reduce) {
+	.settings-container *,
+	.settings-container *::before,
+	.settings-container *::after {
+		transition-duration: 0s !important;
+		animation-duration: 0s !important;
+	}
+}

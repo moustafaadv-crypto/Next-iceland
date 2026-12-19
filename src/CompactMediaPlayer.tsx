@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback, useRef } from "react";
+import { useState, useEffect, useCallback, useRef, type ReactNode } from "react";
 import { motion, AnimatePresence, useAnimation } from "framer-motion";
 import { invoke } from "@tauri-apps/api/core";
 import { Visualizer } from "./App";
@@ -27,6 +27,7 @@ interface MediaInfo {
 }
 
 interface CompactMediaPlayerProps {
+	status?: ReactNode;
 	mediaInfo: MediaInfo;
 	albumArtUrl: string | null;
 	albumArtKey: number;
@@ -64,7 +65,9 @@ function TitleMarquee({ title }: { title: string }) {
 				setIsOverflowing(overflow);
 				if (overflow) {
 					const distance = textWidth - containerWidth;
-					setScrollDistance(distance);
+					setScrollDistance(
+						getComputedStyle(textRef.current).direction === "rtl" ? -distance : distance
+					);
 					setScrollDuration(Math.max(distance / MARQUEE_SPEED, MARQUEE_MIN_DURATION));
 				}
 			}
@@ -79,6 +82,8 @@ function TitleMarquee({ title }: { title: string }) {
 		<div ref={containerRef} className="cmp-marquee-wrap">
 			<span
 				ref={textRef}
+				dir="auto"
+				title={title}
 				className={`cmp-title ${isOverflowing ? "cmp-marquee" : ""}`}
 				style={
 					{
@@ -110,6 +115,7 @@ function formatRemaining(elapsed: number, duration: number): string {
 }
 
 export function CompactMediaPlayer({
+	status,
 	mediaInfo,
 	albumArtUrl,
 	albumArtKey,
@@ -226,11 +232,14 @@ export function CompactMediaPlayer({
 				</div>
 				<div className="cmp-track">
 					<TitleMarquee title={mediaInfo.title} />
-					<span className="cmp-artist">{mediaInfo.artist}</span>
+					<span className="cmp-artist" dir="auto" title={mediaInfo.artist}>
+						{mediaInfo.artist}
+					</span>
 				</div>
 				<div className="cmp-visualizer">
 					<Visualizer isPlaying={isPlaying} bars={5} height={16} />
 				</div>
+				{status}
 			</div>
 
 			{/* Row 2: Progress bar */}

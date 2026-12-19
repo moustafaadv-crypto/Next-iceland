@@ -1,5 +1,6 @@
 // Real React components against synthetic IPC only. Never accesses native clipboard/windows.
 import { mockIPC } from "@tauri-apps/api/mocks";
+import { invoke } from "@tauri-apps/api/core";
 import { emit } from "@tauri-apps/api/event";
 import { createRoot } from "react-dom/client";
 import { ClipboardSettings } from "../src/settings/ClipboardSettings";
@@ -241,6 +242,22 @@ async function run() {
 			const selected = search().getAttribute("aria-activedescendant");
 			rowAction(3, "تثبيت النص").click();
 			await wait(() => order()[0] === "clip-3", "actual Pin button moves item to top");
+			// Open/focus requests must not remount the existing Clipboard renderer.
+			const preservedSnapshot = JSON.stringify(snapshot());
+			const setSearch = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!;
+			setSearch.call(search(), "test");
+			search().dispatchEvent(new Event("input", { bubbles: true }));
+			await tick();
+			await invoke("clipboard_open");
+			await invoke("clipboard_open");
+			await tick();
+			check(
+				search().value === "test" && JSON.stringify(snapshot()) === preservedSnapshot,
+				"existing Clipboard search, pins and monitoring survive mock open/focus"
+			);
+			setSearch.call(search(), "");
+			search().dispatchEvent(new Event("input", { bubbles: true }));
+			await tick();
 			check(
 				search().getAttribute("aria-activedescendant") === selected,
 				"pin preserves keyboard selection identity"

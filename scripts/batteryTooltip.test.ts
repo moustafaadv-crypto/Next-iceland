@@ -14,6 +14,11 @@ const details = (overrides: Partial<BatteryDetails>): BatteryDetails => ({
 });
 
 describe("battery tooltip", () => {
+	test("unknown and absent data never render a default percentage", () => {
+		expect(batteryTooltip(null, { level: null, charging: false }, false)).toBe("Battery information unavailable");
+		expect(batteryTooltip(details({ present: false, percent: null }), { level: 100, charging: true }, false)).toBe("No battery detected");
+		expect(batteryTooltip(details({ percent: null }), { level: null, charging: false }, false)).toBe("Battery information unavailable");
+	});
 	test("formats durations like the taskbar", () => {
 		expect(formatDuration(45 * 60)).toBe("45 min");
 		expect(formatDuration(3600)).toBe("1 hr");

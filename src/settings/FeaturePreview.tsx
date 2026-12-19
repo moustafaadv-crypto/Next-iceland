@@ -26,17 +26,21 @@ import "../Dock.css";
 import "../Overlay.css";
 
 type Settings = ReturnType<typeof useSettings>;
-type Feature = "clock" | "battery" | "theme" | "resting" | "device" | "music" | "dock" | "volume" | "brightness";
+type Feature =
+	| "clock"
+	| "battery"
+	| "theme"
+	| "resting"
+	| "device"
+	| "music"
+	| "dock"
+	| "volume"
+	| "brightness";
 
-const FEATURES: Partial<Record<SettingsTab, { id: Feature; label: string; description: string }[]>> = {
-	general: [
-		{ id: "clock", label: "Clock", description: "Time format and update status as they appear in the notch." },
-		{
-			id: "battery",
-			label: "Battery alert",
-			description: "The alert threshold controls when the low-battery pulse appears."
-		}
-	],
+const FEATURES: Partial<
+	Record<SettingsTab, { id: Feature; label: string; description: string }[]>
+> = {
+	general: undefined,
 	appearance: [
 		{
 			id: "theme",
@@ -45,14 +49,36 @@ const FEATURES: Partial<Record<SettingsTab, { id: Feature; label: string; descri
 		}
 	],
 	notch: [
-		{ id: "resting", label: "Resting", description: "The same compact notch shown on your desktop." },
-		{ id: "device", label: "Device alert", description: "Bloom's USB alert wakes the notch, even when it was hidden." },
-		{ id: "music", label: "Music", description: "Music controls appear when a player is active." }
+		{
+			id: "resting",
+			label: "Resting",
+			description: "The same compact notch shown on your desktop."
+		},
+		{
+			id: "device",
+			label: "Device alert",
+			description: "Bloom's USB alert wakes the notch, even when it was hidden."
+		},
+		{ id: "music", label: "Music", description: "Music controls appear when a player is active." },
+		{ id: "clock", label: "Clock", description: "Time format as it appears in the notch." },
+		{
+			id: "battery",
+			label: "Battery alert",
+			description: "Preview the low-battery alert threshold."
+		}
 	],
 	dock: [{ id: "dock", label: "Dock", description: "The Bloom dock rises from the bottom edge." }],
 	overlays: [
-		{ id: "volume", label: "Volume", description: "Bloom's volume HUD slides in from the left edge." },
-		{ id: "brightness", label: "Brightness", description: "The brightness HUD appears on the right edge." }
+		{
+			id: "volume",
+			label: "Volume",
+			description: "Bloom's volume HUD slides in from the left edge."
+		},
+		{
+			id: "brightness",
+			label: "Brightness",
+			description: "The brightness HUD appears on the right edge."
+		}
 	]
 };
 
@@ -81,11 +107,12 @@ function NotchPreview({
 	const isBattery = feature === "battery";
 	const isMusic = feature === "music";
 	const visualizerEnabled =
-		(localStorage.getItem("bloom-media-visualizer-enabled") ?? localStorage.getItem("bloom-visualizer-enabled")) !==
-		"false";
+		(localStorage.getItem("bloom-media-visualizer-enabled") ??
+			localStorage.getItem("bloom-visualizer-enabled")) !== "false";
 	const albumArtEnabled = localStorage.getItem("bloom-media-album-art-enabled") !== "false";
 	const isPeek = feature === "resting" && settings.notchMode === "peek";
-	const widgets = feature === "resting" ? [...settings.statusWidgets.left, ...settings.statusWidgets.right] : [];
+	const widgets =
+		feature === "resting" ? [...settings.statusWidgets.left, ...settings.statusWidgets.right] : [];
 	const width = isDevice
 		? 330
 		: isBattery
@@ -99,7 +126,10 @@ function NotchPreview({
 						? 230
 						: 270
 				: feature === "resting"
-					? Math.min(420, Math.max(300, 200 + widgets.length * 50 - (settings.timeFormat24h ? 16 : 0)))
+					? Math.min(
+							420,
+							Math.max(300, 200 + widgets.length * 50 - (settings.timeFormat24h ? 16 : 0))
+						)
 					: 180;
 	const lowBattery = 15 <= settings.lowBatteryThreshold;
 	const clock = new Date(2024, 0, 1, 15, 42).toLocaleTimeString([], {
@@ -152,12 +182,18 @@ function NotchPreview({
 			);
 		return null;
 	};
-	if (isMusic && !settings.musicModeEnabled) return <div className="settings-preview-empty">Music mode is off</div>;
+	if (isMusic && !settings.musicModeEnabled)
+		return <div className="settings-preview-empty">Music mode is off</div>;
 	return (
 		<>
 			<motion.div
 				className={`bloom settings-preview-notch${musicOpen && isMusic ? " expanded" : ""}`}
-				initial={{ y: settings.notchMode === "fixed" ? -12 : -80, opacity: 0, width: 40, height: 36 }}
+				initial={{
+					y: settings.notchMode === "fixed" ? -12 : -80,
+					opacity: 0,
+					width: 40,
+					height: 36
+				}}
 				animate={{
 					y: isPeek && !revealed ? -27 : 0,
 					opacity: 1,
@@ -227,7 +263,9 @@ function NotchPreview({
 							<div className="side-content right">
 								{albumArtEnabled && (
 									<div className="album-art-glow-wrapper">
-										{settings.mediaCompactGlowEnabled && <span className="settings-preview-album-glow" />}
+										{settings.mediaCompactGlowEnabled && (
+											<span className="settings-preview-album-glow" />
+										)}
 										<span className="album-art">
 											<span className="album-art-inner">
 												<span className="album-art-placeholder">
@@ -245,26 +283,38 @@ function NotchPreview({
 						<div className="main-row-inner settings-preview-clock">
 							<div className="side-content left">
 								{feature === "resting" && (
-									<div className="passive-features-group">{settings.statusWidgets.left.map(renderWidget)}</div>
+									<div className="passive-features-group">
+										{settings.statusWidgets.left.map(renderWidget)}
+									</div>
 								)}
 							</div>
 							<div className="time-center settings-preview-time">
 								<span>{clock}</span>
-								{feature === "resting" && (settings.notchBatteryIndicator || settings.notchBluetoothIndicator) && (
-									<span className="notch-clock-indicators" aria-label="Sample clock indicators">
-										{settings.notchBatteryIndicator && (
-											<span className="notch-clock-battery"><BatteryFull size={17} />{settings.notchBatteryPercentage && <span>85%</span>}</span>
-										)}
-										{settings.notchBluetoothIndicator && <span className="notch-clock-bluetooth"><Bluetooth size={13} /></span>}
-									</span>
-								)}
+								{feature === "resting" &&
+									(settings.notchBatteryIndicator || settings.notchBluetoothIndicator) && (
+										<span className="notch-clock-indicators" aria-label="Sample clock indicators">
+											{settings.notchBatteryIndicator && (
+												<span className="notch-clock-battery">
+													<BatteryFull size={17} />
+													{settings.notchBatteryPercentage && <span>85%</span>}
+												</span>
+											)}
+											{settings.notchBluetoothIndicator && (
+												<span className="notch-clock-bluetooth">
+													<Bluetooth size={13} />
+												</span>
+											)}
+										</span>
+									)}
 								{settings.showUpdateIndicator && (
 									<span className="settings-preview-update-dot" aria-label="Update indicator" />
 								)}
 							</div>
 							<div className="side-content right">
 								{feature === "resting" && (
-									<div className="passive-features-group">{settings.statusWidgets.right.map(renderWidget)}</div>
+									<div className="passive-features-group">
+										{settings.statusWidgets.right.map(renderWidget)}
+									</div>
 								)}
 							</div>
 						</div>
@@ -297,11 +347,22 @@ function OverlayPreview({ feature, settings }: { feature: Feature; settings: Set
 	const edgeEnabled = volume ? settings.volumeEdgeEnabled : settings.brightnessEdgeEnabled;
 	const changeBar = (event: React.PointerEvent<HTMLDivElement>) => {
 		const rect = event.currentTarget.getBoundingClientRect();
-		setValue(Math.max(0, Math.min(100, Math.round((1 - (event.clientY - rect.top) / rect.height) * 100))));
+		setValue(
+			Math.max(0, Math.min(100, Math.round((1 - (event.clientY - rect.top) / rect.height) * 100)))
+		);
 	};
-	if (!enabled) return <div className="settings-preview-empty">{volume ? "Volume" : "Brightness"} HUD is off</div>;
+	if (!enabled)
+		return (
+			<div className="settings-preview-empty">{volume ? "Volume" : "Brightness"} HUD is off</div>
+		);
 	return (
-		<div className={"settings-preview-overlay-frame " + (volume ? "left" : "right") + (edgeEnabled ? " edge-on" : "")}>
+		<div
+			className={
+				"settings-preview-overlay-frame " +
+				(volume ? "left" : "right") +
+				(edgeEnabled ? " edge-on" : "")
+			}
+		>
 			<motion.div
 				className={`settings-preview-overlay ${volume ? "volume-notch-wrapper" : "brightness-notch-wrapper"}`}
 				initial={{ x: volume ? -55 : 55, opacity: 0 }}
@@ -327,11 +388,16 @@ function OverlayPreview({ feature, settings }: { feature: Feature; settings: Set
 								if (event.buttons) changeBar(event);
 							}}
 							onKeyDown={(event) => {
-								if (event.key === "ArrowUp" || event.key === "ArrowRight") setValue((v) => Math.min(100, v + 5));
-								if (event.key === "ArrowDown" || event.key === "ArrowLeft") setValue((v) => Math.max(0, v - 5));
+								if (event.key === "ArrowUp" || event.key === "ArrowRight")
+									setValue((v) => Math.min(100, v + 5));
+								if (event.key === "ArrowDown" || event.key === "ArrowLeft")
+									setValue((v) => Math.max(0, v - 5));
 							}}
 						>
-							<div className={volume ? "volume-notch-fill" : "brightness-notch-fill"} style={{ height: `${value}%` }} />
+							<div
+								className={volume ? "volume-notch-fill" : "brightness-notch-fill"}
+								style={{ height: `${value}%` }}
+							/>
 						</div>
 						{volume ? (
 							<button
@@ -363,7 +429,13 @@ function OverlayPreview({ feature, settings }: { feature: Feature; settings: Set
 										onPointerDown={(event) => {
 											const rect = event.currentTarget.getBoundingClientRect();
 											setAppVolume(
-												Math.max(0, Math.min(100, Math.round((1 - (event.clientY - rect.top) / rect.height) * 100)))
+												Math.max(
+													0,
+													Math.min(
+														100,
+														Math.round((1 - (event.clientY - rect.top) / rect.height) * 100)
+													)
+												)
 											);
 											setAppMuted(false);
 										}}
@@ -371,7 +443,13 @@ function OverlayPreview({ feature, settings }: { feature: Feature; settings: Set
 											if (event.buttons) {
 												const rect = event.currentTarget.getBoundingClientRect();
 												setAppVolume(
-													Math.max(0, Math.min(100, Math.round((1 - (event.clientY - rect.top) / rect.height) * 100)))
+													Math.max(
+														0,
+														Math.min(
+															100,
+															Math.round((1 - (event.clientY - rect.top) / rect.height) * 100)
+														)
+													)
 												);
 											}
 										}}
@@ -380,7 +458,10 @@ function OverlayPreview({ feature, settings }: { feature: Feature; settings: Set
 											if (event.key === "ArrowDown") setAppVolume((v) => Math.max(0, v - 5));
 										}}
 									>
-										<div className="volume-mixer-fill" style={{ height: `${appMuted ? 0 : appVolume}%` }} />
+										<div
+											className="volume-mixer-fill"
+											style={{ height: `${appMuted ? 0 : appVolume}%` }}
+										/>
 									</div>
 									<button
 										type="button"
@@ -426,7 +507,9 @@ function previewDescription(feature: Feature, settings: Settings, fallback: stri
 			return (
 				settings.notchMode +
 				" mode · " +
-				(settings.notchMode === "fixed" ? "Always visible" : "Edge delay " + settings.notchEdgeDelay + "ms") +
+				(settings.notchMode === "fixed"
+					? "Always visible"
+					: "Edge delay " + settings.notchEdgeDelay + "ms") +
 				" · Weather " +
 				(settings.weatherEnabled ? (settings.tempUnitFahrenheit ? "°F" : "°C") : "off") +
 				" · Panel " +
@@ -476,7 +559,7 @@ export function FeaturePreview({ tab, settings, focus }: FeaturePreviewProps) {
 	const choices = FEATURES[tab];
 	const [feature, setFeature] = useState<Feature>("clock");
 	const [replay, setReplay] = useState(0);
-	const [expanded, setExpanded] = useState(true);
+	const [expanded, setExpanded] = useState(false);
 	const [revealed, setRevealed] = useState(false);
 	const previousWidgets = useRef(settings.statusWidgets);
 
@@ -508,6 +591,8 @@ export function FeaturePreview({ tab, settings, focus }: FeaturePreviewProps) {
 				"UI & Font Scale": "theme"
 			},
 			notch: {
+				"24-Hour Time": "clock",
+				"Low Battery Alert": "battery",
 				"Battery beside clock": "resting",
 				"Battery percentage": "resting",
 				"Connected Bluetooth icon": "resting",
@@ -580,7 +665,10 @@ export function FeaturePreview({ tab, settings, focus }: FeaturePreviewProps) {
 	} as CSSProperties;
 
 	return (
-		<section className={`feature-preview${expanded ? "" : " collapsed"}`} aria-label="Feature preview">
+		<section
+			className={`feature-preview${expanded ? "" : " collapsed"}`}
+			aria-label="Feature preview"
+		>
 			<div className="feature-preview-heading">
 				<h2>Preview</h2>
 				<div className="feature-preview-actions">
@@ -637,14 +725,33 @@ export function FeaturePreview({ tab, settings, focus }: FeaturePreviewProps) {
 					>
 						{tab === "appearance" && settings.cornersEnabled && (
 							<>
-								<span className="screen-corner top-left" style={{ width: screenRadius, height: screenRadius, clipPath: `path("M 0 0 L ${screenRadius} 0 C ${screenRadius / 2} 0, 0 ${screenRadius / 2}, 0 ${screenRadius} Z")` }} />
-								<span className="screen-corner top-right" style={{ width: screenRadius, height: screenRadius, clipPath: `path("M ${screenRadius} 0 L 0 0 C ${screenRadius / 2} 0, ${screenRadius} ${screenRadius / 2}, ${screenRadius} ${screenRadius} Z")` }} />
+								<span
+									className="screen-corner top-left"
+									style={{
+										width: screenRadius,
+										height: screenRadius,
+										clipPath: `path("M 0 0 L ${screenRadius} 0 C ${screenRadius / 2} 0, 0 ${screenRadius / 2}, 0 ${screenRadius} Z")`
+									}}
+								/>
+								<span
+									className="screen-corner top-right"
+									style={{
+										width: screenRadius,
+										height: screenRadius,
+										clipPath: `path("M ${screenRadius} 0 L 0 0 C ${screenRadius / 2} 0, ${screenRadius} ${screenRadius / 2}, ${screenRadius} ${screenRadius} Z")`
+									}}
+								/>
 							</>
 						)}
 						{(tab === "general" || tab === "notch" || tab === "appearance") && (
 							<>
 								<DeviceArtDefs />
-								<NotchPreview feature={selected.id} settings={settings} runId={replay} revealed={revealed} />
+								<NotchPreview
+									feature={selected.id}
+									settings={settings}
+									runId={replay}
+									revealed={revealed}
+								/>
 							</>
 						)}
 						{tab === "appearance" && <PreviewDock settings={settings} revealed={revealed} />}

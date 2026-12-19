@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { Keyboard } from "lucide-react";
+import { BloomButton } from "../design-system/controls";
 import { SettingRow } from "./SettingRow";
 import { trackSettingsSave } from "./pendingSaves";
 import {
@@ -95,17 +96,17 @@ export function HotkeySettings() {
 	const disabled = busy || !status?.running || !!status?.pending || !!status?.cleanup_pending;
 	return (
 		<>
-			<div className="setting-group-label">Launcher shortcut · Development</div>
+			<div className="setting-group-label">Keyboard shortcut</div>
 			<div className="setting-group hotkey-settings">
 				<SettingRow
 					icon={Keyboard}
-					label="Enable hotkey service"
-					desc="Off by default. Search and open installed apps in an independent Launcher."
+					label="Enable Launcher shortcut"
+					desc="Open app search from anywhere. Off by default."
 				>
 					<label className="toggle-switch">
 						<input
 							type="checkbox"
-							aria-label="Enable launcher hotkey service"
+							aria-label="Enable Launcher shortcut"
 							checked={hotkeyToggleEnabled(status)}
 							disabled={disabled}
 							onChange={(event) =>
@@ -136,17 +137,18 @@ export function HotkeySettings() {
 								setShortcut(event.target.value);
 							}}
 						/>
-						<button
+						<BloomButton
+							variant="primary"
 							type="button"
 							disabled={disabled || !shortcut.trim()}
 							onClick={() => void save({ enabled: hotkeyToggleEnabled(status), shortcut })}
 						>
 							Apply shortcut
-						</button>
+						</BloomButton>
 					</div>
 					<p id="launcher-hotkey-help">
-						Ctrl / Alt / Shift + Space, A–Z, 0–9 or F1–F11. Windows-key shortcuts stay with Windows
-						and Dock. Conflicts keep the previous working shortcut.
+						Use Ctrl, Alt or Shift with Space, a letter, a number or F1–F11. Windows-key shortcuts
+						stay with Windows and Dock. If a shortcut is taken, your working shortcut stays active.
 					</p>
 					<div role="status" aria-live="polite">
 						{status ? (
@@ -158,10 +160,9 @@ export function HotkeySettings() {
 										Saved shortcut: <bdi>{status.config.shortcut}</bdi>
 									</p>
 								)}
-								<p>Presses received this session: {status.activations}</p>
 							</>
 						) : (
-							"Reading hotkey status…"
+							"Reading shortcut status…"
 						)}
 					</div>
 					{(error || status?.error) && (
@@ -169,17 +170,21 @@ export function HotkeySettings() {
 							{error || status?.error}
 						</p>
 					)}
-					<button
-						type="button"
-						className="hotkey-refresh"
-						disabled={busy}
-						onClick={() => {
-							setError("");
-							void refresh();
-						}}
-					>
-						Refresh status
-					</button>
+					<details className="hotkey-diagnostics">
+						<summary>Diagnostics</summary>
+						<p>Activations this session: {status?.activations ?? 0}</p>
+						<BloomButton
+							type="button"
+							className="hotkey-refresh"
+							disabled={busy}
+							onClick={() => {
+								setError("");
+								void refresh();
+							}}
+						>
+							Refresh status
+						</BloomButton>
+					</details>
 				</div>
 			</div>
 		</>

@@ -120,12 +120,20 @@ function SortablePlacedChip({
 			</div>
 			<div className="widget-pill-btns">
 				{idx > 0 && (
-					<button className="widget-pill-btn" onClick={() => onMove(id, -1)}>
+					<button
+						className="widget-pill-btn"
+						aria-label={`Move ${def.label} up`}
+						onClick={() => onMove(id, -1)}
+					>
 						<ChevronUp size={9} />
 					</button>
 				)}
 				{idx < total - 1 && (
-					<button className="widget-pill-btn" onClick={() => onMove(id, 1)}>
+					<button
+						className="widget-pill-btn"
+						aria-label={`Move ${def.label} down`}
+						onClick={() => onMove(id, 1)}
+					>
 						<ChevronDown size={9} />
 					</button>
 				)}
@@ -366,7 +374,20 @@ export function StatusWidgetConfig({ value, onChange }: StatusWidgetConfigProps)
 					<div className="widget-config-pool">
 						<div className="widget-config-pool-chips">
 							{pool.map((id) => (
-								<PoolChip key={id} id={id} />
+								<div key={id}>
+									<PoolChip id={id} />
+									{(["left", "right"] as const).map((side) => (
+										<button
+											type="button"
+											key={side}
+											disabled={config[side].length >= MAX_PER_ZONE}
+											aria-label={`Add ${WIDGET_DEFS.find((w) => w.id === id)?.label} to ${side}`}
+											onClick={() => emit({ ...config, [side]: [...config[side], id] })}
+										>
+											{side === "left" ? "Add left" : "Add right"}
+										</button>
+									))}
+								</div>
 							))}
 						</div>
 					</div>

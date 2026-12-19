@@ -43,3 +43,8 @@ skills-lock.json
 # Machine-local Next build tools (not source or release artifacts)
 /.tools/
 /.next-tools.local.json
+
+# Generated V2.2 review evidence; keep concept and fixture source trackable
+/review-v22/
+/review-v22.zip
+/review-v22.zip.sha256

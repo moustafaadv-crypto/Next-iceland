@@ -151,7 +151,16 @@ pub fn shelf_drag_icon() -> Option<String> {
 }
 
 #[tauri::command]
-pub async fn update_dock_rect(window: Window, rect: IntRect, overlap_rect: Option<IntRect>) {
+pub fn update_dock_rect(
+    window: Window,
+    rect: IntRect,
+    overlap_rect: Option<IntRect>,
+    activation: Option<crate::activation::Report>,
+) {
+    if crate::activation::surface(window.label()) != Some("dock") {
+        return;
+    }
+    crate::activation::record(&window, activation);
     if window.label() == "dock-secondary" {
         if let Some(rect) = overlap_rect {
             if let Ok(mut region) = SECONDARY_DOCK_OVERLAP_RECT.lock() {
@@ -174,7 +183,18 @@ pub async fn update_dock_rect(window: Window, rect: IntRect, overlap_rect: Optio
 }
 
 #[tauri::command]
-pub async fn update_notch_rect(rect: IntRect) {
+pub fn update_notch_rect(
+    window: Window,
+    rect: IntRect,
+    activation: Option<crate::activation::Report>,
+) {
+    if crate::activation::surface(window.label()) != Some("main") {
+        return;
+    }
+    crate::activation::record(&window, activation);
+    if window.label() != "main" {
+        return;
+    }
     if let Ok(mut r) = NOTCH_RECT.lock() {
         *r = Some(rect);
     }

@@ -37,6 +37,12 @@ function asPanelChoice(val: unknown): NotchPanelChoice {
 
 export function useSettings() {
 	const [isLoaded, setIsLoaded] = useState(false);
+	const [loadError, setLoadError] = useState("");
+	const [autostartError, setAutostartError] = useState("");
+	const [autostartBusy, setAutostartBusy] = useState(false);
+	const autostartLock = useRef(false);
+	const [transferBusy, setTransferBusy] = useState(false);
+	const transferLock = useRef(false);
 	const [saveError, setSaveError] = useState(
 		() => sessionStorage.getItem("bloom-settings-save-error") !== null
 	);
@@ -252,6 +258,7 @@ export function useSettings() {
 		try {
 			const settings: Record<string, string> = await invoke("load_settings");
 			if (await reloadIfMirrorWasStale(settings)) return;
+			setLoadError("");
 			const getVal = (key: string) => {
 				const val = settings[key];
 				if (val !== undefined && val !== null) return String(val);
@@ -358,6 +365,9 @@ export function useSettings() {
 				} catch {}
 			}
 		} catch (e) {
+			setLoadError(
+				"Could not load saved settings. Displayed values may be defaults. Retry before editing."
+			);
 			console.error("Failed to load settings:", e);
 		}
 		// Also reveal the controls on failure, so a load error cannot trap the
@@ -447,7 +457,7 @@ export function useSettings() {
 
 		isEnabled()
 			.then(setAutostart)
-			.catch(() => {});
+			.catch(() => setAutostartError("Could not read Windows startup registration."));
 
 		getVersion()
 			.then((ver) => setAppVersion(ver || "3.1.2"))
@@ -670,6 +680,10 @@ export function useSettings() {
 
 	// ── Autostart ──
 	const toggleAutostart = async () => {
+		if (autostartLock.current) return;
+		autostartLock.current = true;
+		setAutostartBusy(true);
+		setAutostartError("");
 		try {
 			const currentlyEnabled = await isEnabled();
 			if (currentlyEnabled) {
@@ -679,7 +693,14 @@ export function useSettings() {
 				await enable();
 				setAutostart(true);
 			}
-		} catch (err) {}
+		} catch {
+			setAutostartError(
+				"Could not change Windows startup registration. Your previous registration has not been confirmed; retry to query Windows."
+			);
+		} finally {
+			autostartLock.current = false;
+			setAutostartBusy(false);
+		}
 	};
 
 	// ── Simple boolean toggles ──
@@ -1150,6 +1171,9 @@ export function useSettings() {
 	// The backend opens the native dialog and owns the file path, so these
 	// cannot be used to read or write arbitrary files from a webview.
 	const handleExportSettings = async () => {
+		if (transferLock.current) return;
+		transferLock.current = true;
+		setTransferBusy(true);
 		setExportStatus("exporting");
 		try {
 			const filePath = await invoke<string | null>("export_settings_to_file");
@@ -1163,10 +1187,16 @@ export function useSettings() {
 			console.error("Export failed:", e);
 			setExportStatus("error");
 			setTimeout(() => setExportStatus("idle"), 3000);
+		} finally {
+			transferLock.current = false;
+			setTransferBusy(false);
 		}
 	};
 
 	const handleImportSettings = async () => {
+		if (transferLock.current) return;
+		transferLock.current = true;
+		setTransferBusy(true);
 		setImportStatus("importing");
 		try {
 			const filePath = await invoke<string | null>("import_settings_from_file");
@@ -1181,10 +1211,18 @@ export function useSettings() {
 			console.error("Import failed:", e);
 			setImportStatus("error");
 			setTimeout(() => setImportStatus("idle"), 3000);
+		} finally {
+			transferLock.current = false;
+			setTransferBusy(false);
 		}
 	};
 
 	return {
+		loadError,
+		retryLoad: loadAllSettings,
+		autostartError,
+		autostartBusy,
+		transferBusy,
 		isLoaded,
 		flushPendingSaves,
 		saveError,

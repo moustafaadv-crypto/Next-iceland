@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import type { Status } from "../clipboard-shell/model";
+import { BloomSwitch, BloomButton, BloomNotice } from "../design-system/controls";
 
 export function ClipboardSettings() {
 	const [status, setStatus] = useState<Status | null>(null);
@@ -20,19 +21,19 @@ export function ClipboardSettings() {
 			apply(value);
 			if (alive.current) setError("");
 		} catch {
-			if (alive.current) setError("تعذّر قراءة حالة الحافظة.");
+			if (alive.current) setError("Could not read clipboard status.");
 		}
 	};
 	useEffect(() => {
 		alive.current = true;
 		const stop = listen<Status>("clipboard-status", (event) => apply(event.payload));
 		void stop.catch(() => {
-			if (alive.current) setError("تعذّر متابعة حالة الحافظة. أغلق الإعدادات وأعد فتحها.");
+			if (alive.current) setError("Could not follow clipboard status. Close and reopen Settings.");
 		});
 		void invoke<Status>("clipboard_status")
 			.then(apply)
 			.catch(() => {
-				if (alive.current) setError("تعذّر قراءة حالة الحافظة.");
+				if (alive.current) setError("Could not read clipboard status.");
 			});
 		return () => {
 			alive.current = false;
@@ -45,67 +46,93 @@ export function ClipboardSettings() {
 		try {
 			apply(await invoke<Status>("clipboard_configure", { enabled, remember }));
 		} catch {
-			if (alive.current) setError("تعذّر تغيير حالة الحافظة. أعد المحاولة.");
+			if (alive.current) setError("Could not change clipboard monitoring. Try again.");
 		} finally {
 			if (alive.current) setBusy(false);
 		}
 	};
 	return (
 		<section
-			className="setting-group"
+			className="setting-group clipboard-settings"
 			aria-label="Clipboard privacy"
-			style={{ padding: 16, marginBlock: 16 }}
-			dir="rtl"
+			dir="ltr"
+			aria-busy={busy || !status}
 		>
-			<h3 style={{ marginTop: 0 }}>الحافظة — Clipboard</h3>
-			<p>سجل نصي مؤقت لهذه الجلسة فقط. لا يُحفظ على القرص ولا يُرسل عبر الشبكة.</p>
-			<p id="clipboard-warning">
-				قد تُسجّل كلمات المرور والنصوص الحساسة أثناء التفعيل. لا يوجد كشف تلقائي للمحتوى الحساس.
-				التعطيل يمحو السجل والتراجع؛ حافظة Windows الحالية لا تُمسح.
+			<h2 className="clipboard-section-heading">Monitoring</h2>
+			<p>
+				Text history is temporary and lasts only for this session. It is never saved to disk or sent
+				over the network.
 			</p>
-			<label>
-				<input
-					type="checkbox"
+			<div id="clipboard-warning">
+				<BloomNotice tone="warning">
+					Passwords and sensitive text may be recorded while monitoring is on. Sensitive content is
+					not detected automatically. Turning monitoring off clears history and Undo; it does not
+					clear the current Windows clipboard.
+				</BloomNotice>
+			</div>
+			<div className="setting-item">
+				<span className="setting-info">
+					<span className="setting-label">Monitor copied text</span>
+				</span>
+				<BloomSwitch
+					aria-label="Monitor copied text"
 					aria-describedby="clipboard-warning"
 					checked={status?.enabled ?? false}
 					disabled={busy || !status}
 					onChange={(event) => void configure(event.target.checked)}
-				/>{" "}
-				مراقبة النص المنسوخ
-			</label>
-			<label style={{ display: "block", marginTop: 12 }}>
-				<input
-					type="checkbox"
+				/>
+			</div>
+			<p role="status" aria-live="polite" aria-atomic="true">
+				{busy
+					? "Updating monitoring…"
+					: status
+						? status.enabled
+							? "Monitoring on"
+							: "Monitoring off"
+						: "Reading status…"}
+			</p>
+			<h2 className="clipboard-section-heading">Remember monitoring state</h2>
+			<div className="setting-item">
+				<span className="setting-info">
+					<span className="setting-label">Remember monitoring after restart</span>
+				</span>
+				<BloomSwitch
+					aria-label="Remember monitoring after restart"
 					aria-describedby="clipboard-warning clipboard-remember"
 					checked={status?.rememberMonitoring ?? false}
 					disabled={busy || !status}
 					onChange={(event) => void configure(status?.enabled ?? false, event.target.checked)}
-				/>{" "}
-				أتذكر حالة المراقبة بعد إعادة تشغيل Bloom Next
-			</label>
+				/>
+			</div>
 			<p id="clipboard-remember">
-				اختياري وبموافقتك فقط: يُحفظ التفضيل وحده، ولا يُحفظ التاريخ أو المثبّتات. عند اختيار التذكّر،
-				يستأنف التطبيق حالتك الحالية بعد إعادة التشغيل. إيقاف المراقبة يمحو تاريخ الجلسة ويُحفظ
-				كتوقف.
+				Optional, with your consent: only the preference is saved, never history or pinned items.
+				When enabled, Bloom Next restores your current monitoring state after restart. Stopping
+				monitoring clears session history and remembers monitoring as off.
 			</p>
-			<p role="status">
+			<h2 className="clipboard-section-heading">Clipboard history</h2>
+			<p role="status" aria-live="polite" aria-atomic="true">
 				{status
-					? `${status.enabled ? "المراقبة مفعّلة" : "المراقبة متوقفة"} · ${status.count} عنصر`
-					: "جارٍ قراءة الحالة…"}
+					? `${status.count} ${status.count === 1 ? "item" : "items"} in this session. Pinned items are temporary too.`
+					: "Reading status…"}
 			</p>
-			<button
+			<BloomButton
 				type="button"
 				disabled={busy}
 				onClick={() =>
-					void invoke("clipboard_open").catch(() => setError("تعذّر فتح نافذة الحافظة."))
+					void invoke("clipboard_open").catch(() =>
+						setError("Could not open the Clipboard window.")
+					)
 				}
 			>
-				فتح الحافظة
-			</button>
+				Open Clipboard
+			</BloomButton>
 			{(error || status?.error) && (
-				<p role="alert">
-					{error || status?.error} <button onClick={() => void retry()}>تحديث الحالة</button>
-				</p>
+				<BloomNotice tone="danger" role="alert">
+					{error || status?.error}{" "}
+					<BloomButton disabled={busy} onClick={() => void retry()}>
+						Refresh status
+					</BloomButton>
+				</BloomNotice>
 			)}
 		</section>
 	);

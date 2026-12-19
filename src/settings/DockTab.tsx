@@ -194,7 +194,7 @@ export function DockTab({
 
 	return (
 		<>
-			<div className="setting-group-label">Dock</div>
+			<div className="setting-group-label">Behavior &amp; displays</div>
 			<div className="setting-group">
 				<SettingRow icon={Monitor} label="Bloom Dock" desc="Replace Windows taskbar">
 					<label className="toggle-switch">
@@ -206,10 +206,25 @@ export function DockTab({
 				{dockEnabled && (
 					<>
 						<SettingRow icon={Monitor} label="Displays" desc="Choose where to show the dock">
-							<DisplaySelector value={dockDisplays} onChange={setDockDisplaysValue} label="Dock displays" />
+							<DisplaySelector
+								value={dockDisplays}
+								onChange={setDockDisplaysValue}
+								label="Dock displays"
+							/>
 						</SettingRow>
-						<SettingRow icon={EyeOff} label="Hide in fullscreen" desc="Reveal at the bottom edge on the affected display">
-							<label className="toggle-switch"><input type="checkbox" checked={dockFullscreenAutoHide} onChange={toggleDockFullscreenAutoHide} /><span className="slider"></span></label>
+						<SettingRow
+							icon={EyeOff}
+							label="Hide in fullscreen"
+							desc="Reveal at the bottom edge on the affected display"
+						>
+							<label className="toggle-switch">
+								<input
+									type="checkbox"
+									checked={dockFullscreenAutoHide}
+									onChange={toggleDockFullscreenAutoHide}
+								/>
+								<span className="slider"></span>
+							</label>
 						</SettingRow>
 						<SettingRow
 							icon={dockMode === "fixed" ? EyeOff : Eye}
@@ -249,6 +264,20 @@ export function DockTab({
 							</SettingRow>
 						)}
 
+						{dockMode === "fixed" && (
+							<SettingRow
+								icon={Maximize2}
+								label="Adaptive Mode"
+								desc="Stretch to full width when a window is maximized"
+								divider={false}
+							>
+								<label className="toggle-switch">
+									<input type="checkbox" checked={dockAdaptive} onChange={toggleDockAdaptive} />
+									<span className="slider"></span>
+								</label>
+							</SettingRow>
+						)}
+						<div className="setting-group-label">Icons &amp; previews</div>
 						<SettingRow icon={Eye} label="Show App Previews" desc="Show window thumbnails on hover">
 							<label className="toggle-switch">
 								<input type="checkbox" checked={dockPreviewEnabled} onChange={toggleDockPreview} />
@@ -278,6 +307,85 @@ export function DockTab({
 							</label>
 						</SettingRow>
 
+						<div
+							className="setting-item"
+							style={{ flexDirection: "column", alignItems: "flex-start", gap: "10px" }}
+						>
+							<div style={{ display: "flex", alignItems: "center", width: "100%" }}>
+								<div className="setting-icon-bg">
+									<Sparkles size={14} strokeWidth={1.5} />
+								</div>
+								<div className="setting-info">
+									<span className="setting-label">Start Menu Icon</span>
+									<span className="setting-desc">Choose the dock start button icon</span>
+								</div>
+							</div>
+							<div
+								style={{
+									display: "flex",
+									gap: "8px",
+									flexWrap: "wrap",
+									paddingLeft: ROW_CONTENT_INDENT
+								}}
+							>
+								{START_ICON_PRESETS.map((icon) => (
+									<button
+										type="button"
+										key={icon.key}
+										onClick={() => handleStartIconChange(icon.key)}
+										style={startIconTileStyle(startIcon === icon.key)}
+										title={icon.label}
+									>
+										<img
+											src={icon.src}
+											alt={icon.label}
+											style={{ width: "100%", height: "100%", objectFit: "contain" }}
+											draggable={false}
+										/>
+									</button>
+								))}
+								<button
+									type="button"
+									onClick={() => document.getElementById("start-icon-file-input")?.click()}
+									style={startIconTileStyle(startIcon.startsWith("custom:"))}
+									title="Custom icon"
+								>
+									{startIcon.startsWith("custom:") ? (
+										<img
+											src={startIcon.replace("custom:", "")}
+											alt="Custom"
+											style={{
+												width: "100%",
+												height: "100%",
+												objectFit: "contain",
+												borderRadius: "8px"
+											}}
+											draggable={false}
+										/>
+									) : (
+										<Plus size={20} strokeWidth={2} />
+									)}
+								</button>
+								{startIcon !== "default" && (
+									<button
+										type="button"
+										onClick={() => handleStartIconChange("default")}
+										style={startIconTileStyle(false)}
+										title="Reset to default"
+									>
+										<RotateCcw size={18} strokeWidth={1.5} />
+									</button>
+								)}
+							</div>
+							<input
+								id="start-icon-file-input"
+								type="file"
+								accept=".png,.ico,.jpg,.jpeg,.svg,.bmp"
+								style={{ display: "none" }}
+								onChange={handleStartIconUpload}
+							/>
+						</div>
+						<div className="setting-group-label">Windows controls</div>
 						<SettingRow icon={Copy} label="Task View" desc="Show the Task View button beside Start">
 							<label className="toggle-switch">
 								<input type="checkbox" checked={dockTaskView} onChange={toggleDockTaskView} />
@@ -301,20 +409,7 @@ export function DockTab({
 							</label>
 						</SettingRow>
 
-						{dockMode === "fixed" && (
-							<SettingRow
-								icon={Maximize2}
-								label="Adaptive Mode"
-								desc="Stretch to full width when a window is maximized"
-								divider={false}
-							>
-								<label className="toggle-switch">
-									<input type="checkbox" checked={dockAdaptive} onChange={toggleDockAdaptive} />
-									<span className="slider"></span>
-								</label>
-							</SettingRow>
-						)}
-
+						<div className="setting-group-label">Extras</div>
 						<SettingRow
 							icon={LayoutPanelLeft}
 							label="Dock Extras"
@@ -333,7 +428,9 @@ export function DockTab({
 
 						{dockExtrasPosition !== "off" && (
 							<details className="settings-disclosure">
-								<summary>Manage dock extras <span>Drives, folders and Recycle Bin</span></summary>
+								<summary>
+									Manage dock extras <span>Drives, folders and Recycle Bin</span>
+								</summary>
 								<SettingRow
 									icon={HardDrive}
 									label="Drives"
@@ -468,81 +565,6 @@ export function DockTab({
 						)}
 
 						<div className="setting-divider" />
-						<div
-							className="setting-item"
-							style={{ flexDirection: "column", alignItems: "flex-start", gap: "10px" }}
-						>
-							<div style={{ display: "flex", alignItems: "center", width: "100%" }}>
-								<div className="setting-icon-bg">
-									<Sparkles size={14} strokeWidth={1.5} />
-								</div>
-								<div className="setting-info">
-									<span className="setting-label">Start Menu Icon</span>
-									<span className="setting-desc">Choose the dock start button icon</span>
-								</div>
-							</div>
-							<div
-								style={{
-									display: "flex",
-									gap: "8px",
-									flexWrap: "wrap",
-									paddingLeft: ROW_CONTENT_INDENT
-								}}
-							>
-								{START_ICON_PRESETS.map((icon) => (
-									<div
-										key={icon.key}
-										onClick={() => handleStartIconChange(icon.key)}
-										style={startIconTileStyle(startIcon === icon.key)}
-										title={icon.label}
-									>
-										<img
-											src={icon.src}
-											alt={icon.label}
-											style={{ width: "100%", height: "100%", objectFit: "contain" }}
-											draggable={false}
-										/>
-									</div>
-								))}
-								<div
-									onClick={() => document.getElementById("start-icon-file-input")?.click()}
-									style={startIconTileStyle(startIcon.startsWith("custom:"))}
-									title="Custom icon"
-								>
-									{startIcon.startsWith("custom:") ? (
-										<img
-											src={startIcon.replace("custom:", "")}
-											alt="Custom"
-											style={{
-												width: "100%",
-												height: "100%",
-												objectFit: "contain",
-												borderRadius: "8px"
-											}}
-											draggable={false}
-										/>
-									) : (
-										<Plus size={20} strokeWidth={2} />
-									)}
-								</div>
-								{startIcon !== "default" && (
-									<div
-										onClick={() => handleStartIconChange("default")}
-										style={startIconTileStyle(false)}
-										title="Reset to default"
-									>
-										<RotateCcw size={18} strokeWidth={1.5} />
-									</div>
-								)}
-							</div>
-							<input
-								id="start-icon-file-input"
-								type="file"
-								accept=".png,.ico,.jpg,.jpeg,.svg,.bmp"
-								style={{ display: "none" }}
-								onChange={handleStartIconUpload}
-							/>
-						</div>
 					</>
 				)}
 			</div>

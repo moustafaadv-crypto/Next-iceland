@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
+import { isActionKey, isComposing } from "../keyboardInput";
 import {
 	ChevronLeft,
 	LoaderCircle,
@@ -65,6 +66,7 @@ export function WifiPanel({ enabled, onToggle, onBack, onPinChange }: WifiPanelP
 	const [askPassword, setAskPassword] = useState<string | null>(null);
 	const [password, setPassword] = useState("");
 	const [busy, setBusy] = useState<string | null>(null);
+	const connectInFlight = useRef(false);
 	const [error, setError] = useState<{ ssid: string; text: string } | null>(null);
 	const scanFallback = useRef<number | null>(null);
 
@@ -132,6 +134,8 @@ export function WifiPanel({ enabled, onToggle, onBack, onPinChange }: WifiPanelP
 	};
 
 	const connect = async (network: WifiNetwork, withPassword: boolean) => {
+		if (connectInFlight.current) return;
+		connectInFlight.current = true;
 		setBusy(network.ssid);
 		setError(null);
 		try {
@@ -147,6 +151,7 @@ export function WifiPanel({ enabled, onToggle, onBack, onPinChange }: WifiPanelP
 			}
 			setError({ ssid: network.ssid, text: ERROR_TEXT[code] ?? code });
 		} finally {
+			connectInFlight.current = false;
 			setBusy(null);
 			void refresh();
 		}
@@ -201,6 +206,7 @@ export function WifiPanel({ enabled, onToggle, onBack, onPinChange }: WifiPanelP
 						className="qp-input"
 						type="password"
 						placeholder="Password"
+						aria-label="Wi-Fi password"
 						autoFocus
 						value={password}
 						disabled={isBusy}
@@ -209,8 +215,12 @@ export function WifiPanel({ enabled, onToggle, onBack, onPinChange }: WifiPanelP
 						onBlur={() => onPinChange(false)}
 						onKeyDown={(e) => {
 							e.stopPropagation();
-							if (e.key === "Enter" && password) void connect(n, true);
-							if (e.key === "Escape") collapse();
+							if (isComposing(e)) return;
+							if (isActionKey(e, "Enter") && password) {
+								e.preventDefault();
+								void connect(n, true);
+							}
+							if (isActionKey(e, "Escape")) { e.preventDefault(); collapse(); }
 						}}
 					/>
 				)}

@@ -41,25 +41,73 @@ export function OverlaysTab({
 }: OverlaysTabProps) {
 	return (
 		<>
-			<div className="setting-group-label">Overlays</div>
+			<div className="setting-group-label">Placement &amp; timing</div>
 			<div className="setting-group">
-				<SettingRow icon={Volume2} label="Displays" desc="Same volume and brightness controls on the selected displays">
-					<DisplaySelector value={overlayDisplays} onChange={setOverlayDisplaysValue} label="Overlay displays" />
+				<SettingRow
+					icon={Volume2}
+					label="Displays"
+					desc="Same volume and brightness controls on the selected displays"
+				>
+					<DisplaySelector
+						value={overlayDisplays}
+						onChange={setOverlayDisplaysValue}
+						label="Overlay displays"
+					/>
 				</SettingRow>
-				<SettingRow icon={Volume2} label="HUD sides" desc="Choose which side shows volume and brightness">
-					<select className="settings-select" value={volumeSide} onChange={(event) => setVolumeSideValue(event.target.value)}>
+				<SettingRow
+					icon={Volume2}
+					label="HUD sides"
+					desc="Choose which side shows volume and brightness"
+				>
+					<select
+						className="settings-select"
+						value={volumeSide}
+						onChange={(event) => setVolumeSideValue(event.target.value)}
+					>
 						<option value="left">Volume left, brightness right</option>
 						<option value="right">Volume right, brightness left</option>
 					</select>
 				</SettingRow>
+				<SettingRow
+					icon={Timer}
+					label="Edge hover delay"
+					desc={
+						overlayEdgeDelay === 0
+							? "Show volume and brightness instantly"
+							: `Show volume and brightness after ${overlayEdgeDelay} ms`
+					}
+				>
+					<input
+						className="settings-slider"
+						type="range"
+						min="0"
+						max="800"
+						step="50"
+						value={overlayEdgeDelay}
+						onChange={(event) => handleOverlayEdgeDelayChange(Number(event.target.value))}
+					/>
+				</SettingRow>
+				<div className="setting-group-label">Volume</div>
 				<SettingRow icon={Volume2} label="Volume HUD" desc="Bloom volume overlay">
 					<label className="toggle-switch">
 						<input type="checkbox" checked={volumeOverlayEnabled} onChange={toggleVolumeOverlay} />
 						<span className="slider"></span>
 					</label>
 				</SettingRow>
-				<SettingRow icon={Volume2} label="Volume wheel step" desc={`${volumeWheelStep}% per wheel notch`}>
-					<input className="settings-slider" type="range" min="1" max="10" step="1" value={volumeWheelStep} onChange={(event) => handleVolumeWheelStepChange(Number(event.target.value))} />
+				<SettingRow
+					icon={Volume2}
+					label="Volume wheel step"
+					desc={`${volumeWheelStep}% per wheel notch`}
+				>
+					<input
+						className="settings-slider"
+						type="range"
+						min="1"
+						max="10"
+						step="1"
+						value={volumeWheelStep}
+						onChange={(event) => handleVolumeWheelStepChange(Number(event.target.value))}
+					/>
 				</SettingRow>
 
 				{volumeOverlayEnabled && (
@@ -75,6 +123,7 @@ export function OverlaysTab({
 					</SettingRow>
 				)}
 
+				<div className="setting-group-label">Brightness</div>
 				<SettingRow icon={Sun} label="Brightness HUD" desc="Bloom brightness overlay">
 					<label className="toggle-switch">
 						<input
@@ -84,9 +133,6 @@ export function OverlaysTab({
 						/>
 						<span className="slider"></span>
 					</label>
-				</SettingRow>
-				<SettingRow icon={Timer} label="Edge hover delay" desc={overlayEdgeDelay === 0 ? "Show volume and brightness instantly" : `Show volume and brightness after ${overlayEdgeDelay} ms`}>
-					<input className="settings-slider" type="range" min="0" max="800" step="50" value={overlayEdgeDelay} onChange={(event) => handleOverlayEdgeDelayChange(Number(event.target.value))} />
 				</SettingRow>
 
 				{brightnessOverlayEnabled && (

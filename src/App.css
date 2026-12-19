@@ -2721,3 +2721,27 @@ img {
 	font-size: 11px;
 	opacity: 0.6;
 }
+
+/* V04 N03: primary Command Center text only; original geometry and icon sizes stay intact. */
+.bloom.primary-notch .cc-classic-slider-label { font-size: 10px; }
+.bloom.primary-notch .cc-classic-percentage { font-size: 10px; font-weight: 500; }
+
+/* VC01: status takes its actual intrinsic width in either expanded music header. */
+.track-header-row > .expanded-battery,
+.cmp-row-info > .expanded-battery {
+ position: static;
+ transform: none;
+ flex: none;
+ align-self: flex-start;
+ margin-top: 4px;
+}
+.track-header-row > .header-visualizer-wrap,
+.cmp-row-info > .cmp-visualizer { flex: none; }
+.premium-title-wrap, .cmp-marquee-wrap { min-width: 0; overflow: hidden; }
+.premium-artist, .cmp-artist { min-width: 0; max-width: 100%; }
+/* VC02: keep two equal tracks; names may truncate, never grow the grid. */
+.cc-pills-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.cc-pill-tile { min-width: 0; }
+.cc-pill-info { flex: 1; min-width: 0; overflow: hidden; }
+.cc-pill-icon-wrapper { flex: none; }
+.cc-pill-title, .cc-pill-status { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

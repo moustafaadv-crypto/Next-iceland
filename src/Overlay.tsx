@@ -13,6 +13,7 @@ import { listen, emit } from "@tauri-apps/api/event";
 import { invoke } from "@tauri-apps/api/core";
 import { settingHandler, settingState, useSettingsSync } from "./hooks/useSettingsSync";
 import { useTrailingThrottle } from "./hooks/useTrailingThrottle";
+import { isActionKey, sliderKeyValue } from "./keyboardInput";
 import { getVersion } from "@tauri-apps/api/app";
 import { reloadIfMirrorWasStale } from "./hooks/settingsMirror";
 import { GLOBAL_RADIUS_KEY, readRadius } from "./radiusSettings";
@@ -36,9 +37,15 @@ interface AudioSession {
 
 // Sliders can unmount or lose focus while a drag is in progress. Always drop
 // their document listeners so an old slider cannot keep sending changes.
-function useMouseSliderDrag(onMove: (clientY: number) => void, onEnd?: () => void) {
+function useMouseSliderDrag(
+	onMove: (clientY: number) => void,
+	onEnd?: () => void,
+	onStart?: () => void
+) {
 	const moveRef = useRef(onMove);
 	const endRef = useRef(onEnd);
+	const startRef = useRef(onStart);
+	startRef.current = onStart;
 	const cleanupRef = useRef<(() => void) | null>(null);
 	moveRef.current = onMove;
 	endRef.current = onEnd;
@@ -47,11 +54,13 @@ function useMouseSliderDrag(onMove: (clientY: number) => void, onEnd?: () => voi
 
 	return (clientY: number) => {
 		cleanupRef.current?.();
+		startRef.current?.();
 		moveRef.current(clientY);
 		const handleMove = (event: MouseEvent) => moveRef.current(event.clientY);
 		const cleanup = () => {
 			document.removeEventListener("mousemove", handleMove);
 			document.removeEventListener("mouseup", cleanup);
+			document.removeEventListener("pointercancel", cleanup);
 			window.removeEventListener("blur", cleanup);
 			cleanupRef.current = null;
 			endRef.current?.();
@@ -59,6 +68,7 @@ function useMouseSliderDrag(onMove: (clientY: number) => void, onEnd?: () => voi
 		cleanupRef.current = cleanup;
 		document.addEventListener("mousemove", handleMove);
 		document.addEventListener("mouseup", cleanup);
+		document.addEventListener("pointercancel", cleanup);
 		window.addEventListener("blur", cleanup);
 	};
 }
@@ -67,16 +77,22 @@ function MixerTile({
 	session,
 	onVolumeChange,
 	onMuteToggle,
-	draggingRef
+	draggingRef,
+	wheelStep,
+	onInteractionChange
 }: {
 	session: AudioSession;
 	onVolumeChange: (pid: number, volume: number) => void;
 	onMuteToggle: (pid: number) => void;
 	draggingRef: { current: number | null };
+	wheelStep: number;
+	onInteractionChange?: (active: boolean) => void;
 }) {
 	const [icon, setIcon] = useState<string | null>(null);
 	const [showPercentage, setShowPercentage] = useState(false);
 	const barRef = useRef<HTMLDivElement>(null);
+	const keyboardVolumeRef = useRef(session.volume);
+	keyboardVolumeRef.current = session.volume;
 	const percentageTimeoutRef = useRef<any>(null);
 	const lastPercentageRef = useRef<number | null>(null);
 
@@ -119,11 +135,17 @@ function MixerTile({
 		const relativeY = rect.bottom - clientY;
 		onVolumeChange(session.pid, Math.max(0, Math.min(1, relativeY / rect.height)));
 	};
-	const startDrag = useMouseSliderDrag(volumeFromY, () => {
-		draggingRef.current = null;
-	});
+	const startDrag = useMouseSliderDrag(
+		volumeFromY,
+		() => {
+			draggingRef.current = null;
+			onInteractionChange?.(false);
+		},
+		() => onInteractionChange?.(true)
+	);
 
 	const handleMouseDown = (e: React.MouseEvent) => {
+		if (e.button !== 0) return;
 		startDrag(e.clientY);
 		draggingRef.current = session.pid;
 	};
@@ -133,6 +155,20 @@ function MixerTile({
 			<div
 				ref={barRef}
 				className="volume-mixer-bar"
+				role="slider"
+				tabIndex={0}
+				aria-label={`${session.name} volume`}
+				aria-orientation="vertical"
+				aria-valuemin={0}
+				aria-valuemax={100}
+				aria-valuenow={percentage}
+				onKeyDown={(event) => {
+					const next = sliderKeyValue(event, Math.round(keyboardVolumeRef.current * 100), wheelStep, 0, 100);
+					if (next === null) return;
+					event.preventDefault(); event.stopPropagation();
+					keyboardVolumeRef.current = next / 100;
+					onVolumeChange(session.pid, next / 100);
+				}}
 				onMouseDown={handleMouseDown}
 				onTouchStart={(e) => volumeFromY(e.touches[0].clientY)}
 				title={`${session.name} — ${percentage}%`}
@@ -196,7 +232,8 @@ function VolumeNotch({
 	mixerExpanded,
 	onMixerExpandedChange,
 	onRight,
-	wheelStep
+	wheelStep,
+	onInteractionChange
 }: {
 	volume: number;
 	isMuted: boolean;
@@ -205,6 +242,7 @@ function VolumeNotch({
 	onMixerExpandedChange: (expanded: boolean) => void;
 	onRight: boolean;
 	wheelStep: number;
+	onInteractionChange?: (active: boolean) => void;
 }) {
 	const percentage = Math.round(volume * 100);
 	const wheelVolumeRef = useRef(volume);
@@ -404,14 +442,19 @@ function VolumeNotch({
 		onVolumeChange(newVolume);
 	};
 
-	const startDrag = useMouseSliderDrag((clientY) => {
-		if (!barRef.current) return;
-		const rect = barRef.current.getBoundingClientRect();
-		const relativeY = rect.bottom - clientY;
-		const newVolume = Math.max(0, Math.min(1, relativeY / rect.height));
-		onVolumeChange(newVolume);
-	});
+	const startDrag = useMouseSliderDrag(
+		(clientY) => {
+			if (!barRef.current) return;
+			const rect = barRef.current.getBoundingClientRect();
+			const relativeY = rect.bottom - clientY;
+			const newVolume = Math.max(0, Math.min(1, relativeY / rect.height));
+			onVolumeChange(newVolume);
+		},
+		() => onInteractionChange?.(false),
+		() => onInteractionChange?.(true)
+	);
 	const handleMouseDown = (e: React.MouseEvent) => {
+		if (e.button !== 0) return;
 		startDrag(e.clientY);
 	};
 
@@ -419,6 +462,13 @@ function VolumeNotch({
 		<motion.div
 			className="volume-notch-wrapper"
 			onWheel={handleWheel}
+			onKeyDown={(event) => {
+				if (mixerExpanded && isActionKey(event, "Escape")) {
+					event.preventDefault(); event.stopPropagation();
+					onMixerExpandedChange(false);
+					barRef.current?.focus({ preventScroll: true });
+				}
+			}}
 			style={{ transformOrigin: onRight ? "right center" : "left center" }}
 			initial={{ scaleX: 0, scaleY: 0.5, opacity: 0, filter: "blur(12px)", y: "-50%" }}
 			animate={{ scaleX: 1, scaleY: 1, opacity: 1, filter: "blur(0px)", y: "-50%" }}
@@ -462,6 +512,20 @@ function VolumeNotch({
 					<div
 						ref={barRef}
 						className="volume-notch-bar"
+						role="slider"
+						tabIndex={0}
+						aria-label="Volume"
+						aria-orientation="vertical"
+						aria-valuemin={0}
+						aria-valuemax={100}
+						aria-valuenow={isMuted ? 0 : percentage}
+						onKeyDown={(event) => {
+							const next = sliderKeyValue(event, Math.round(wheelVolumeRef.current * 100), wheelStep, 0, 100);
+							if (next === null) return;
+							event.preventDefault(); event.stopPropagation();
+							wheelVolumeRef.current = next / 100;
+							onVolumeChange(next / 100);
+						}}
 						onMouseDown={handleMouseDown}
 						onTouchStart={handleBarInteraction}
 						style={{ cursor: "pointer" }}
@@ -529,6 +593,8 @@ function VolumeNotch({
 											onVolumeChange={handleAppVolumeChange}
 											onMuteToggle={handleAppMuteToggle}
 											draggingRef={draggingRef}
+											onInteractionChange={onInteractionChange}
+											wheelStep={wheelStep}
 										/>
 									))
 								)}
@@ -564,11 +630,13 @@ const SunIcon = ({ brightness }: { brightness: number }) => (
 function BrightnessNotch({
 	brightness,
 	onBrightnessChange,
-	onLeft
+	onLeft,
+	onInteractionChange
 }: {
 	brightness: number;
 	onBrightnessChange: (val: number) => void;
 	onLeft: boolean;
+	onInteractionChange?: (active: boolean) => void;
 }) {
 	const barRef = useRef<HTMLDivElement>(null);
 	const wheelBrightnessRef = useRef(brightness);
@@ -602,14 +670,19 @@ function BrightnessNotch({
 		onBrightnessChange(newBrightness);
 	};
 
-	const startDrag = useMouseSliderDrag((clientY) => {
-		if (!barRef.current) return;
-		const rect = barRef.current.getBoundingClientRect();
-		const relativeY = rect.bottom - clientY;
-		const newBrightness = Math.max(0, Math.min(100, (relativeY / rect.height) * 100));
-		onBrightnessChange(newBrightness);
-	});
+	const startDrag = useMouseSliderDrag(
+		(clientY) => {
+			if (!barRef.current) return;
+			const rect = barRef.current.getBoundingClientRect();
+			const relativeY = rect.bottom - clientY;
+			const newBrightness = Math.max(0, Math.min(100, (relativeY / rect.height) * 100));
+			onBrightnessChange(newBrightness);
+		},
+		() => onInteractionChange?.(false),
+		() => onInteractionChange?.(true)
+	);
 	const handleMouseDown = (e: React.MouseEvent) => {
+		if (e.button !== 0) return;
 		startDrag(e.clientY);
 	};
 
@@ -642,6 +715,20 @@ function BrightnessNotch({
 					<div
 						ref={barRef}
 						className="brightness-notch-bar"
+						role="slider"
+						tabIndex={0}
+						aria-label="Brightness"
+						aria-orientation="vertical"
+						aria-valuemin={0}
+						aria-valuemax={100}
+						aria-valuenow={Math.round(brightness)}
+						onKeyDown={(event) => {
+							const next = sliderKeyValue(event, wheelBrightnessRef.current, event.shiftKey ? 1 : 5, 0, 100);
+							if (next === null) return;
+							event.preventDefault(); event.stopPropagation();
+							wheelBrightnessRef.current = next;
+							onBrightnessChange(next);
+						}}
 						onMouseDown={handleMouseDown}
 						onTouchStart={handleBarInteraction}
 						style={{ cursor: "pointer" }}
@@ -736,41 +823,102 @@ function OverlayApp() {
 	const timeoutRef = useRef<any>(null);
 	const edgeDelayTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 	const pendingEdgeRef = useRef<"volume" | "brightness" | null>(null);
-	const showOnEdge = useCallback(
-		(kind: "volume" | "brightness", hovered: boolean) => {
-			if (edgeDelayTimerRef.current) clearTimeout(edgeDelayTimerRef.current);
-			edgeDelayTimerRef.current = null;
-			pendingEdgeRef.current = hovered ? kind : null;
-			if (hovered) {
-				if (timeoutRef.current) clearTimeout(timeoutRef.current);
-				if (overlayEdgeDelay <= 0) setMode(kind);
-				else
-					edgeDelayTimerRef.current = setTimeout(() => {
-						if (pendingEdgeRef.current === kind) setMode(kind);
-					}, overlayEdgeDelay);
-			} else {
-				if (timeoutRef.current) clearTimeout(timeoutRef.current);
-				timeoutRef.current = setTimeout(
-					() => setMode("idle"),
-					kind === "volume" && mixerExpandedRef.current ? 700 : 1500
-				);
-			}
-		},
-		[overlayEdgeDelay]
-	);
+	const modeRef = useRef(mode);
+	modeRef.current = mode;
+	const dragActive = useRef(false);
+	const mounted = useRef(true);
+	const rawContact = useRef<Partial<Record<"volume" | "brightness", boolean>>>({});
+	const retainedContact = useRef<Partial<Record<"volume" | "brightness", boolean>>>({});
+	const hideOwner = useRef<"volume" | "brightness" | "explicit" | null>(null);
 	const hideWindowTimeoutRef = useRef<any>(null);
 	const splashActiveRef = useRef(false);
 	const mixerExpandedRef = useRef(false);
-
-	const resetHideTimeout = useCallback(() => {
-		// Keep the notch pinned while the mixer panel is open; it closes on
-		// mouse leave via the edge-hover timeout instead.
-		if (mixerExpandedRef.current) return;
-		if (timeoutRef.current) clearTimeout(timeoutRef.current);
-		timeoutRef.current = setTimeout(() => {
-			if (!splashActiveRef.current) setMode("idle");
-		}, 2000);
+	const cancelPendingEdge = useCallback(() => {
+		if (edgeDelayTimerRef.current) clearTimeout(edgeDelayTimerRef.current);
+		edgeDelayTimerRef.current = null;
+		pendingEdgeRef.current = null;
 	}, []);
+	const cancelHide = useCallback(() => {
+		if (timeoutRef.current) clearTimeout(timeoutRef.current);
+		timeoutRef.current = null;
+		hideOwner.current = null;
+	}, []);
+	const showOnEdge = useCallback(
+		(kind: "volume" | "brightness", hovered: boolean, grace = 0) => {
+			if (hovered) {
+				if (rawContact.current[kind] !== true || dragActive.current) return;
+				cancelHide();
+				if (pendingEdgeRef.current === kind && edgeDelayTimerRef.current) return;
+				cancelPendingEdge();
+				if (modeRef.current === kind) return;
+				if (overlayEdgeDelay <= 0) setMode(kind);
+				else {
+					pendingEdgeRef.current = kind;
+					edgeDelayTimerRef.current = setTimeout(() => {
+						if (pendingEdgeRef.current === kind && rawContact.current[kind] === true) setMode(kind);
+						edgeDelayTimerRef.current = null;
+						pendingEdgeRef.current = null;
+					}, overlayEdgeDelay);
+				}
+			} else {
+				if (pendingEdgeRef.current === kind) cancelPendingEdge();
+				if (
+					modeRef.current !== kind ||
+					dragActive.current ||
+					hideOwner.current === "explicit" ||
+					(hideOwner.current === kind && timeoutRef.current)
+				)
+					return;
+				cancelHide();
+				hideOwner.current = kind;
+				timeoutRef.current = setTimeout(
+					() => {
+						timeoutRef.current = null;
+						hideOwner.current = null;
+						if (!dragActive.current && !splashActiveRef.current) setMode("idle");
+					},
+					grace + (kind === "volume" && mixerExpandedRef.current ? 700 : 1500)
+				);
+			}
+		},
+		[overlayEdgeDelay, cancelHide, cancelPendingEdge]
+	);
+	const resetHideTimeout = useCallback(() => {
+		cancelPendingEdge();
+		if (mixerExpandedRef.current || dragActive.current) return;
+		cancelHide();
+		hideOwner.current = "explicit";
+		timeoutRef.current = setTimeout(() => {
+			timeoutRef.current = null;
+			hideOwner.current = null;
+			if (!splashActiveRef.current && !dragActive.current) setMode("idle");
+		}, 2000);
+	}, [cancelHide, cancelPendingEdge]);
+	const onInteractionChange = useCallback(
+		(active: boolean) => {
+			dragActive.current = active;
+			if (active) {
+				cancelHide();
+				cancelPendingEdge();
+			} else if (mounted.current) {
+                const kind = modeRef.current;
+                if (mixerExpandedRef.current && kind === "volume" &&
+                    !rawContact.current[kind] && !retainedContact.current[kind])
+                    showOnEdge(kind, false, overlayDisplayIndex > 0 ? 0 : 500);
+                else resetHideTimeout();
+            }
+		},
+		[cancelHide, cancelPendingEdge, resetHideTimeout, showOnEdge, overlayDisplayIndex]
+	);
+	useEffect(() => {
+		mounted.current = true;
+		return () => {
+			mounted.current = false;
+			cancelPendingEdge();
+			cancelHide();
+			dragActive.current = false;
+		};
+	}, [cancelPendingEdge, cancelHide]);
 
 	// Load scale from settings
 	useEffect(() => {
@@ -875,6 +1023,32 @@ function OverlayApp() {
 		const preventContext = (e: MouseEvent) => e.preventDefault();
 		document.addEventListener("contextmenu", preventContext);
 
+		const contactPromise = listen<{
+			kind: "volume" | "brightness";
+			contact: boolean;
+			retained: boolean;
+		}>("overlay-edge-contact", (event) => {
+			const { kind, contact, retained } = event.payload;
+			if (kind !== "volume" && kind !== "brightness") return;
+			const enabled =
+				overlayActive &&
+				!splashActiveRef.current &&
+				(kind === "volume"
+					? volumeOverlayEnabled && volumeEdgeEnabled
+					: brightnessOverlayEnabled && brightnessEdgeEnabled);
+			rawContact.current[kind] = enabled && contact;
+                retainedContact.current[kind] = enabled && retained;
+			if (!enabled) {
+				if (pendingEdgeRef.current === kind) cancelPendingEdge();
+				return;
+			}
+			if (contact) showOnEdge(kind, true);
+			else {
+				if (pendingEdgeRef.current === kind) cancelPendingEdge();
+				if (retained && modeRef.current === kind) cancelHide();
+				else showOnEdge(kind, false, overlayDisplayIndex > 0 ? 0 : 500);
+			}
+		});
 		const volPromise = listen("volume-change", (event: any) => {
 			if (splashActiveRef.current || !overlayActive || !volumeOverlayEnabled) return;
 			invoke("hide_native_osd");
@@ -929,7 +1103,7 @@ function OverlayApp() {
 			hovered: boolean;
 		}>("display-overlay-edge-hover", (event) => {
 			const { screen, kind, hovered } = event.payload;
-			if (screen !== overlayDisplayIndex || splashActiveRef.current) return;
+			if (screen !== overlayDisplayIndex || splashActiveRef.current || !overlayActive) return;
 			if (kind === "volume" && (!volumeOverlayEnabled || !volumeEdgeEnabled)) return;
 			if (kind === "brightness" && (!brightnessOverlayEnabled || !brightnessEdgeEnabled)) return;
 			showOnEdge(kind, hovered);
@@ -960,6 +1134,10 @@ function OverlayApp() {
 			brightPromise.then((fn) => fn());
 			brightEdgePromise.then((fn) => fn());
 			displayEdgePromise.then((fn) => fn());
+			contactPromise.then((fn) => fn());
+			rawContact.current = {};
+			retainedContact.current = {};
+			cancelPendingEdge();
 			if (edgeDelayTimerRef.current) clearTimeout(edgeDelayTimerRef.current);
 			autoUpdatePromise.then((fn) => fn());
 			document.removeEventListener("contextmenu", preventContext);
@@ -971,6 +1149,10 @@ function OverlayApp() {
 		brightnessOverlayEnabled,
 		brightnessEdgeEnabled,
 		showOnEdge,
+		cancelPendingEdge,
+		cancelHide,
+		overlayDisplayIndex,
+		volumeOnRight,
 		isSecondaryOverlay,
 		resetHideTimeout
 	]);
@@ -1254,6 +1436,7 @@ function OverlayApp() {
 							<VolumeNotch
 								volume={volume}
 								isMuted={isMuted}
+								onInteractionChange={onInteractionChange}
 								onVolumeChange={handleVolumeChange}
 								mixerExpanded={mixerExpanded}
 								onMixerExpandedChange={handleMixerExpandedChange}
@@ -1265,6 +1448,7 @@ function OverlayApp() {
 						{mode === "brightness" && (
 							<BrightnessNotch
 								brightness={brightness}
+								onInteractionChange={onInteractionChange}
 								onBrightnessChange={handleBrightnessChange}
 								onLeft={volumeOnRight}
 								key="brightness-island"

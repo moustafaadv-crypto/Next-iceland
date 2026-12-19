@@ -1,0 +1,1080 @@
+{
+	"rows": [
+		{
+			"label": "{`${card === \"command-center\" ? \"Command Center\" : card[0].toUpperCase() + card.slice(1)} size`}",
+			"controls": [
+				{
+					"min": "\"0.8\"",
+					"max": "\"1.3\"",
+					"step": "\"0.05\"",
+					"value": "{notchCardScales[card]}",
+					"onChange": "{(event) => handleNotchCardScaleChange(card, Number(event.target.value))}"
+				}
+			],
+			"conditions": [],
+			"options": []
+		},
+		{
+			"label": "{`${mode[0].toUpperCase() + mode.slice(1)} notch width`}",
+			"controls": [
+				{
+					"min": "\"0.7\"",
+					"max": "\"1.5\"",
+					"step": "\"0.05\"",
+					"value": "{notchWidths[mode]}",
+					"onChange": "{(event) => handleNotchWidthChange(mode, Number(event.target.value))}"
+				}
+			],
+			"conditions": [],
+			"options": []
+		},
+		{
+			"label": "{getExportLabel()}",
+			"onClick": "{handleExportSettings}",
+			"controls": [],
+			"conditions": [],
+			"options": []
+		},
+		{
+			"label": "{getImportLabel()}",
+			"onClick": "{handleImportSettings}",
+			"controls": [],
+			"conditions": [],
+			"options": []
+		},
+		{
+			"label": "{label}",
+			"controls": [
+				{
+					"min": "\"0\"",
+					"max": "{radiusSettings[part].max}",
+					"step": "\"1\"",
+					"value": "{radii[part]}",
+					"onChange": "{(event) => onChange(part, Number(event.target.value))}"
+				}
+			],
+			"conditions": [],
+			"options": []
+		},
+		{
+			"label": "\"24-Hour Time\"",
+			"controls": [
+				{
+					"checked": "{timeFormat24h}",
+					"onChange": "{toggleTimeFormat24h}"
+				}
+			],
+			"conditions": [],
+			"options": []
+		},
+		{
+			"label": "\"Adaptive Mode\"",
+			"controls": [
+				{
+					"checked": "{dockAdaptive}",
+					"onChange": "{toggleDockAdaptive}"
+				}
+			],
+			"conditions": ["dockEnabled", "dockMode === \"fixed\""],
+			"options": []
+		},
+		{
+			"label": "\"All corner radii\"",
+			"controls": [
+				{
+					"min": "\"0\"",
+					"max": "\"60\"",
+					"step": "\"1\"",
+					"value": "{radii.notch}",
+					"onChange": "{(event) => handleAllRadiusChange(Number(event.target.value))}"
+				}
+			],
+			"conditions": [],
+			"options": []
+		},
+		{
+			"label": "\"Ambient Glow\"",
+			"controls": [
+				{
+					"checked": "{mediaAmbienceEnabled}",
+					"onChange": "{toggleAmbience}"
+				}
+			],
+			"conditions": ["musicModeEnabled"],
+			"options": []
+		},
+		{
+			"label": "\"App Separator\"",
+			"controls": [
+				{
+					"checked": "{dockSeparatorEnabled}",
+					"onChange": "{toggleDockSeparator}"
+				}
+			],
+			"conditions": ["dockEnabled"],
+			"options": []
+		},
+		{
+			"label": "\"Background Brightness\"",
+			"controls": [
+				{
+					"min": "\"0.0\"",
+					"max": "\"1.0\"",
+					"step": "\"0.02\"",
+					"value": "{themeBrightness}",
+					"onChange": "{(e) => handleBrightnessChange(parseFloat(e.target.value))}"
+				}
+			],
+			"conditions": ["showAdvancedSliders"],
+			"options": []
+		},
+		{
+			"label": "\"Background Opacity\"",
+			"controls": [
+				{
+					"min": "\"0.1\"",
+					"max": "\"1.0\"",
+					"step": "\"0.05\"",
+					"value": "{themeOpacity}",
+					"onChange": "{(e) => handleOpacityChange(parseFloat(e.target.value))}"
+				}
+			],
+			"conditions": [],
+			"options": []
+		},
+		{
+			"label": "\"Battery percentage\"",
+			"controls": [
+				{
+					"checked": "{notchBatteryPercentage}",
+					"onChange": "{toggleNotchBatteryPercentage}"
+				}
+			],
+			"conditions": ["notchBatteryIndicator"],
+			"options": []
+		},
+		{
+			"label": "\"Behavior\"",
+			"controls": [
+				{
+					"value": "{dockMode}",
+					"onChange": "{(e) => setDockModeValue(e.target.value)}"
+				}
+			],
+			"conditions": ["dockEnabled"],
+			"options": [
+				"<option value=\"fixed\">Fixed</option>",
+				"<option value=\"smart\">Smart</option>",
+				"<option value=\"peek\">Peek</option>"
+			]
+		},
+		{
+			"label": "\"Bloom Dock\"",
+			"controls": [
+				{
+					"checked": "{dockEnabled}",
+					"onChange": "{toggleDock}"
+				}
+			],
+			"conditions": [],
+			"options": []
+		},
+		{
+			"label": "\"Brightness HUD\"",
+			"controls": [
+				{
+					"checked": "{brightnessOverlayEnabled}",
+					"onChange": "{toggleBrightnessOverlay}"
+				}
+			],
+			"conditions": [],
+			"options": []
+		},
+		{
+			"label": "\"Calendar & Timer\"",
+			"controls": [
+				{
+					"checked": "{calendarEnabled}",
+					"onChange": "{toggleCalendar}"
+				}
+			],
+			"conditions": [],
+			"options": []
+		},
+		{
+			"label": "\"Color Saturation\"",
+			"controls": [
+				{
+					"min": "\"0.0\"",
+					"max": "\"1.0\"",
+					"step": "\"0.02\"",
+					"value": "{themeSaturation}",
+					"onChange": "{(e) => handleSaturationChange(parseFloat(e.target.value))}"
+				}
+			],
+			"conditions": ["showAdvancedSliders"],
+			"options": []
+		},
+		{
+			"label": "\"Command Center\"",
+			"controls": [
+				{
+					"checked": "{controlsPanelEnabled}",
+					"onChange": "{toggleControlsPanel}"
+				}
+			],
+			"conditions": [],
+			"options": []
+		},
+		{
+			"label": "\"Compact Glow\"",
+			"controls": [
+				{
+					"checked": "{mediaCompactGlowEnabled}",
+					"onChange": "{toggleCompactGlow}"
+				}
+			],
+			"conditions": ["musicModeEnabled"],
+			"options": []
+		},
+		{
+			"label": "\"Compact Mode\"",
+			"controls": [
+				{
+					"checked": "{musicCompactNotch}",
+					"onChange": "{toggleMusicCompactNotch}"
+				}
+			],
+			"conditions": ["musicModeEnabled"],
+			"options": []
+		},
+		{
+			"label": "\"Connected Bluetooth icon\"",
+			"controls": [
+				{
+					"checked": "{notchBluetoothIndicator}",
+					"onChange": "{toggleNotchBluetoothIndicator}"
+				}
+			],
+			"conditions": [],
+			"options": []
+		},
+		{
+			"label": "\"Connected Devices\"",
+			"controls": [
+				{
+					"checked": "{devicesPanelEnabled}",
+					"onChange": "{toggleDevicesPanel}"
+				}
+			],
+			"conditions": [],
+			"options": []
+		},
+		{
+			"label": "\"Custom Theme Color\"",
+			"controls": [
+				{
+					"value": "{themeColor}",
+					"onChange": "{(e) => handleThemeColorChange(e.target.value)}"
+				}
+			],
+			"conditions": ["showCustomColor"],
+			"options": []
+		},
+		{
+			"label": "\"Default Panel\"",
+			"controls": [
+				{
+					"value": "{panelOn[notchDefaultPanel] ? notchDefaultPanel : firstPanelOn}",
+					"onChange": "{(e) => changeNotchDefaultPanel(e.target.value as NotchPanelChoice)}"
+				}
+			],
+			"conditions": ["!notchRememberPanel"],
+			"options": ["<option key={panel} value={panel} disabled={!panelOn[panel]}> {label} </option>"]
+		},
+		{
+			"label": "\"Displays\"",
+			"controls": [
+				{
+					"value": "{dockDisplays}",
+					"onChange": "{setDockDisplaysValue}"
+				}
+			],
+			"conditions": ["dockEnabled"],
+			"options": []
+		},
+		{
+			"label": "\"Displays\"",
+			"controls": [
+				{
+					"value": "{notchDisplays}",
+					"onChange": "{setNotchDisplaysValue}"
+				}
+			],
+			"conditions": [],
+			"options": []
+		},
+		{
+			"label": "\"Displays\"",
+			"controls": [
+				{
+					"value": "{overlayDisplays}",
+					"onChange": "{setOverlayDisplaysValue}"
+				}
+			],
+			"conditions": [],
+			"options": []
+		},
+		{
+			"label": "\"Dock Extras\"",
+			"controls": [
+				{
+					"value": "{dockExtrasPosition}",
+					"onChange": "{(e) => handleDockExtrasPositionChange(e.target.value)}"
+				}
+			],
+			"conditions": ["dockEnabled"],
+			"options": [
+				"<option value=\"off\">Off</option>",
+				"<option value=\"left\">Left</option>",
+				"<option value=\"right\">Right</option>"
+			]
+		},
+		{
+			"label": "\"Drives\"",
+			"controls": [
+				{
+					"checked": "{dockExtrasDrives}",
+					"onChange": "{toggleDockExtrasDrives}"
+				}
+			],
+			"conditions": ["dockEnabled", "dockExtrasPosition !== \"off\""],
+			"options": []
+		},
+		{
+			"label": "\"Edge hover delay\"",
+			"controls": [
+				{
+					"min": "\"0\"",
+					"max": "\"800\"",
+					"step": "\"50\"",
+					"value": "{overlayEdgeDelay}",
+					"onChange": "{(event) => handleOverlayEdgeDelayChange(Number(event.target.value))}"
+				}
+			],
+			"conditions": [],
+			"options": []
+		},
+		{
+			"label": "\"Edge shine\"",
+			"controls": [
+				{
+					"checked": "{edgeShineEnabled}",
+					"onChange": "{toggleEdgeShine}"
+				}
+			],
+			"conditions": [],
+			"options": []
+		},
+		{
+			"label": "\"Enable hotkey service\"",
+			"controls": [
+				{
+					"checked": "{hotkeyToggleEnabled(status)}",
+					"onChange": "{(event) => void save({ enabled: event.target.checked, shortcut: event.target.checked ? shortcut : (status?.config?.shortcut ?? status?.active_shortcut ?? DEFAULT_HOTKEY) }) }"
+				}
+			],
+			"conditions": [],
+			"options": []
+		},
+		{
+			"label": "\"Hide in fullscreen\"",
+			"controls": [
+				{
+					"checked": "{dockFullscreenAutoHide}",
+					"onChange": "{toggleDockFullscreenAutoHide}"
+				}
+			],
+			"conditions": ["dockEnabled"],
+			"options": []
+		},
+		{
+			"label": "\"Hide in fullscreen\"",
+			"controls": [
+				{
+					"checked": "{notchFullscreenAutoHide}",
+					"onChange": "{toggleNotchFullscreenAutoHide}"
+				}
+			],
+			"conditions": [],
+			"options": []
+		},
+		{
+			"label": "\"HUD sides\"",
+			"controls": [
+				{
+					"value": "{volumeSide}",
+					"onChange": "{(event) => setVolumeSideValue(event.target.value)}"
+				}
+			],
+			"conditions": [],
+			"options": [
+				"<option value=\"left\">Volume left, brightness right</option>",
+				"<option value=\"right\">Volume right, brightness left</option>"
+			]
+		},
+		{
+			"label": "\"Icon Only\"",
+			"controls": [
+				{
+					"checked": "{dockIconOnly}",
+					"onChange": "{toggleDockIconOnly}"
+				}
+			],
+			"conditions": ["dockEnabled"],
+			"options": []
+		},
+		{
+			"label": "\"Keep Items\"",
+			"controls": [
+				{
+					"checked": "{shelfPersist}",
+					"onChange": "{toggleShelfPersist}"
+				}
+			],
+			"conditions": [],
+			"options": []
+		},
+		{
+			"label": "\"Keyboard language\"",
+			"controls": [
+				{
+					"checked": "{keyboardIndicator}",
+					"onChange": "{toggleKeyboardIndicator}"
+				}
+			],
+			"conditions": [],
+			"options": []
+		},
+		{
+			"label": "\"Launch at Login\"",
+			"controls": [
+				{
+					"checked": "{autostart}",
+					"onChange": "{toggleAutostart}"
+				}
+			],
+			"conditions": [],
+			"options": []
+		},
+		{
+			"label": "\"Low Battery Alert\"",
+			"controls": [
+				{
+					"min": "\"5\"",
+					"max": "\"50\"",
+					"step": "\"5\"",
+					"value": "{lowBatteryThreshold}",
+					"onChange": "{(e) => handleThresholdChange(parseInt(e.target.value))}"
+				}
+			],
+			"conditions": [],
+			"options": []
+		},
+		{
+			"label": "\"Media Layout\"",
+			"controls": [],
+			"conditions": ["musicModeEnabled"],
+			"options": []
+		},
+		{
+			"label": "\"Monday-first Calendar\"",
+			"controls": [
+				{
+					"checked": "{calendarMondayFirst}",
+					"onChange": "{toggleCalendarMondayFirst}"
+				}
+			],
+			"conditions": ["calendarEnabled"],
+			"options": []
+		},
+		{
+			"label": "\"Music Mode\"",
+			"controls": [
+				{
+					"checked": "{musicModeEnabled}",
+					"onChange": "{toggleMusicMode}"
+				}
+			],
+			"conditions": [],
+			"options": []
+		},
+		{
+			"label": "\"Notch battery\"",
+			"controls": [
+				{
+					"checked": "{notchBatteryIndicator}",
+					"onChange": "{toggleNotchBatteryIndicator}"
+				}
+			],
+			"conditions": [],
+			"options": []
+		},
+		{
+			"label": "\"Notch Behavior\"",
+			"controls": [
+				{
+					"value": "{notchMode}",
+					"onChange": "{(e) => setNotchModeValue(e.target.value)}"
+				}
+			],
+			"conditions": [],
+			"options": [
+				"<option value=\"fixed\">Fixed</option>",
+				"<option value=\"smart\">Smart</option>",
+				"<option value=\"peek\">Peek</option>"
+			]
+		},
+		{
+			"label": "\"Peek Delay\"",
+			"controls": [
+				{
+					"min": "\"0\"",
+					"max": "\"800\"",
+					"step": "\"50\"",
+					"value": "{dockEdgeDelay}",
+					"onChange": "{(e) => handleDockEdgeDelayChange(parseInt(e.target.value))}"
+				}
+			],
+			"conditions": ["dockEnabled", "dockMode !== \"fixed\""],
+			"options": []
+		},
+		{
+			"label": "\"Peek Delay\"",
+			"controls": [
+				{
+					"min": "\"0\"",
+					"max": "\"800\"",
+					"step": "\"50\"",
+					"value": "{notchEdgeDelay}",
+					"onChange": "{(e) => handleNotchEdgeDelayChange(parseInt(e.target.value))}"
+				}
+			],
+			"conditions": ["notchMode !== \"fixed\""],
+			"options": []
+		},
+		{
+			"label": "\"Quit Bloom\"",
+			"onClick": "{quitBloom}",
+			"controls": [],
+			"conditions": [],
+			"options": []
+		},
+		{
+			"label": "\"Recycle Bin\"",
+			"controls": [
+				{
+					"checked": "{dockExtrasRecycleBin}",
+					"onChange": "{toggleDockExtrasRecycleBin}"
+				}
+			],
+			"conditions": ["dockEnabled", "dockExtrasPosition !== \"off\""],
+			"options": []
+		},
+		{
+			"label": "\"Remember Last Panel\"",
+			"controls": [
+				{
+					"checked": "{notchRememberPanel}",
+					"onChange": "{toggleNotchRememberPanel}"
+				}
+			],
+			"conditions": [],
+			"options": []
+		},
+		{
+			"label": "\"Reset to Defaults\"",
+			"onClick": "{resetToDefaults}",
+			"controls": [],
+			"conditions": [],
+			"options": []
+		},
+		{
+			"label": "\"Restart Bloom\"",
+			"onClick": "{restartBloom}",
+			"controls": [],
+			"conditions": [],
+			"options": []
+		},
+		{
+			"label": "\"Screen Corners\"",
+			"controls": [
+				{
+					"checked": "{cornersEnabled}",
+					"onChange": "{toggleCorners}"
+				}
+			],
+			"conditions": [],
+			"options": []
+		},
+		{
+			"label": "\"Show App Previews\"",
+			"controls": [
+				{
+					"checked": "{dockPreviewEnabled}",
+					"onChange": "{toggleDockPreview}"
+				}
+			],
+			"conditions": ["dockEnabled"],
+			"options": []
+		},
+		{
+			"label": "\"Show on Edge Hover\"",
+			"controls": [
+				{
+					"checked": "{brightnessEdgeEnabled}",
+					"onChange": "{toggleBrightnessEdge}"
+				}
+			],
+			"conditions": ["brightnessOverlayEnabled"],
+			"options": []
+		},
+		{
+			"label": "\"Show on Edge Hover\"",
+			"controls": [
+				{
+					"checked": "{volumeEdgeEnabled}",
+					"onChange": "{toggleVolumeEdge}"
+				}
+			],
+			"conditions": ["volumeOverlayEnabled"],
+			"options": []
+		},
+		{
+			"label": "\"Task View\"",
+			"controls": [
+				{
+					"checked": "{dockTaskView}",
+					"onChange": "{toggleDockTaskView}"
+				}
+			],
+			"conditions": ["dockEnabled"],
+			"options": []
+		},
+		{
+			"label": "\"Theme Mode\"",
+			"controls": [
+				{
+					"value": "{themeMode}",
+					"onChange": "{(e) => handleThemeModeChange(e.target.value)}"
+				}
+			],
+			"conditions": [],
+			"options": [
+				"<option value=\"dark\">Dark (Translucent)</option>",
+				"<option value=\"light\">Light (Translucent)</option>",
+				"<option value=\"custom\">Custom Color</option>",
+				"<option value=\"adaptive\">Adaptive Accent</option>"
+			]
+		},
+		{
+			"label": "\"Timer Sound\"",
+			"controls": [
+				{
+					"checked": "{timerSoundEnabled}",
+					"onChange": "{toggleTimerSound}"
+				}
+			],
+			"conditions": ["calendarEnabled"],
+			"options": []
+		},
+		{
+			"label": "\"UI & Font Scale\"",
+			"controls": [],
+			"conditions": [],
+			"options": []
+		},
+		{
+			"label": "\"Volume HUD\"",
+			"controls": [
+				{
+					"checked": "{volumeOverlayEnabled}",
+					"onChange": "{toggleVolumeOverlay}"
+				}
+			],
+			"conditions": [],
+			"options": []
+		},
+		{
+			"label": "\"Volume wheel step\"",
+			"controls": [
+				{
+					"min": "\"1\"",
+					"max": "\"10\"",
+					"step": "\"1\"",
+					"value": "{volumeWheelStep}",
+					"onChange": "{(event) => handleVolumeWheelStepChange(Number(event.target.value))}"
+				}
+			],
+			"conditions": [],
+			"options": []
+		},
+		{
+			"label": "\"Weather Status\"",
+			"controls": [
+				{
+					"checked": "{weatherEnabled}",
+					"onChange": "{toggleWeather}"
+				}
+			],
+			"conditions": [],
+			"options": []
+		},
+		{
+			"label": "\"Win+Number Shortcuts\"",
+			"controls": [
+				{
+					"checked": "{dockWinNumberEnabled}",
+					"onChange": "{toggleDockWinNumber}"
+				}
+			],
+			"conditions": ["dockEnabled"],
+			"options": []
+		}
+	],
+	"writes": [],
+	"defaults": [
+		{
+			"state": "[isLoaded, setIsLoaded]",
+			"args": ["false"]
+		},
+		{
+			"state": "[saveError, setSaveError]",
+			"args": ["() => sessionStorage.getItem(\"bloom-settings-save-error\") !== null"]
+		},
+		{
+			"state": "[saveErrorDetail, setSaveErrorDetail]",
+			"args": ["() => sessionStorage.getItem(\"bloom-settings-save-error-detail\") || \"\""]
+		},
+		{
+			"state": "[autostart, setAutostart]",
+			"args": ["false"]
+		},
+		{
+			"state": "[weatherEnabled, setWeatherEnabled]",
+			"args": ["true"]
+		},
+		{
+			"state": "[calendarMondayFirst, setCalendarMondayFirst]",
+			"args": ["false"]
+		},
+		{
+			"state": "[calendarEnabled, setCalendarEnabled]",
+			"args": ["true"]
+		},
+		{
+			"state": "[controlsPanelEnabled, setControlsPanelEnabled]",
+			"args": ["true"]
+		},
+		{
+			"state": "[devicesPanelEnabled, setDevicesPanelEnabled]",
+			"args": ["false"]
+		},
+		{
+			"state": "[timerSoundEnabled, setTimerSoundEnabled]",
+			"args": ["() => localStorage.getItem(\"bloom-timer-sound-enabled\") !== \"false\""]
+		},
+		{
+			"state": "[musicModeEnabled, setMusicModeEnabled]",
+			"args": ["true"]
+		},
+		{
+			"state": "[notchRememberPanel, setNotchRememberPanel]",
+			"args": [
+				"() => (localStorage.getItem(\"bloom-notch-remember-panel\") ?? localStorage.getItem(\"bloom-notch-click-to-open\")) !== \"false\""
+			]
+		},
+		{
+			"state": "[notchDefaultPanel, setNotchDefaultPanel]",
+			"args": ["() => asPanelChoice(localStorage.getItem(\"bloom-notch-default-panel\"))"]
+		},
+		{
+			"state": "[musicCompactNotch, setMusicCompactNotch]",
+			"args": ["true"]
+		},
+		{
+			"state": "[shelfPersist, setShelfPersist]",
+			"args": ["() => localStorage.getItem(\"bloom-shelf-persist\") === \"true\""]
+		},
+		{
+			"state": "[volumeOverlayEnabled, setVolumeOverlayEnabled]",
+			"args": ["true"]
+		},
+		{
+			"state": "[volumeEdgeEnabled, setVolumeEdgeEnabled]",
+			"args": ["() => localStorage.getItem(\"bloom-volume-edge-enabled\") !== \"false\""]
+		},
+		{
+			"state": "[brightnessOverlayEnabled, setBrightnessOverlayEnabled]",
+			"args": ["() => localStorage.getItem(\"bloom-brightness-overlay-enabled\") !== \"false\""]
+		},
+		{
+			"state": "[brightnessEdgeEnabled, setBrightnessEdgeEnabled]",
+			"args": ["() => localStorage.getItem(\"bloom-brightness-edge-enabled\") !== \"false\""]
+		},
+		{
+			"state": "[volumeSide, setVolumeSide]",
+			"args": [
+				"() => localStorage.getItem(\"bloom-volume-side\") === \"right\" ? \"right\" : \"left\""
+			]
+		},
+		{
+			"state": "[overlayDisplays, setOverlayDisplays]",
+			"args": ["() => localStorage.getItem(\"bloom-overlay-displays\") ?? \"primary\""]
+		},
+		{
+			"state": "[overlayEdgeDelay, setOverlayEdgeDelay]",
+			"args": ["() => Number(localStorage.getItem(\"bloom-overlay-edge-delay\") ?? 0)"]
+		},
+		{
+			"state": "[volumeWheelStep, setVolumeWheelStep]",
+			"args": ["() => Number(localStorage.getItem(\"bloom-volume-wheel-step\") ?? 2)"]
+		},
+		{
+			"state": "[mediaAmbienceEnabled, setMediaAmbienceEnabled]",
+			"args": ["true"]
+		},
+		{
+			"state": "[mediaCompactGlowEnabled, setMediaCompactGlowEnabled]",
+			"args": ["true"]
+		},
+		{
+			"state": "[mediaLayout, setMediaLayout]",
+			"args": [
+				"() => (localStorage.getItem(\"bloom-media-layout\") as \"classic\" | \"compact\") || \"classic\""
+			]
+		},
+		{
+			"state": "[cornersEnabled, setCornersEnabled]",
+			"args": ["() => localStorage.getItem(\"bloom-corners-enabled\") === \"true\""]
+		},
+		{
+			"state": "[radii, setRadii]",
+			"args": ["loadLocalRadii"]
+		},
+		{
+			"state": "[edgeShineEnabled, setEdgeShineEnabled]",
+			"args": ["() => localStorage.getItem(\"bloom-edge-shine-enabled\") !== \"false\""]
+		},
+		{
+			"state": "[showUpdateIndicator, setShowUpdateIndicator]",
+			"args": ["() => localStorage.getItem(\"bloom-show-update-indicator\") !== \"false\""]
+		},
+		{
+			"state": "[timeFormat24h, setTimeFormat24h]",
+			"args": ["() => localStorage.getItem(\"bloom-time-format-24h\") === \"true\""]
+		},
+		{
+			"state": "[notchBatteryIndicator, setNotchBatteryIndicator]",
+			"args": ["() => localStorage.getItem(\"bloom-notch-battery-indicator\") !== \"false\""]
+		},
+		{
+			"state": "[notchBatteryPercentage, setNotchBatteryPercentage]",
+			"args": ["() => localStorage.getItem(\"bloom-notch-battery-percentage\") === \"true\""]
+		},
+		{
+			"state": "[notchBluetoothIndicator, setNotchBluetoothIndicator]",
+			"args": ["() => localStorage.getItem(\"bloom-notch-bluetooth-indicator\") !== \"false\""]
+		},
+		{
+			"state": "[keyboardIndicator, setKeyboardIndicator]",
+			"args": ["() => localStorage.getItem(\"bloom-keyboard-indicator\") !== \"false\""]
+		},
+		{
+			"state": "[tempUnitFahrenheit, setTempUnitFahrenheit]",
+			"args": ["false"]
+		},
+		{
+			"state": "[cityName, setCityName]",
+			"args": ["\"\""]
+		},
+		{
+			"state": "[citySearchResults, setCitySearchResults]",
+			"args": ["[]"]
+		},
+		{
+			"state": "[showCityDropdown, setShowCityDropdown]",
+			"args": ["false"]
+		},
+		{
+			"state": "[statusWidgets, setStatusWidgets]",
+			"args": ["{ left: [\"weather\"], right: [\"battery\"] }"]
+		},
+		{
+			"state": "[dockEnabled, setDockEnabled]",
+			"args": ["true"]
+		},
+		{
+			"state": "[dockPreviewEnabled, setDockPreviewEnabled]",
+			"args": ["true"]
+		},
+		{
+			"state": "[dockIconOnly, setDockIconOnly]",
+			"args": ["() => localStorage.getItem(\"bloom-dock-icon-only\") === \"true\""]
+		},
+		{
+			"state": "[dockSeparatorEnabled, setDockSeparatorEnabled]",
+			"args": ["() => localStorage.getItem(\"bloom-dock-separator-enabled\") !== \"false\""]
+		},
+		{
+			"state": "[startIcon, setStartIcon]",
+			"args": ["() => localStorage.getItem(\"bloom-start-icon\") || \"default\""]
+		},
+		{
+			"state": "[dockAdaptive, setDockAdaptive]",
+			"args": ["() => localStorage.getItem(\"bloom-dock-adaptive\") === \"true\""]
+		},
+		{
+			"state": "[dockWinNumberEnabled, setDockWinNumberEnabled]",
+			"args": ["() => localStorage.getItem(\"bloom-dock-win-number-enabled\") !== \"false\""]
+		},
+		{
+			"state": "[dockExtrasPosition, setDockExtrasPosition]",
+			"args": ["() => localStorage.getItem(\"bloom-dock-extras-position\") || \"off\""]
+		},
+		{
+			"state": "[dockExtrasDrives, setDockExtrasDrives]",
+			"args": ["() => localStorage.getItem(\"bloom-dock-extras-drives\") !== \"false\""]
+		},
+		{
+			"state": "[dockExtrasHiddenDrives, setDockExtrasHiddenDrives]",
+			"args": ["() => localStorage.getItem(\"bloom-dock-extras-hidden-drives\") || \"\""]
+		},
+		{
+			"state": "[dockExtrasRecycleBin, setDockExtrasRecycleBin]",
+			"args": ["() => localStorage.getItem(\"bloom-dock-extras-recycle-bin\") !== \"false\""]
+		},
+		{
+			"state": "[dockTaskView, setDockTaskView]",
+			"args": ["() => localStorage.getItem(\"bloom-dock-task-view\") === \"true\""]
+		},
+		{
+			"state": "[dockExtrasFolders, setDockExtrasFolders]",
+			"args": [
+				"() => localStorage.getItem(\"bloom-dock-extras-folders\") ?? DEFAULT_ENABLED_FOLDERS"
+			]
+		},
+		{
+			"state": "[dockExtrasCustomFolders, setDockExtrasCustomFolders]",
+			"args": ["() => localStorage.getItem(\"bloom-dock-extras-custom-folders\") || \"[]\""]
+		},
+		{
+			"state": "[dockMode, setDockMode]",
+			"args": [
+				"() => { // \"smart\" is the fresh-install default — keep in step with App.tsx, // Dock.tsx, and the backend fallback in commands.rs. const raw = localStorage.getItem(\"bloom-dock-mode\") || \"smart\"; return raw === \"auto-hide\" ? \"smart\" : raw; }"
+			]
+		},
+		{
+			"state": "[dockDisplays, setDockDisplays]",
+			"args": ["() => localStorage.getItem(\"bloom-dock-displays\") ?? \"primary\""]
+		},
+		{
+			"state": "[dockFullscreenAutoHide, setDockFullscreenAutoHide]",
+			"args": ["() => localStorage.getItem(\"bloom-dock-fullscreen-autohide\") !== \"false\""]
+		},
+		{
+			"state": "[dockEdgeDelay, setDockEdgeDelay]",
+			"args": [
+				"() => { const val = localStorage.getItem(\"bloom-dock-edge-delay\"); return val !== null ? parseInt(val) : 100; }"
+			]
+		},
+		{
+			"state": "[notchMode, setNotchMode]",
+			"args": ["\"fixed\""]
+		},
+		{
+			"state": "[notchDisplays, setNotchDisplays]",
+			"args": ["() => localStorage.getItem(\"bloom-notch-displays\") ?? \"primary\""]
+		},
+		{
+			"state": "[notchFullscreenAutoHide, setNotchFullscreenAutoHide]",
+			"args": ["() => localStorage.getItem(\"bloom-notch-fullscreen-autohide\") !== \"false\""]
+		},
+		{
+			"state": "[notchEdgeDelay, setNotchEdgeDelay]",
+			"args": [
+				"() => { const val = localStorage.getItem(\"bloom-notch-edge-delay\"); return val !== null ? parseInt(val) : 200; }"
+			]
+		},
+		{
+			"state": "[notchCardScales, setNotchCardScales]",
+			"args": [
+				"() => ({ calendar: readCardScale(localStorage.getItem(cardScaleKey(\"calendar\"))), \"command-center\": readCardScale(localStorage.getItem(cardScaleKey(\"command-center\"))), devices: readCardScale(localStorage.getItem(cardScaleKey(\"devices\"))), music: readCardScale(localStorage.getItem(cardScaleKey(\"music\"))) })"
+			]
+		},
+		{
+			"state": "[notchWidths, setNotchWidths]",
+			"args": [
+				"() => ({ resting: readNotchWidth(localStorage.getItem(notchWidthKey(\"resting\"))), device: readNotchWidth(localStorage.getItem(notchWidthKey(\"device\"))), music: readNotchWidth(localStorage.getItem(notchWidthKey(\"music\"))) })"
+			]
+		},
+		{
+			"state": "[lowBatteryThreshold, setLowBatteryThreshold]",
+			"args": ["20"]
+		},
+		{
+			"state": "[updateStatus, setUpdateStatus]",
+			"args": ["\"idle\""]
+		},
+		{
+			"state": "[updateVersion, setUpdateVersion]",
+			"args": ["\"\""]
+		},
+		{
+			"state": "[appVersion, setAppVersion]",
+			"args": ["\"\""]
+		},
+		{
+			"state": "[autoUpdate, setAutoUpdate]",
+			"args": ["() => localStorage.getItem(\"bloom-auto-update\") === \"true\""]
+		},
+		{
+			"state": "[scale, setScale]",
+			"args": ["() => parseFloat(localStorage.getItem(\"bloom-scale\") || \"1.0\")"]
+		},
+		{
+			"state": "[themeMode, setThemeMode]",
+			"args": ["() => localStorage.getItem(\"bloom-theme-mode\") || \"dark\""]
+		},
+		{
+			"state": "[themeColor, setThemeColor]",
+			"args": ["() => localStorage.getItem(\"bloom-theme-color\") || \"#007aff\""]
+		},
+		{
+			"state": "[themeOpacity, setThemeOpacity]",
+			"args": [
+				"() => { const val = localStorage.getItem(\"bloom-theme-opacity\"); return val !== null ? parseFloat(val) : 0.8; }"
+			]
+		},
+		{
+			"state": "[themeSaturation, setThemeSaturation]",
+			"args": [
+				"() => { const val = localStorage.getItem(\"bloom-theme-saturation\"); return val !== null ? parseFloat(val) : 0.5; }"
+			]
+		},
+		{
+			"state": "[themeBrightness, setThemeBrightness]",
+			"args": [
+				"() => { const val = localStorage.getItem(\"bloom-theme-brightness\"); return val !== null ? parseFloat(val) : 0.15; }"
+			]
+		},
+		{
+			"state": "[exportStatus, setExportStatus]",
+			"args": ["\"idle\""]
+		},
+		{
+			"state": "[importStatus, setImportStatus]",
+			"args": ["\"idle\""]
+		}
+	]
+}

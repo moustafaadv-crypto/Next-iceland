@@ -208,7 +208,7 @@ function LauncherShell() {
 						Bloom <span>Next</span>
 					</strong>
 				</div>
-				<span className="shell-stage">التطبيقات · M4</span>
+				<span className="shell-stage">التطبيقات</span>
 				<button
 					type="button"
 					className="clipboard-destination"

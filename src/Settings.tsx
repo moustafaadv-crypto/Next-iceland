@@ -4,7 +4,18 @@ import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 import { Effect } from "@tauri-apps/api/window";
 import { invoke } from "@tauri-apps/api/core";
 import { openUrl } from "@tauri-apps/plugin-opener";
-import { X, Settings, Palette, PanelTop, Monitor, Layers, Info, Megaphone } from "lucide-react";
+import {
+	X,
+	Settings,
+	Palette,
+	PanelTop,
+	Monitor,
+	Layers,
+	Info,
+	Megaphone,
+	Keyboard,
+	ClipboardList
+} from "lucide-react";
 import {
 	useSettings,
 	GeneralTab,
@@ -18,6 +29,10 @@ import type { SettingsTab } from "./settings/index";
 import { useAnnouncement } from "./hooks/useAnnouncement";
 import { initTheme } from "./theme";
 import { FeaturePreview } from "./settings/FeaturePreview";
+import { HotkeySettings } from "./settings/HotkeySettings";
+import { ClipboardSettings } from "./settings/ClipboardSettings";
+import { StatusSettings } from "./settings/StatusSettings";
+import { SectionJump } from "./settings/SectionJump";
 import "./Settings.css";
 
 const appWindow = getCurrentWebviewWindow();
@@ -28,6 +43,8 @@ const TABS: { id: SettingsTab; label: string; icon: typeof Settings }[] = [
 	{ id: "notch", label: "Notch", icon: PanelTop },
 	{ id: "dock", label: "Dock", icon: Monitor },
 	{ id: "overlays", label: "Overlays", icon: Layers },
+	{ id: "launcher", label: "Launcher", icon: Keyboard },
+	{ id: "clipboard", label: "Clipboard", icon: ClipboardList },
 	{ id: "about", label: "About", icon: Info }
 ];
 
@@ -37,7 +54,9 @@ const TAB_COPY: Record<SettingsTab, string> = {
 	notch: "Choose what appears at the top of your screen.",
 	dock: "Shape the taskbar replacement around your workflow.",
 	overlays: "Keep quick controls visible only when you need them.",
-	about: "Version, updates and your settings data."
+	launcher: "Your global shortcut and its live status.",
+	clipboard: "Manage session history, clipboard monitoring and privacy.",
+	about: "Bloom Next version and credits."
 };
 
 function SettingsApp() {
@@ -73,7 +92,9 @@ function SettingsApp() {
 			event.preventDefault();
 			return closeSettings();
 		});
-		return () => { void unlisten.then((fn) => fn()); };
+		return () => {
+			void unlisten.then((fn) => fn());
+		};
 	}, [closeSettings]);
 	const { announcement, dismissed, dismiss } = useAnnouncement();
 
@@ -115,7 +136,12 @@ function SettingsApp() {
 	};
 
 	return (
-		<div className="settings-container" style={{ zoom: settings.scale }} inert={isClosing}>
+		<div
+			className="settings-container bloom-design-system"
+			dir="ltr"
+			style={{ zoom: settings.scale }}
+			inert={isClosing}
+		>
 			<div className="title-bar" data-tauri-drag-region>
 				<span className="title-text" data-tauri-drag-region>
 					Settings
@@ -127,11 +153,15 @@ function SettingsApp() {
 
 			<div className="settings-body">
 				<div className="settings-sidebar">
-					<div className="settings-sidebar-intro"><strong>Bloom</strong><span>Make it yours</span></div>
+					<div className="settings-sidebar-intro">
+						<strong>Bloom Next</strong>
+						<span>Make it yours</span>
+					</div>
 					{TABS.map(({ id, label, icon: Icon }) => (
 						<button
 							key={id}
-							className={`sidebar-tab ${activeTab === id ? "active" : ""}`}
+							aria-current={activeTab === id ? "page" : undefined}
+							className={`sidebar-tab ${id === "launcher" || id === "about" ? "sidebar-separator" : ""} ${activeTab === id ? "active" : ""}`}
 							onClick={() => setActiveTab(id)}
 						>
 							<div className="sidebar-tab-icon">
@@ -142,24 +172,35 @@ function SettingsApp() {
 					))}
 				</div>
 
-				<div className="settings-content" ref={contentRef} onChangeCapture={(event) => {
-					const target = event.target as HTMLElement;
-					const row = target.closest(".setting-item");
-					let label = row?.querySelector(".setting-label")?.textContent;
-					if (!label && target.closest(".settings-disclosure-standalone")) label = "Status Widgets";
-					if (activeTab === "overlays" && label === "Show on Edge Hover") {
-						const edgeRows = Array.from(contentRef.current?.querySelectorAll(".setting-item") ?? []).filter(
-							(item) => item.querySelector(".setting-label")?.textContent === label
-						);
-						label = row === edgeRows[edgeRows.length - 1] && edgeRows.length > 1 ? "Brightness Edge Hover" : "Volume Edge Hover";
-					}
-					if (label) setPreviewFocus(activeTab + ":" + label + ":" + Date.now());
-				}} onClickCapture={(event) => {
-					const label = (event.target as HTMLElement).closest(".setting-item")?.querySelector(".setting-label")?.textContent;
-					if (label === "Start Menu Icon" || label === "Weather Status") {
-						setPreviewFocus(activeTab + ":" + label + ":" + Date.now());
-					}
-				}}>
+				<div
+					className="settings-content"
+					ref={contentRef}
+					onChangeCapture={(event) => {
+						const target = event.target as HTMLElement;
+						const row = target.closest(".setting-item");
+						let label = row?.querySelector(".setting-label")?.textContent;
+						if (!label && target.closest(".settings-disclosure-standalone"))
+							label = "Status Widgets";
+						if (activeTab === "overlays" && label === "Show on Edge Hover") {
+							const edgeRows = Array.from(
+								contentRef.current?.querySelectorAll(".setting-item") ?? []
+							).filter((item) => item.querySelector(".setting-label")?.textContent === label);
+							label =
+								row === edgeRows[edgeRows.length - 1] && edgeRows.length > 1
+									? "Brightness Edge Hover"
+									: "Volume Edge Hover";
+						}
+						if (label) setPreviewFocus(activeTab + ":" + label + ":" + Date.now());
+					}}
+					onClickCapture={(event) => {
+						const label = (event.target as HTMLElement)
+							.closest(".setting-item")
+							?.querySelector(".setting-label")?.textContent;
+						if (label === "Start Menu Icon" || label === "Weather Status") {
+							setPreviewFocus(activeTab + ":" + label + ":" + Date.now());
+						}
+					}}
+				>
 					{settings.saveError && (
 						<div className="settings-save-error" role="alert">
 							<span>
@@ -199,26 +240,17 @@ function SettingsApp() {
 						<h1>{TABS.find((tab) => tab.id === activeTab)?.label}</h1>
 						<p>{TAB_COPY[activeTab]}</p>
 					</div>
-					<FeaturePreview
-						tab={activeTab}
-						settings={settings}
-						focus={previewFocus}
-					/>
-					{activeTab === "general" && (
-						<GeneralTab
-							autostart={settings.autostart}
-							toggleAutostart={settings.toggleAutostart}
-							timeFormat24h={settings.timeFormat24h}
-							toggleTimeFormat24h={settings.toggleTimeFormat24h}
-							showUpdateIndicator={settings.showUpdateIndicator}
-							toggleUpdateIndicator={settings.toggleUpdateIndicator}
-							lowBatteryThreshold={settings.lowBatteryThreshold}
-							handleThresholdChange={settings.handleThresholdChange}
-							restartBloom={settings.restartBloom}
-							resetToDefaults={settings.resetToDefaults}
-							quitBloom={settings.quitBloom}
-						/>
+					{settings.loadError && (
+						<p role="alert" className="settings-inline-error">
+							{settings.loadError}{" "}
+							<button onClick={() => void settings.retryLoad()}>Retry loading settings</button>
+						</p>
 					)}
+					<SectionJump tab={activeTab} contentRef={contentRef} />
+					<FeaturePreview tab={activeTab} settings={settings} focus={previewFocus} />
+					{activeTab === "launcher" && <HotkeySettings />}
+					{activeTab === "clipboard" && <ClipboardSettings />}
+					{activeTab === "general" && <GeneralTab settings={settings} />}
 					{activeTab === "appearance" && (
 						<AppearanceTab
 							themeMode={settings.themeMode}
@@ -243,6 +275,7 @@ function SettingsApp() {
 					)}
 					{activeTab === "notch" && (
 						<NotchTab
+							statusControls={<StatusSettings settings={settings} />}
 							notchBatteryIndicator={settings.notchBatteryIndicator}
 							toggleNotchBatteryIndicator={settings.toggleNotchBatteryIndicator}
 							notchBatteryPercentage={settings.notchBatteryPercentage}
@@ -366,21 +399,7 @@ function SettingsApp() {
 							toggleBrightnessEdge={settings.toggleBrightnessEdge}
 						/>
 					)}
-					{activeTab === "about" && (
-						<AboutTab
-							appVersion={settings.appVersion}
-							autoUpdate={settings.autoUpdate}
-							toggleAutoUpdate={settings.toggleAutoUpdate}
-							updateStatus={settings.updateStatus}
-							updateVersion={settings.updateVersion}
-							checkForUpdates={settings.checkForUpdates}
-							installUpdate={settings.installUpdate}
-							exportStatus={settings.exportStatus}
-							importStatus={settings.importStatus}
-							handleExportSettings={settings.handleExportSettings}
-							handleImportSettings={settings.handleImportSettings}
-						/>
-					)}
+					{activeTab === "about" && <AboutTab appVersion={settings.appVersion} />}
 				</div>
 			</div>
 		</div>
@@ -392,3 +411,4 @@ createRoot(document.getElementById("root") as HTMLElement).render(
 		<SettingsApp />
 	</StrictMode>
 );
+import "./SettingsV2.css";

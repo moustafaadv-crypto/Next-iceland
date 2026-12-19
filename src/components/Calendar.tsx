@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
+import { isActionKey, isComposing } from "../keyboardInput";
 import { Check, ChevronLeft, ChevronRight } from "lucide-react";
 
 export function calendarOffset(month: Date, mondayFirst = false): number {
@@ -54,6 +55,7 @@ export function Calendar({
 			tabIndex={0}
 			aria-label="Calendar. Page Up and Page Down change month; hold Shift to change year. Home returns to today."
 			onKeyDown={(event) => {
+				if (isComposing(event)) return;
 				if ((event.target as HTMLElement).matches("input, select, button")) return;
 				if (event.key === "PageUp" || event.key === "PageDown") {
 					event.preventDefault();
@@ -78,7 +80,12 @@ export function Calendar({
 					if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setEditing(false);
 				}}
 				onKeyDown={(event) => {
-					if (event.key === "Escape") setEditing(false);
+					if (isActionKey(event, "Escape")) {
+						event.preventDefault();
+						event.stopPropagation();
+						if (event.target instanceof HTMLInputElement) event.target.value = String(year);
+						setEditing(false);
+					}
 				}}
 			>
 				{editing ? (
@@ -115,7 +122,8 @@ export function Calendar({
 								else event.currentTarget.value = String(year);
 							}}
 							onKeyDown={(event) => {
-								if (event.key === "Enter") {
+								if (isActionKey(event, "Enter")) {
+									event.preventDefault();
 									event.currentTarget.blur();
 									setEditing(false);
 								}

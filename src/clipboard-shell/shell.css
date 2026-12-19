@@ -363,3 +363,7 @@ footer {
 		padding-bottom: 50px;
 	}
 }
+
+@media (max-height: 400px) {
+ .clipboard-main { gap: 4px; }
+}

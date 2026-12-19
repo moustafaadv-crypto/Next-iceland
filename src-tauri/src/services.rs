@@ -2526,6 +2526,8 @@ fn apply_capture_ui_state(app: &AppHandle, active: bool) {
     if SHUTTING_DOWN.load(Ordering::Relaxed) {
         return;
     }
+    crate::multi_monitor::reset_pending_edges();
+    if active { crate::activation::cancel_contacts(app); }
     if active && DOCK_SHELL_INTERACTION.swap(false, Ordering::Relaxed) {
         let _ = app.emit_to("dock", "dock-shell-interaction", false);
     }
@@ -2745,7 +2747,9 @@ fn top_edge_armed_for(
     now: i64,
     scale: f64,
 ) -> bool {
-    if !in_top_edge_band(cursor, scale) {
+    if !in_top_edge_band(cursor, scale)
+        || !crate::activation::contains(app_handle, "main", cursor.x, cursor.y)
+    {
         MH_TOP_EDGE_ENTER_MS.store(0, Ordering::Relaxed);
         MH_TOP_EDGE_ARMED.store(false, Ordering::Relaxed);
         return false;
@@ -2962,6 +2966,20 @@ fn dock_edge_dwell_ms(app_handle: &AppHandle) -> i64 {
         .clamp(0, 2000)
 }
 
+/// A changed natural layout cancels pending intent, not active UI retention.
+pub fn reset_activation_dwell(label: &str) {
+    if label == "main" {
+        MH_TOP_EDGE_ENTER_MS.store(0, Ordering::Relaxed);
+        MH_TOP_EDGE_ARMED.store(false, Ordering::Relaxed);
+    } else if label == "dock" {
+        MH_DOCK_EDGE_ENTER_MS.store(0, Ordering::Relaxed);
+        MH_DOCK_EDGE_LAST_CONTACT_MS.store(0, Ordering::Relaxed);
+        MH_DOCK_EDGE_ARMED.store(false, Ordering::Relaxed);
+    } else {
+        crate::multi_monitor::reset_edge_dwell(label);
+    }
+}
+
 /// True once the cursor has stayed inside the bottom band long enough to count
 /// as a deliberate reveal. Mere contact does not arm: a pass along the bottom
 /// strip on the way to a maximized window's bottom controls must not reveal the
@@ -2988,17 +3006,21 @@ fn dock_edge_armed_for(
         .map(|s| (s.0 as i32, s.1 as i32))
         .unwrap_or((1920, 1080));
 
-    let in_band = cursor.y >= (mon_y + mon_h - (BOTTOM_EDGE_BAND_PX * scale) as i32)
+    let in_span = crate::activation::contains(app_handle, "dock", cursor.x, cursor.y);
+    let in_band = in_span
+        && cursor.y >= (mon_y + mon_h - (BOTTOM_EDGE_BAND_PX * scale) as i32)
         && cursor.y < mon_y + mon_h
         && cursor.x >= mon_x
         && cursor.x < mon_x + mon_w;
 
     if !in_band {
-        let in_release = cursor.y >= (mon_y + mon_h - (BOTTOM_EDGE_RELEASE_PX * scale) as i32)
+        let in_release = in_span
+            && cursor.y >= (mon_y + mon_h - (BOTTOM_EDGE_RELEASE_PX * scale) as i32)
             && cursor.y < mon_y + mon_h
             && cursor.x >= mon_x
             && cursor.x < mon_x + mon_w;
-        if !in_release
+        if !MH_DOCK_EDGE_ARMED.load(Ordering::Relaxed)
+            || !in_release
             || now - MH_DOCK_EDGE_LAST_CONTACT_MS.load(Ordering::Relaxed)
                 > BOTTOM_EDGE_EXIT_GRACE_MS
         {
@@ -3311,6 +3333,8 @@ fn process_mouse_position(app_handle: &AppHandle, cursor: windows::Win32::Founda
         // While a capture UI (Snipping Tool) is up, Bloom is fully
         // click-through and skipped entirely so the tool owns the screen.
         if CAPTURE_UI_ACTIVE.load(Ordering::Relaxed) {
+            crate::activation::contact(app_handle, "overlay", false, "volume", false, false);
+            crate::activation::contact(app_handle, "overlay", true, "brightness", false, false);
             if let Some(hwnd) = app_handle
                 .get_webview_window("main")
                 .and_then(|w| w.hwnd().ok())
@@ -3381,10 +3405,15 @@ fn process_mouse_position(app_handle: &AppHandle, cursor: windows::Win32::Founda
 
         // --- Left Edge HUD (also available over fullscreen apps) ---
         {
-            let at_left_edge = cursor.x >= mon_x
-                && cursor.x <= (mon_x + 8)
-                && cursor.y >= mon_y
-                && cursor.y <= (mon_y + mon_h);
+            let hud_scale =
+                crate::activation::hud_scale(app_handle, "overlay", (mon_x, mon_y, mon_w, mon_h));
+            let at_left_edge = crate::activation::hud_edge(
+                (mon_x, mon_y, mon_w, mon_h),
+                cursor.x,
+                cursor.y,
+                hud_scale,
+                false,
+            );
 
             // The collapsed card extends past the 8px edge band, so once the
             // edge hover is established, keep it alive while the cursor is
@@ -3412,6 +3441,18 @@ fn process_mouse_position(app_handle: &AppHandle, cursor: windows::Win32::Founda
                             && cursor.y <= ny + nh
                     });
 
+            crate::activation::contact(
+                app_handle,
+                "overlay",
+                false,
+                if volume_on_right {
+                    "brightness"
+                } else {
+                    "volume"
+                },
+                at_left_edge,
+                over_card || (in_mixer && !volume_on_right),
+            );
             if at_left_edge || (in_mixer && !volume_on_right) || over_card {
                 MH_LEFT_EXPIRY_MS.store(now + 500, Ordering::Relaxed);
             }
@@ -3434,10 +3475,15 @@ fn process_mouse_position(app_handle: &AppHandle, cursor: windows::Win32::Founda
 
         // --- Right Edge HUD ---
         {
-            let at_right_edge = cursor.x >= (mon_x + mon_w - 8)
-                && cursor.x < mon_x + mon_w
-                && cursor.y >= mon_y
-                && cursor.y <= (mon_y + mon_h);
+            let hud_scale =
+                crate::activation::hud_scale(app_handle, "overlay", (mon_x, mon_y, mon_w, mon_h));
+            let at_right_edge = crate::activation::hud_edge(
+                (mon_x, mon_y, mon_w, mon_h),
+                cursor.x,
+                cursor.y,
+                hud_scale,
+                true,
+            );
 
             let over_card = !at_right_edge
                 && !in_mixer
@@ -3461,6 +3507,18 @@ fn process_mouse_position(app_handle: &AppHandle, cursor: windows::Win32::Founda
                             && cursor.y <= ny + nh
                     });
 
+            crate::activation::contact(
+                app_handle,
+                "overlay",
+                true,
+                if volume_on_right {
+                    "volume"
+                } else {
+                    "brightness"
+                },
+                at_right_edge,
+                over_card || (in_mixer && volume_on_right),
+            );
             if at_right_edge || (in_mixer && volume_on_right) || over_card {
                 MH_RIGHT_EXPIRY_MS.store(now + 500, Ordering::Relaxed);
             }

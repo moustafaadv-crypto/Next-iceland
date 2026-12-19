@@ -1,43 +1,7 @@
-import { FileDown, Upload } from "lucide-react";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { GithubIcon } from "../icons";
-import { SettingRow } from "./SettingRow";
 
-interface AboutTabProps {
-	appVersion: string;
-	autoUpdate: boolean;
-	toggleAutoUpdate: () => void;
-	updateStatus: string;
-	updateVersion: string;
-	checkForUpdates: () => void;
-	installUpdate: () => void;
-	exportStatus: string;
-	importStatus: string;
-	handleExportSettings: () => void;
-	handleImportSettings: () => void;
-}
-
-export function AboutTab({
-	appVersion,
-	exportStatus,
-	importStatus,
-	handleExportSettings,
-	handleImportSettings
-}: AboutTabProps) {
-	const getExportLabel = () => {
-		if (exportStatus === "exporting") return "Exporting...";
-		if (exportStatus === "success") return "Exported!";
-		if (exportStatus === "error") return "Export failed. Try again.";
-		return "Export Settings";
-	};
-
-	const getImportLabel = () => {
-		if (importStatus === "importing") return "Importing...";
-		if (importStatus === "success") return "Imported!";
-		if (importStatus === "error") return "Import failed. Check the file and try again.";
-		return "Import Settings";
-	};
-
+export function AboutTab({ appVersion }: { appVersion: string }) {
 	return (
 		<div className="about-tab-container">
 			<div className="about-header">
@@ -55,25 +19,6 @@ export function AboutTab({
 						<span>sehaz</span>
 					</button>
 				</p>
-			</div>
-
-			<div className="setting-group-label setting-group-label--spaced">Data</div>
-			<div className="setting-group">
-				<SettingRow
-					icon={FileDown}
-					label={getExportLabel()}
-					desc="Save settings to a file"
-					action
-					onClick={handleExportSettings}
-				/>
-				<SettingRow
-					icon={Upload}
-					label={getImportLabel()}
-					desc="Load a backup; current settings are saved first"
-					action
-					divider={false}
-					onClick={handleImportSettings}
-				/>
 			</div>
 		</div>
 	);

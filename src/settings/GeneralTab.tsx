@@ -1,85 +1,37 @@
-import { Power, Clock, BatteryWarning, RefreshCw, RotateCcw, LogOut } from "lucide-react";
+import { Power, RefreshCw, LogOut } from "lucide-react";
 import { SettingRow } from "./SettingRow";
-import { HotkeySettings } from "./HotkeySettings";
-import { ClipboardSettings } from "./ClipboardSettings";
-
-interface GeneralTabProps {
-	autostart: boolean;
-	toggleAutostart: () => void;
-	timeFormat24h: boolean;
-	toggleTimeFormat24h: () => void;
-	showUpdateIndicator: boolean;
-	toggleUpdateIndicator: () => void;
-	lowBatteryThreshold: number;
-	handleThresholdChange: (val: number) => void;
-	restartBloom: () => void;
-	resetToDefaults: () => void;
-	quitBloom: () => void;
-}
-
-export function GeneralTab({
-	autostart,
-	toggleAutostart,
-	timeFormat24h,
-	toggleTimeFormat24h,
-	lowBatteryThreshold,
-	handleThresholdChange,
-	restartBloom,
-	resetToDefaults,
-	quitBloom
-}: GeneralTabProps) {
+import { RecoverySettings } from "./RecoverySettings";
+import type { useSettings } from "./useSettings";
+export function GeneralTab({ settings }: { settings: ReturnType<typeof useSettings> }) {
+	const { autostart, toggleAutostart, autostartBusy, autostartError, restartBloom, quitBloom } =
+		settings;
 	return (
 		<>
-			<div className="setting-group-label">System</div>
-			<div className="setting-group">
+			<div className="setting-group-label">Windows startup</div>
+			<div className="setting-group" aria-busy={autostartBusy}>
 				<SettingRow
 					icon={Power}
 					label="Launch at Login"
 					desc="Open Bloom Next automatically (off by default)"
 				>
 					<label className="toggle-switch">
-						<input type="checkbox" checked={autostart} onChange={toggleAutostart} />
+						<input
+							type="checkbox"
+							disabled={autostartBusy}
+							checked={autostart}
+							onChange={toggleAutostart}
+						/>
 						<span className="slider"></span>
 					</label>
-				</SettingRow>
-
-				<SettingRow icon={Clock} label="24-Hour Time" desc="Use 24-hour clock format">
-					<label className="toggle-switch">
-						<input type="checkbox" checked={timeFormat24h} onChange={toggleTimeFormat24h} />
-						<span className="slider"></span>
-					</label>
-				</SettingRow>
-
-				<SettingRow
-					icon={BatteryWarning}
-					label="Low Battery Alert"
-					desc={`Trigger at ${lowBatteryThreshold}%`}
-					divider={false}
-				>
-					<input
-						type="range"
-						min="5"
-						max="50"
-						step="5"
-						value={lowBatteryThreshold}
-						onChange={(e) => handleThresholdChange(parseInt(e.target.value))}
-						className="settings-slider"
-					/>
 				</SettingRow>
 			</div>
-
-			<HotkeySettings />
-			<ClipboardSettings />
-			<div className="setting-group-label">App</div>
+			{autostartError && (
+				<p role="alert" className="settings-inline-error">
+					{autostartError}
+				</p>
+			)}
+			<div className="setting-group-label">App session</div>
 			<div className="setting-group">
-				<SettingRow
-					icon={RotateCcw}
-					label="Reset to Defaults"
-					desc="Restore all settings and restart Bloom"
-					action
-					danger
-					onClick={resetToDefaults}
-				/>
 				<SettingRow
 					icon={RefreshCw}
 					label="Restart Bloom"
@@ -97,6 +49,7 @@ export function GeneralTab({
 					divider={false}
 				/>
 			</div>
+			<RecoverySettings settings={settings} />
 		</>
 	);
 }

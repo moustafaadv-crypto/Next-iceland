@@ -1,5 +1,6 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod activation;
 mod app_launch;
 mod battery;
 mod bluetooth;
@@ -299,6 +300,8 @@ fn main() {
 
             update_main_rect();
             update_dock_window_rect();
+            activation::watch(&window);
+            activation::watch(&dock_win);
 
             let u_main = update_main_rect.clone();
             let handle_for_events = app.handle().clone();
@@ -365,6 +368,7 @@ fn main() {
                 let _ = ov_win.set_ignore_cursor_events(true);
                 let _ = ov_win.show();
                 let _ = ov_win.hide();
+                activation::watch(&ov_win);
                 let overlay_handle = app.handle().clone();
                 ov_win.on_window_event(move |e| {
                     if let tauri::WindowEvent::CloseRequested { api, .. } = e {

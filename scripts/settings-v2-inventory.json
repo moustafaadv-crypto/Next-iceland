@@ -1,0 +1,611 @@
+[
+	{
+		"id": "GeneralTab:35",
+		"label": "Launch at Login",
+		"keys": ["Native autostart plugin; not a bloom-* preference"],
+		"page": "general",
+		"source": "src/settings/GeneralTab.tsx"
+	},
+	{
+		"id": "GeneralTab:46",
+		"label": "24-Hour Time",
+		"keys": ["bloom-time-format-24h"],
+		"page": "notch",
+		"source": "src/settings/StatusSettings.tsx"
+	},
+	{
+		"id": "GeneralTab:53",
+		"label": "Low Battery Alert",
+		"keys": ["bloom-low-battery-threshold"],
+		"page": "notch",
+		"source": "src/settings/StatusSettings.tsx"
+	},
+	{
+		"id": "GeneralTab:75",
+		"label": "Reset to Defaults",
+		"keys": [],
+		"page": "general",
+		"source": "src/settings/RecoverySettings.tsx"
+	},
+	{
+		"id": "GeneralTab:83",
+		"label": "Restart Bloom",
+		"keys": [],
+		"page": "general",
+		"source": "src/settings/GeneralTab.tsx"
+	},
+	{
+		"id": "GeneralTab:90",
+		"label": "Quit Bloom",
+		"keys": [],
+		"page": "general",
+		"source": "src/settings/GeneralTab.tsx"
+	},
+	{
+		"id": "AppearanceTab:53",
+		"label": "Theme Mode",
+		"keys": ["bloom-theme-mode", "bloom-theme-saturation", "bloom-theme-brightness"],
+		"page": "appearance",
+		"source": "src/settings/AppearanceTab.tsx"
+	},
+	{
+		"id": "AppearanceTab:67",
+		"label": "Custom Theme Color",
+		"keys": ["bloom-theme-color", "bloom-theme-saturation", "bloom-theme-brightness"],
+		"page": "appearance",
+		"source": "src/settings/AppearanceTab.tsx"
+	},
+	{
+		"id": "AppearanceTab:84",
+		"label": "Background Opacity",
+		"keys": ["bloom-theme-opacity"],
+		"page": "appearance",
+		"source": "src/settings/AppearanceTab.tsx"
+	},
+	{
+		"id": "AppearanceTab:103",
+		"label": "Color Saturation",
+		"keys": ["bloom-theme-saturation"],
+		"page": "appearance",
+		"source": "src/settings/AppearanceTab.tsx"
+	},
+	{
+		"id": "AppearanceTab:119",
+		"label": "Background Brightness",
+		"keys": ["bloom-theme-brightness"],
+		"page": "appearance",
+		"source": "src/settings/AppearanceTab.tsx"
+	},
+	{
+		"id": "AppearanceTab:141",
+		"label": "All corner radii",
+		"keys": ["bloom-corner-radius"],
+		"page": "appearance",
+		"source": "src/settings/AppearanceTab.tsx"
+	},
+	{
+		"id": "AppearanceTab:145",
+		"label": "Edge shine",
+		"keys": ["bloom-edge-shine-enabled"],
+		"page": "appearance",
+		"source": "src/settings/AppearanceTab.tsx"
+	},
+	{
+		"id": "AppearanceTab:151",
+		"label": "Screen Corners",
+		"keys": ["bloom-corners-enabled"],
+		"page": "appearance",
+		"source": "src/settings/AppearanceTab.tsx"
+	},
+	{
+		"id": "AppearanceTab:158",
+		"label": "UI & Font Scale",
+		"keys": ["bloom-scale"],
+		"page": "appearance",
+		"source": "src/settings/AppearanceTab.tsx"
+	},
+	{
+		"id": "NotchTab:177",
+		"label": "Keyboard language",
+		"keys": ["bloom-keyboard-indicator"],
+		"page": "notch",
+		"source": "src/settings/NotchTab.tsx"
+	},
+	{
+		"id": "NotchTab:180",
+		"label": "Displays",
+		"keys": ["bloom-notch-displays"],
+		"page": "notch",
+		"source": "src/settings/NotchTab.tsx"
+	},
+	{
+		"id": "NotchTab:183",
+		"label": "Hide in fullscreen",
+		"keys": ["bloom-notch-fullscreen-autohide"],
+		"page": "notch",
+		"source": "src/settings/NotchTab.tsx"
+	},
+	{
+		"id": "NotchTab:186",
+		"label": "Notch Behavior",
+		"keys": ["bloom-notch-mode"],
+		"page": "notch",
+		"source": "src/settings/NotchTab.tsx"
+	},
+	{
+		"id": "NotchTab:199",
+		"label": "Peek Delay",
+		"keys": ["bloom-notch-edge-delay"],
+		"page": "notch",
+		"source": "src/settings/NotchTab.tsx"
+	},
+	{
+		"id": "NotchTab:225:resting",
+		"label": "Resting notch width",
+		"keys": ["bloom-notch-width-resting"],
+		"page": "notch",
+		"source": "src/settings/NotchTab.tsx"
+	},
+	{
+		"id": "NotchTab:225:device",
+		"label": "Device notch width",
+		"keys": ["bloom-notch-width-device"],
+		"page": "notch",
+		"source": "src/settings/NotchTab.tsx"
+	},
+	{
+		"id": "NotchTab:225:music",
+		"label": "Music notch width",
+		"keys": ["bloom-notch-width-music"],
+		"page": "notch",
+		"source": "src/settings/NotchTab.tsx"
+	},
+	{
+		"id": "NotchTab:231:calendar",
+		"label": "Calendar size",
+		"keys": ["bloom-notch-card-calendar-scale"],
+		"page": "notch",
+		"source": "src/settings/NotchTab.tsx"
+	},
+	{
+		"id": "NotchTab:231:command-center",
+		"label": "Command Center size",
+		"keys": ["bloom-notch-card-command-center-scale"],
+		"page": "notch",
+		"source": "src/settings/NotchTab.tsx"
+	},
+	{
+		"id": "NotchTab:231:devices",
+		"label": "Devices size",
+		"keys": ["bloom-notch-card-devices-scale"],
+		"page": "notch",
+		"source": "src/settings/NotchTab.tsx"
+	},
+	{
+		"id": "NotchTab:231:music",
+		"label": "Music size",
+		"keys": ["bloom-notch-card-music-scale"],
+		"page": "notch",
+		"source": "src/settings/NotchTab.tsx"
+	},
+	{
+		"id": "NotchTab:240",
+		"label": "Calendar & Timer",
+		"keys": ["bloom-calendar-enabled"],
+		"page": "notch",
+		"source": "src/settings/NotchTab.tsx"
+	},
+	{
+		"id": "NotchTab:253",
+		"label": "Monday-first Calendar",
+		"keys": ["bloom-calendar-monday-first"],
+		"page": "notch",
+		"source": "src/settings/NotchTab.tsx"
+	},
+	{
+		"id": "NotchTab:270",
+		"label": "Timer Sound",
+		"keys": ["bloom-timer-sound-enabled"],
+		"page": "notch",
+		"source": "src/settings/NotchTab.tsx"
+	},
+	{
+		"id": "NotchTab:282",
+		"label": "Command Center",
+		"keys": ["bloom-notch-command-center-enabled"],
+		"page": "notch",
+		"source": "src/settings/NotchTab.tsx"
+	},
+	{
+		"id": "NotchTab:294",
+		"label": "Connected Devices",
+		"keys": ["bloom-notch-devices-enabled"],
+		"page": "notch",
+		"source": "src/settings/NotchTab.tsx"
+	},
+	{
+		"id": "NotchTab:310",
+		"label": "Remember Last Panel",
+		"keys": ["bloom-notch-remember-panel"],
+		"page": "notch",
+		"source": "src/settings/NotchTab.tsx"
+	},
+	{
+		"id": "NotchTab:322",
+		"label": "Default Panel",
+		"keys": ["bloom-notch-default-panel"],
+		"page": "notch",
+		"source": "src/settings/NotchTab.tsx"
+	},
+	{
+		"id": "NotchTab:340",
+		"label": "Music Mode",
+		"keys": ["bloom-music-mode-enabled"],
+		"page": "notch",
+		"source": "src/settings/NotchTab.tsx"
+	},
+	{
+		"id": "NotchTab:350",
+		"label": "Compact Mode",
+		"keys": ["bloom-music-compact-notch"],
+		"page": "notch",
+		"source": "src/settings/NotchTab.tsx"
+	},
+	{
+		"id": "NotchTab:365",
+		"label": "Media Layout",
+		"keys": ["bloom-media-layout"],
+		"page": "notch",
+		"source": "src/settings/NotchTab.tsx"
+	},
+	{
+		"id": "NotchTab:382",
+		"label": "Ambient Glow",
+		"keys": ["bloom-media-ambience-enabled"],
+		"page": "notch",
+		"source": "src/settings/NotchTab.tsx"
+	},
+	{
+		"id": "NotchTab:393",
+		"label": "Compact Glow",
+		"keys": ["bloom-media-compact-glow-enabled"],
+		"page": "notch",
+		"source": "src/settings/NotchTab.tsx"
+	},
+	{
+		"id": "NotchTab:414",
+		"label": "Keep Items",
+		"keys": ["bloom-shelf-persist"],
+		"page": "notch",
+		"source": "src/settings/NotchTab.tsx"
+	},
+	{
+		"id": "NotchTab:429",
+		"label": "Weather Status",
+		"keys": ["bloom-weather-enabled"],
+		"page": "notch",
+		"source": "src/settings/NotchTab.tsx"
+	},
+	{
+		"id": "NotchTab:502",
+		"label": "Notch battery",
+		"keys": ["bloom-notch-battery-indicator"],
+		"page": "notch",
+		"source": "src/settings/NotchTab.tsx"
+	},
+	{
+		"id": "NotchTab:506",
+		"label": "Battery percentage",
+		"keys": ["bloom-notch-battery-percentage"],
+		"page": "notch",
+		"source": "src/settings/NotchTab.tsx"
+	},
+	{
+		"id": "NotchTab:510",
+		"label": "Connected Bluetooth icon",
+		"keys": ["bloom-notch-bluetooth-indicator"],
+		"page": "notch",
+		"source": "src/settings/NotchTab.tsx"
+	},
+	{
+		"id": "DockTab:199",
+		"label": "Bloom Dock",
+		"keys": ["bloom-dock-enabled"],
+		"page": "dock",
+		"source": "src/settings/DockTab.tsx"
+	},
+	{
+		"id": "DockTab:208",
+		"label": "Displays",
+		"keys": ["bloom-dock-displays"],
+		"page": "dock",
+		"source": "src/settings/DockTab.tsx"
+	},
+	{
+		"id": "DockTab:211",
+		"label": "Hide in fullscreen",
+		"keys": ["bloom-dock-fullscreen-autohide"],
+		"page": "dock",
+		"source": "src/settings/DockTab.tsx"
+	},
+	{
+		"id": "DockTab:214",
+		"label": "Behavior",
+		"keys": ["bloom-dock-mode"],
+		"page": "dock",
+		"source": "src/settings/DockTab.tsx"
+	},
+	{
+		"id": "DockTab:231",
+		"label": "Peek Delay",
+		"keys": ["bloom-dock-edge-delay"],
+		"page": "dock",
+		"source": "src/settings/DockTab.tsx"
+	},
+	{
+		"id": "DockTab:252",
+		"label": "Show App Previews",
+		"keys": ["bloom-dock-preview-enabled"],
+		"page": "dock",
+		"source": "src/settings/DockTab.tsx"
+	},
+	{
+		"id": "DockTab:259",
+		"label": "Icon Only",
+		"keys": ["bloom-dock-icon-only"],
+		"page": "dock",
+		"source": "src/settings/DockTab.tsx"
+	},
+	{
+		"id": "DockTab:266",
+		"label": "App Separator",
+		"keys": ["bloom-dock-separator-enabled"],
+		"page": "dock",
+		"source": "src/settings/DockTab.tsx"
+	},
+	{
+		"id": "DockTab:281",
+		"label": "Task View",
+		"keys": ["bloom-dock-task-view"],
+		"page": "dock",
+		"source": "src/settings/DockTab.tsx"
+	},
+	{
+		"id": "DockTab:288",
+		"label": "Win+Number Shortcuts",
+		"keys": ["bloom-dock-win-number-enabled"],
+		"page": "dock",
+		"source": "src/settings/DockTab.tsx"
+	},
+	{
+		"id": "DockTab:305",
+		"label": "Adaptive Mode",
+		"keys": ["bloom-dock-adaptive"],
+		"page": "dock",
+		"source": "src/settings/DockTab.tsx"
+	},
+	{
+		"id": "DockTab:318",
+		"label": "Dock Extras",
+		"keys": ["bloom-dock-extras-position"],
+		"page": "dock",
+		"source": "src/settings/DockTab.tsx"
+	},
+	{
+		"id": "DockTab:337",
+		"label": "Drives",
+		"keys": ["bloom-dock-extras-drives"],
+		"page": "dock",
+		"source": "src/settings/DockTab.tsx"
+	},
+	{
+		"id": "DockTab:365",
+		"label": "Recycle Bin",
+		"keys": ["bloom-dock-extras-recycle-bin"],
+		"page": "dock",
+		"source": "src/settings/DockTab.tsx"
+	},
+	{
+		"id": "OverlaysTab:46",
+		"label": "Displays",
+		"keys": ["bloom-overlay-displays"],
+		"page": "overlays",
+		"source": "src/settings/OverlaysTab.tsx"
+	},
+	{
+		"id": "OverlaysTab:49",
+		"label": "HUD sides",
+		"keys": ["bloom-volume-side"],
+		"page": "overlays",
+		"source": "src/settings/OverlaysTab.tsx"
+	},
+	{
+		"id": "OverlaysTab:55",
+		"label": "Volume HUD",
+		"keys": ["bloom-volume-overlay-enabled"],
+		"page": "overlays",
+		"source": "src/settings/OverlaysTab.tsx"
+	},
+	{
+		"id": "OverlaysTab:61",
+		"label": "Volume wheel step",
+		"keys": ["bloom-volume-wheel-step"],
+		"page": "overlays",
+		"source": "src/settings/OverlaysTab.tsx"
+	},
+	{
+		"id": "OverlaysTab:66",
+		"label": "Show on Edge Hover",
+		"keys": ["bloom-volume-edge-enabled"],
+		"page": "overlays",
+		"source": "src/settings/OverlaysTab.tsx"
+	},
+	{
+		"id": "OverlaysTab:78",
+		"label": "Brightness HUD",
+		"keys": ["bloom-brightness-overlay-enabled"],
+		"page": "overlays",
+		"source": "src/settings/OverlaysTab.tsx"
+	},
+	{
+		"id": "OverlaysTab:88",
+		"label": "Edge hover delay",
+		"keys": ["bloom-overlay-edge-delay"],
+		"page": "overlays",
+		"source": "src/settings/OverlaysTab.tsx"
+	},
+	{
+		"id": "OverlaysTab:93",
+		"label": "Show on Edge Hover",
+		"keys": ["bloom-brightness-edge-enabled"],
+		"page": "overlays",
+		"source": "src/settings/OverlaysTab.tsx"
+	},
+	{
+		"id": "AboutTab:62",
+		"label": "Export Settings",
+		"keys": [],
+		"page": "general",
+		"source": "src/settings/RecoverySettings.tsx"
+	},
+	{
+		"id": "AboutTab:69",
+		"label": "Import Settings",
+		"keys": [],
+		"page": "general",
+		"source": "src/settings/RecoverySettings.tsx"
+	},
+	{
+		"id": "HotkeySettings:100",
+		"label": "Enable hotkey service",
+		"keys": ["bloom-launcher-enabled", "bloom-launcher-shortcut"],
+		"page": "launcher",
+		"source": "src/settings/HotkeySettings.tsx"
+	},
+	{
+		"id": "custom:Launcher:Shortcut",
+		"label": "Shortcut",
+		"keys": ["bloom-launcher-shortcut"],
+		"page": "launcher",
+		"source": "src/settings/HotkeySettings.tsx"
+	},
+	{
+		"id": "custom:Launcher:Refresh status",
+		"label": "Refresh status",
+		"keys": [],
+		"page": "launcher",
+		"source": "src/settings/HotkeySettings.tsx"
+	},
+	{
+		"id": "custom:Clipboard:مراقبة النص المنسوخ",
+		"label": "مراقبة النص المنسوخ",
+		"keys": ["Session monitoring; bloom-clipboard-monitoring-enabled only with remember consent"],
+		"page": "clipboard",
+		"source": "src/settings/ClipboardSettings.tsx"
+	},
+	{
+		"id": "custom:Clipboard:أتذكر حالة المراقبة بعد إعادة تشغيل Bloom Next",
+		"label": "أتذكر حالة المراقبة بعد إعادة تشغيل Bloom Next",
+		"keys": ["bloom-clipboard-remember-monitoring", "bloom-clipboard-monitoring-enabled"],
+		"page": "clipboard",
+		"source": "src/settings/ClipboardSettings.tsx"
+	},
+	{
+		"id": "custom:Clipboard:فتح الحافظة",
+		"label": "فتح الحافظة",
+		"keys": [],
+		"page": "clipboard",
+		"source": "src/settings/ClipboardSettings.tsx"
+	},
+	{
+		"id": "custom:Clipboard:تحديث الحالة",
+		"label": "تحديث الحالة",
+		"keys": [],
+		"page": "clipboard",
+		"source": "src/settings/ClipboardSettings.tsx"
+	},
+	{
+		"id": "custom:Notch:Temperature unit C / F",
+		"label": "Temperature unit C / F",
+		"keys": ["bloom-temp-unit"],
+		"page": "notch",
+		"source": "src/settings/NotchTab.tsx"
+	},
+	{
+		"id": "custom:Notch:Search city... / Select city",
+		"label": "Search city... / Select city",
+		"keys": ["bloom-weather-city", "bloom-weather-lat", "bloom-weather-lon"],
+		"page": "notch",
+		"source": "src/settings/NotchTab.tsx"
+	},
+	{
+		"id": "custom:Notch:Clear city",
+		"label": "Clear city",
+		"keys": ["remove bloom-weather-city/lat/lon"],
+		"page": "notch",
+		"source": "src/settings/NotchTab.tsx"
+	},
+	{
+		"id": "custom:Notch:Choose status widgets",
+		"label": "Choose status widgets",
+		"keys": ["bloom-status-widgets"],
+		"page": "notch",
+		"source": "src/components/StatusWidgetConfig.tsx"
+	},
+	{
+		"id": "custom:Dock:Drive selection",
+		"label": "Drive selection",
+		"keys": ["bloom-dock-extras-hidden-drives"],
+		"page": "dock",
+		"source": "src/settings/DockTab.tsx"
+	},
+	{
+		"id": "custom:Dock:Special Folders",
+		"label": "Special Folders",
+		"keys": ["bloom-dock-extras-folders"],
+		"page": "dock",
+		"source": "src/settings/DockTab.tsx"
+	},
+	{
+		"id": "custom:Dock:Custom Folders",
+		"label": "Custom Folders",
+		"keys": ["bloom-dock-extras-custom-folders"],
+		"page": "dock",
+		"source": "src/settings/DockTab.tsx"
+	},
+	{
+		"id": "custom:Dock:Add Folder...",
+		"label": "Add Folder...",
+		"keys": ["bloom-dock-extras-custom-folders"],
+		"page": "dock",
+		"source": "src/settings/DockTab.tsx"
+	},
+	{
+		"id": "custom:Dock:Remove folder",
+		"label": "Remove folder",
+		"keys": ["bloom-dock-extras-custom-folders"],
+		"page": "dock",
+		"source": "src/settings/DockTab.tsx"
+	},
+	{
+		"id": "custom:Dock:Start Menu Icon",
+		"label": "Start Menu Icon",
+		"keys": ["bloom-start-icon"],
+		"page": "dock",
+		"source": "src/settings/DockTab.tsx"
+	},
+	{
+		"id": "custom:About:Version",
+		"label": "Version",
+		"keys": [],
+		"page": "about",
+		"source": "src/settings/AboutTab.tsx"
+	},
+	{
+		"id": "custom:About:sehaz on GitHub",
+		"label": "sehaz on GitHub",
+		"keys": [],
+		"page": "about",
+		"source": "src/settings/AboutTab.tsx"
+	}
+]
