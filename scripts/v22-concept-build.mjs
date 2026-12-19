@@ -1,0 +1,22 @@
+import fs from "node:fs";
+import path from "node:path";
+const out = "review-v22/concepts";
+fs.mkdirSync(out, { recursive: true });
+const result = await Bun.build({
+	entrypoints: ["ux-concept-lab/v22/main.tsx"],
+	outdir: out,
+	target: "browser",
+	format: "iife",
+	minify: true
+});
+if (!result.success) throw Error(result.logs.join("\n"));
+fs.copyFileSync("public/bloom.png", path.join(out, "bloom.png"));
+fs.writeFileSync(
+	path.join(out, "lab.html"),
+	`<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'self' file: data:; connect-src 'none'; script-src 'self' file:; style-src 'self' file: 'unsafe-inline'; object-src 'none'"><title>Bloom Next · Concept lab</title><link rel="stylesheet" href="main.css"><div id="root"></div><script src="main.js"></script></html>`
+);
+fs.writeFileSync(
+	"review-v22/index.html",
+	`<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Bloom Next · Product review</title><style>body{margin:0;background:#131519;color:#f5f5f7;font:14px 'Segoe UI',sans-serif}header,nav,article{max-width:1100px;margin:30px auto;padding:0 24px}h1{font-size:32px;letter-spacing:-1px}p{color:#b5b8c2;line-height:1.7}a{color:#91c2ff}nav{display:flex;gap:12px;flex-wrap:wrap}nav a{border:1px solid #ffffff30;border-radius:9px;padding:12px;text-decoration:none}iframe{display:block;width:calc(100% - 48px);height:920px;border:1px solid #ffffff30;border-radius:16px;margin:24px}table{border-collapse:collapse;width:100%}td,th{padding:14px;border-bottom:1px solid #ffffff20;text-align:left}.compare{display:grid;grid-template-columns:repeat(3,minmax(400px,1fr));overflow:auto}.compare iframe{height:850px}img{max-width:48%;border:1px solid #ffffff20}</style><header><p>BLOOM NEXT / V2.2 / PRODUCT REVIEW</p><h1>A calmer setup. A more personal starting point.</h1><p>Settings refinements and three interactive Launcher directions. Synthetic data only. No native actions, monitoring or persistent content storage. Extract this entire folder and open index.html.</p></header><nav><a href="concepts/lab.html?option=A">A · Minimal</a><a href="concepts/lab.html?option=B">B · Productivity</a><a href="concepts/lab.html?option=C">C · Workspace hub</a><a href="REPORT_AR.md">Arabic report</a><a href="ARCHITECTURE.md">Audit & architecture</a><a href="DESIGN_SYSTEM.md">Design system</a><a href="after/source.html?tab=launcher&theme=light">Actual Settings</a></nav><article><table><tr><th>Direction</th><th>Priority</th><th>Tradeoff</th></tr><tr><td>A · Minimal</td><td>Two-column favorites; one suggestion and one recent app</td><td>Smallest footprint; resources live in Workspace editor</td></tr><tr><td>B · Productivity · Recommended</td><td>Balanced favorites and explained suggestions</td><td>Enough context with manageable density</td></tr><tr><td>C · Adaptive Workspace Hub</td><td>Workspace overview and inline resources</td><td>More navigation and visual weight; best as opt-in expanded view</td></tr></table><p>Each frame is independent. Use its concept, theme and size controls. Search in English or Arabic, open app actions, switch Workspace, edit inheritance, and try Clipboard. Ctrl+1/2/3 work only inside the active frame. Tab reaches every control; Ctrl+P opens actions only outside a text field.</p></article><div class="compare"><iframe title="A Minimal Launcher" src="concepts/lab.html?option=A&size=compact"></iframe><iframe title="B Productivity Launcher" src="concepts/lab.html?option=B&theme=light"></iframe><iframe title="C Adaptive Workspace Hub" src="concepts/lab.html?option=C"></iframe></div><article><h2>Settings · same source, before and after</h2><p>Fresh synthetic renders of this checkout. The reported low-contrast V2.1 image was not supplied or found; these images must not be represented as reproduction of that reported defect.</p><h3>Clipboard · Light</h3><img alt="Before Clipboard" src="before/clipboard-light-740.png"><img alt="After Clipboard" src="after/clipboard-light-740.png"><h3>Launcher · Light</h3><img alt="Before Launcher" src="before/launcher-light-740.png"><img alt="After Launcher" src="after/launcher-light-740.png"><p>Raw computed color evidence: <a href="before/verification.json">before</a> / <a href="after/verification.json">after</a>. Native WebView2 material, DPI and accessibility acceptance remain manual.</p></article></html>`
+);
+console.log("Portable concept comparison built.");
