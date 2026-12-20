@@ -35,6 +35,13 @@ window.open = () => null;
 mockIPC(
 	async (cmd, args: any) => {
 		calls.push({ cmd, args });
+		if (cmd === "frost_material") {
+			if (args && Object.keys(args).length !== 0) {
+				errors.push("Unexpected Frost material arguments: " + JSON.stringify(args));
+				throw Error("Unexpected Frost material arguments");
+			}
+			return false; // Explicit solid fallback; never invoke native acrylic.
+		}
 		if (cmd === "load_settings") return Object.fromEntries(memory);
 		if (cmd === "plugin:app|version") return "qa";
 		if (cmd === "get_volume_state") return { volume: 0.5, is_muted: false };
@@ -63,7 +70,7 @@ mockIPC(
 		)
 			return;
 		errors.push("Blocked native operation: " + cmd);
-        throw Error("Blocked native operation: " + cmd);
+		throw Error("Blocked native operation: " + cmd);
 	},
 	{ shouldMockEvents: true }
 );
@@ -330,7 +337,14 @@ const apps = Array.from({ length: 6 }, (_, i) => ({
 		!calls.some((c) => /clipboard|launch_app|set_splash_fullscreen/.test(c.cmd)),
 		"no host clipboard, app launch or desktop ownership operation"
 	);
-	check(errors.length === 0, "no browser runtime or rejected IPC errors");
+	check(
+		calls.some((c) => c.cmd === "frost_material"),
+		"Frost capability is requested with no renderer-supplied target"
+	);
+	check(
+		errors.length === 0,
+		"no browser runtime or rejected IPC errors: " + JSON.stringify(errors)
+	);
 	const result = {
 		result: "PASS",
 		checks,

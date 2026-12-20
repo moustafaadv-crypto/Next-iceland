@@ -4,7 +4,13 @@ const listeners = new Map<string, (event: { payload: any }) => void>();
 let load: Promise<Record<string, unknown>> = Promise.resolve({});
 let accent: Promise<string> = Promise.resolve("#007aff");
 mock.module("@tauri-apps/api/core", () => ({
-	invoke: (command: string) => (command === "load_settings" ? load : accent)
+	invoke: (command: string, args?: Record<string, unknown>) => {
+		expect(args === undefined || Object.keys(args).length === 0).toBe(true);
+		if (command === "load_settings") return load;
+		if (command === "get_system_accent_color") return accent;
+		if (command === "frost_material") return Promise.resolve(false);
+		throw new Error("Unexpected theme IPC: " + command);
+	}
 }));
 mock.module("@tauri-apps/api/event", () => ({
 	listen: async (name: string, handler: (event: { payload: any }) => void) => {
@@ -33,10 +39,18 @@ Object.defineProperty(globalThis, "document", {
 	configurable: true,
 	value: {
 		documentElement: {
+			dataset: {} as Record<string, string>,
 			style: { setProperty: (key: string, value: string) => properties.set(key, value) },
 			classList: {
 				add: (...names: string[]) => names.forEach((name) => classes.add(name)),
-				remove: (...names: string[]) => names.forEach((name) => classes.delete(name))
+				remove: (...names: string[]) => names.forEach((name) => classes.delete(name)),
+				contains: (name: string) => classes.has(name),
+				toggle: (name: string, force?: boolean) => {
+					const enabled = force ?? !classes.has(name);
+					if (enabled) classes.add(name);
+					else classes.delete(name);
+					return enabled;
+				}
 			}
 		}
 	}
@@ -46,6 +60,8 @@ const { mirrorSetting } = await import("../src/hooks/settingsEvents");
 
 beforeEach(() => {
 	storage.clear();
+	for (const key of Object.keys(document.documentElement.dataset))
+		delete document.documentElement.dataset[key];
 	classes.clear();
 	properties.clear();
 	listeners.clear();
@@ -83,6 +99,8 @@ test("external edits apply their own payload regardless of hook registration ord
 	listeners.get("settings-external-changed")!({
 		payload: { key: "bloom-theme-mode", value: "light" }
 	});
+	expect(document.documentElement.dataset.visualStyle).toBe("frost");
+	expect(classes.has("native-frost")).toBe(false);
 	expect(classes.has("theme-light")).toBe(true);
 	listeners.get("settings-external-changed")!({
 		payload: { key: "bloom-theme-mode", value: null }

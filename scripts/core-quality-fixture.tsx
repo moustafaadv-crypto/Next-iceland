@@ -58,6 +58,7 @@ let batteryPending = new Promise<void>((r) => {
 const clipboard = {
 	enabled: false,
 	rememberMonitoring: false,
+	imageCapture: false,
 	revision: 1,
 	count: 0,
 	canUndo: false,
@@ -82,9 +83,33 @@ const apps = [
 	}
 ];
 let failClipboardRead = false;
+let extendedPaste = false;
 mockIPC(
 	async (cmd, args: any) => {
 		calls.push({ cmd, args });
+		if (cmd === "frost_material") {
+			if (args && Object.keys(args).length) throw Error("Unexpected Frost material arguments");
+			return false;
+		}
+		if (cmd === "clipboard_hotkey_status") {
+			if (args && Object.keys(args).length) throw Error("Unexpected shortcut status arguments");
+			return { enabled: false, active: false, shortcut: "Ctrl+Shift+V", error: null };
+		}
+		if (cmd === "clipboard_paste_status") {
+			if (args && Object.keys(args).length) throw Error("Unexpected paste status arguments");
+			return extendedPaste;
+		}
+		if (cmd === "clipboard_paste_configure" || cmd === "clipboard_images_configure") {
+			if (typeof args?.enabled !== "boolean" || Object.keys(args).some((k) => k !== "enabled"))
+				throw Error("Invalid consent configuration");
+			if (cmd === "clipboard_paste_configure") {
+				extendedPaste = args.enabled;
+				return extendedPaste;
+			}
+			clipboard.imageCapture = args.enabled;
+			clipboard.revision++;
+			return structuredClone(clipboard);
+		}
 		if (cmd === "load_settings") return Object.fromEntries(memory);
 		if (cmd === "save_setting") {
 			if (args.value === null) memory.delete(args.key);
@@ -297,10 +322,30 @@ const compositionKeys = (target: EventTarget, name: string) => {
 		!/[\u0600-\u06ff]/.test(document.getElementById("root")!.textContent!),
 		"Clipboard Settings rendered copy is English"
 	);
+	const control = (name: string) => {
+		const matches = [...document.querySelectorAll<HTMLInputElement>('input[role="switch"]')].filter(
+			(input) => input.getAttribute("aria-label") === name
+		);
+		check(matches.length === 1, "one named switch: " + name);
+		return matches[0];
+	};
+	for (const name of [
+		"Monitor copied text",
+		"Remember monitoring after restart",
+		"Capture copied images",
+		"Extended Paste"
+	]) {
+		const input = control(name);
+		check(
+			input.type === "checkbox" && !input.checked && !input.disabled,
+			"explicit independent off-by-default consent: " + name
+		);
+	}
 	check(
-		document.querySelectorAll('[role="switch"]').length === 2,
-		"monitoring and remember use existing switch presentation"
+		count("clipboard_images_configure") === 0 && count("clipboard_paste_configure") === 0,
+		"rendering never opts into image capture or Extended Paste"
 	);
+
 	check(
 		document.body.textContent?.includes("Sensitive content is not detected automatically") &&
 			document.body.textContent?.includes("does not clear the current Windows clipboard") &&
@@ -321,6 +366,48 @@ const compositionKeys = (target: EventTarget, name: string) => {
 	check(
 		clipboard.enabled && clipboard.rememberMonitoring,
 		"remember switch preserves current monitoring state"
+	);
+	const monitoringWrites = count("clipboard_configure");
+	control("Capture copied images").click();
+	await tick();
+	check(
+		clipboard.imageCapture &&
+			clipboard.enabled &&
+			clipboard.rememberMonitoring &&
+			!extendedPaste &&
+			count("clipboard_configure") === monitoringWrites,
+		"image consent changes independently of monitoring/remember/paste"
+	);
+	control("Extended Paste").click();
+	await tick();
+	check(
+		extendedPaste &&
+			clipboard.imageCapture &&
+			clipboard.enabled &&
+			clipboard.rememberMonitoring &&
+			count("clipboard_configure") === monitoringWrites,
+		"Extended Paste changes independently of other consents"
+	);
+	control("Capture copied images").click();
+	await tick();
+	check(
+		!clipboard.imageCapture && extendedPaste && clipboard.enabled && clipboard.rememberMonitoring,
+		"image consent can turn off without changing paste or monitoring"
+	);
+	control("Extended Paste").click();
+	await tick();
+	check(
+		!extendedPaste && !clipboard.imageCapture && clipboard.enabled && clipboard.rememberMonitoring,
+		"Extended Paste returns to Safe Paste independently"
+	);
+	check(
+		document
+			.getElementById("extended-paste-description")
+			?.textContent?.includes("residual focus race") &&
+			document
+				.getElementById("extended-paste-description")
+				?.textContent?.includes("Insertion is not confirmed"),
+		"Extended Paste retains focus-race and insertion limitations"
 	);
 	check(
 		!calls.some((c) => ["clipboard_snapshot", "clipboard_action"].includes(c.cmd)),
