@@ -280,7 +280,8 @@ mod tests {
         assert!(charging.plugged_in && charging.charging);
         assert_eq!(charging.seconds_left, None);
 
-        let desktop = from_power_status(&status(1, NO_SYSTEM_BATTERY, UNKNOWN_U8, u32::MAX)).unwrap();
+        let desktop =
+            from_power_status(&status(1, NO_SYSTEM_BATTERY, UNKNOWN_U8, u32::MAX)).unwrap();
         assert!(!desktop.present);
         assert_eq!(desktop.percent, None);
 

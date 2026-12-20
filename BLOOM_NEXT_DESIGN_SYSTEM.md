@@ -1,10 +1,39 @@
-# Bloom Next unified design system · V2.3
+# Bloom Next unified design system · Frost M7.5
 
 This is the canonical shared reference for new Bloom Next UI. Development belongs to `E:\Mine\Work\Projects\Next Project\bloom-next`; `E:\Mine\Work\Projects\Custom Island\bloom-next` is read-only. Before development, run `node scripts/project-continuity.mjs` and inspect branch, HEAD, outstanding local work and required design-system files. Never infer source continuity from HEAD alone.
 
 V2.3 reconciles V2.1's shared component API and governance with V2.2's readability, diagnostics and layout improvements, preserving newer Phase01/02 work. The previous V2.2 claim that the V2.1 reference was unavailable was limited to an incomplete checkout search: the continuity audit found the full implementation and verified review packages in Custom Island. Historical source/reports remain preserved; this file replaces contradictory guidance rather than erasing those records. The Product Owner approved Solid as the Settings V2.3 visual direction; native Windows acceptance remains pending.
 
-## Semantic colors and ownership
+## M7.6 targeted Clipboard / Launcher polish
+
+M7.5 remains the accepted foundation; native visual acceptance is pending. Reuse its existing primitives. Launcher pins/activity allow readable two-line names, accessible full names and native title hints. Text cards use content-sensitive tracks, images reserve room for metadata/actions, selected cards strengthen the shared accent boundary, and ResizeObserver-triggered reveal keeps selection visible without a continuous loop. Search/navigation semantics remain caller-owned; empty focused search can switch surfaces while nonempty/IME editing stays local. No new visual style or architecture is introduced.
+
+M7.6 explicitly adds an OFF-by-default Extended Paste preference, using the existing shared switch/notice/button components. Its setting must retain the residual synthesized-input focus-race warning, non-confirmation of insertion and Copy Only/uncertain fallback. Existing native Windows material/DPI/focus acceptance is still separate from browser fixtures.
+
+## M7.5 centralized production contract
+
+One chain is loaded by the existing theme authority: `theme.ts → foundation.css → frost.css + primitives.css`. Frost supplies appearance values, foundation supplies semantic aliases/scales, and primitives supply common states/patterns. `tokens.css` only bridges old names. The palette previously duplicated in foundation is removed.
+
+Style (`data-visual-style=frost`), appearance (existing Light/Dark classes), and material (`native-frost`, CSS capability and accessibility fallbacks) are independent axes. Future style definitions can replace palette roles without rewriting consumers; no Ink/Sage visual style or selection setting is implemented. Sage describes Clipboard organization only. Existing Custom/Adaptive colors, opacity and native geometry remain caller-owned. Native Windows dialogs retain OS appearance.
+
+Use `--ui-surface/elevated/group`, `--ui-text/helper`, `--ui-accent/on-accent`, `--ui-success/warning/danger`, `--ui-hover/pressed/selected`, the spacing/type/weight/leading scales, control/density dimensions, icon/stroke, radius, border/focus, shadow, timing/easing and layer roles in foundation. Frost owns raw palette literals; components consume semantic roles. Compact windows and larger Settings share these roles without identical geometry.
+
+Production consumers now share SearchField, IconButton, NavigationItem, AppTile, ClipboardCard, PreviewPanel, ShortcutBadge, Toast and the anchored ContextMenu, alongside existing Button/Switch/Notice and SettingRow. Native labelled checkbox/range/select and the existing Clipboard confirmation dialog remain reusable patterns rather than redundant wrappers. New abstractions require real consumers. Text/combobox/IME handlers, refs, identity, IPC and native lifecycle remain with callers. Menus preserve enabled-item arrows/Home/End, Escape/Tab dismissal and caller-controlled focus return.
+
+`scripts/design-system-guard.mjs` checks new literal colors, duplicate primitive skins, raw-control count increases, undefined design tokens and known interactive states. The reviewed legacy ceiling is `scripts/design-system-legacy.json`; raw-control counts are a coarse adoption check, not a substitute for review. Existing geometry/artwork/user colors/native constraints and legacy controls are documented exceptions. Do not blanket-regenerate the baseline. New exceptions require a named file/signature and justification. `design-system-guard.test.mjs` exercises both valid and invalid inputs and runs the production guard.
+
+The offline internal gallery is built with `bun scripts/design-system-gallery-build.mjs`; representative real surface fixtures reuse the existing Frost builders with `BLOOM_REVIEW_OUT`, `BLOOM_REVIEW_BASELINE`, `BLOOM_REVIEW_CURRENT_ONLY` and optional `BLOOM_REVIEW_INCLUDE_SETTINGS`. No gallery entry is shipped by Vite. Previews use synthetic data, system fonts and solid fallback; native acrylic, DPI, desktop, accessibility and focus acceptance remain separate.
+
+## Current approved appearance — M7.4 Frost
+
+The user's M7.4 request approves `../Bloom-Frost-V3.html` for production and supersedes the earlier Settings-only Solid appearance restriction. Reuse the V2.3 control/semantic API; `frost.css`, loaded through the existing theme authority, now owns Frost color/material mappings across production surfaces. Older V2.3 material-selection paragraphs below are historical context, not a parallel current palette.
+
+Frost uses a slate/ice palette, Segoe UI, quiet translucent group layers, 12px controls, 15–16px cards/menus and 23px independent panels. Existing Notch/Dock geometry and their user-controlled radii remain authoritative. Native acrylic is attempted once per renderer through authorized Rust IPC; readable solid, reduced-transparency, reduced-motion and forced-color fallbacks remain. Saved opacity/custom/adaptive preferences are retained, not reset. Do not animate backdrop blur. Light solid fallback uses a dark translucent edge to keep controls visible.
+
+Clipboard uses Sage-style cards plus a selected-item pane within the existing window, with spatial navigation and English built-in copy/Arabic content support. A preview is not permission to monitor or persist. Default image capture and the global Clipboard shortcut are OFF; Apps and Clipboard reuse existing lazy windows. Direct paste is an explicit, guarded native Edit/RichEdit action, otherwise Copy Only. No simulation controls, demo desktop, wallpaper, production Workspaces or new design alternatives belong in the product.
+
+
+## Historical V2.3 semantic colors and ownership
 
 `theme.ts` remains the single theme authority and owns saved `--bloom-*` values/resolution. `src/design-system/foundation.css` owns the `--ui-*` semantic roles, typography, spacing, motion and native shared-control CSS. Its explicit consumers are `.bloom-design-system` and the already isolated `.concept-lab`; it never styles root/body or other product surfaces globally. `src/design-system/tokens.css` imports that foundation and provides **aliases only** for V2.2 `--bn-*` and Settings `--text-*` names. It has no independent palette, light/dark resolver, store or state.
 

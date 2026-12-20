@@ -1,62 +1,84 @@
-/* V2.3 canonical definitions. Explicit opt-in; no root/body/unqualified surface rules.
-   .concept-lab is the already isolated V2.2 consumer; tokens.css contains aliases only. */
+/* M7.5 semantic foundation. Frost definitions supply appearance; layout owns geometry. */
+@import "./frost.css";
+@import "./primitives.css";
+:root,
 .bloom-design-system,
 .concept-lab {
-	--ui-font: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+	--ui-font: var(--frost-font);
 	--ui-display: 24px;
 	--ui-title: 14px;
-	--ui-body: 13.5px;
+	--ui-body: 13px;
 	--ui-caption: 12px;
+	--ui-micro: 11px;
+	--ui-weight-normal: 400;
+	--ui-weight-medium: 500;
+	--ui-weight-strong: 600;
+	--ui-leading-tight: 1.25;
+	--ui-leading: 1.45;
+	--ui-leading-reading: 1.6;
+	--ui-space-0: 0px;
 	--ui-space-1: 4px;
 	--ui-space-2: 8px;
 	--ui-space-3: 12px;
 	--ui-space-4: 16px;
 	--ui-space-5: 20px;
 	--ui-space-6: 24px;
-	--ui-radius-control: 7px;
-	--ui-radius-card: 12px;
-	--ui-radius-panel: 12px;
-	/* Keep V2.2 Solid as the temporary production material, pending visual selection. */
-	--ui-surface: color-mix(in srgb, #18191c 96%, var(--bloom-accent, #007aff));
-	--ui-elevated: var(--ui-surface);
-	--ui-group: #ffffff09;
-	--ui-text: #f5f5f7;
-	--ui-helper: #b5b8c2;
-	--ui-border: #ffffff24;
-	--ui-accent: #83baff;
-	--ui-danger: #ffb3b3;
-	--ui-warning: #e6bd72;
-	--ui-info: var(--ui-accent);
-	--ui-success: var(--ui-accent);
-	--ui-hover: color-mix(in srgb, var(--ui-text) 7%, transparent);
-	--ui-selected: color-mix(in srgb, var(--ui-accent) 12%, var(--ui-group));
-	--ui-pressed: color-mix(in srgb, var(--ui-text) 12%, transparent);
-	--ui-fast: 100ms;
-	--ui-normal: 150ms;
+	--ui-control-height: 32px;
+	--ui-control-compact: 28px;
+	--ui-search-height: 46px;
+	--ui-row-height: 58px;
+	--ui-radius-control: 12px;
+	--ui-radius-card: 15px;
+	--ui-radius-panel: 23px;
+	--ui-radius-menu: 16px;
+	--ui-radius-pill: 999px;
+	--ui-border-width: 1px;
+	--ui-focus-width: 2px;
+	--ui-focus-offset: 2px;
+	--ui-icon-small: 14px;
+	--ui-icon: 18px;
+	--ui-icon-large: 24px;
+	--ui-icon-stroke: 1.5;
+	--ui-icon-tile: 44px;
+	--ui-tile-min: 64px;
+	--ui-fast: 140ms;
+	--ui-normal: 170ms;
 	--ui-ease: cubic-bezier(0.4, 0, 0.2, 1);
+	--ui-layer-content: 0;
+	--ui-layer-popover: 100;
+	--ui-layer-toast: 200;
+	--ui-layer-dialog: 300;
+	--ui-surface: var(--frost-solid);
+	--ui-elevated: var(--frost-solid);
+	--ui-group: var(--frost-hover);
+	--ui-text: var(--frost-text);
+	--ui-helper: var(--frost-muted);
+	--ui-border: var(--frost-edge);
+	--ui-accent: var(--frost-accent);
+	--ui-on-accent: var(--frost-ink);
+	--ui-danger: var(--frost-danger);
+	--ui-warning: var(--frost-warning);
+	--ui-success: var(--frost-success);
+	--ui-info: var(--ui-accent);
+	--ui-hover: var(--frost-hover);
+	--ui-selected: var(--frost-selected);
+	--ui-pressed: var(--frost-pressed);
+	--ui-disabled-opacity: 0.5;
+	--ui-shadow: var(--frost-shadow);
+	--ui-shadow-raised: var(--frost-shadow);
+	--ui-material-blur: var(--frost-blur);
+	--ui-material: var(--frost-solid);
+	--ui-checker: var(--frost-checker);
+	--ui-scrim: var(--frost-scrim);
+}
+.bloom-design-system,
+.concept-lab {
 	font-family: var(--ui-font);
 	color: var(--ui-text);
 	color-scheme: dark;
 }
 .light-mode :is(.bloom-design-system, .concept-lab) {
-	--ui-surface: color-mix(in srgb, #fafafa 96%, var(--bloom-accent, #007aff));
-	--ui-group: #00000006;
-	--ui-text: #202127;
-	--ui-helper: #525560;
-	--ui-border: #00000026;
-	--ui-accent: #0059bc;
-	--ui-danger: #a02030;
-	--ui-warning: #805b15;
 	color-scheme: light;
-}
-/* Review-only material attribute: never a persisted preference or runtime default. */
-.bloom-design-system[data-review-material="translucent"] {
-	--ui-surface: rgba(24, 25, 28, 0.94);
-	--ui-group: rgba(34, 36, 41, 0.96);
-}
-.light-mode .bloom-design-system[data-review-material="translucent"] {
-	--ui-surface: rgba(250, 250, 250, 0.94);
-	--ui-group: rgba(240, 242, 245, 0.96);
 }
 /* Explicit foregrounds on content boundaries avoid the historical inherited Light washout. */
 .bloom-design-system
@@ -135,10 +157,10 @@
 	left: 2px;
 	bottom: 2px;
 	box-sizing: border-box;
-	background: #fff;
+	background: var(--ui-text);
 	border: 1px solid var(--ui-helper);
 	border-radius: 50%;
-	box-shadow: 0 2px 4px #0003;
+	box-shadow: var(--ui-shadow);
 }
 .bloom-design-system .bloom-switch input:checked + .slider {
 	background: var(--ui-success);
@@ -155,7 +177,7 @@
 }
 .bloom-design-system .bloom-switch:has(:disabled),
 .bloom-design-system .bloom-button:disabled {
-	opacity: 0.5;
+	opacity: var(--ui-disabled-opacity);
 	cursor: not-allowed;
 }
 .bloom-design-system .bloom-notice {

@@ -1,9 +1,11 @@
+import "./design-system/foundation.css";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { reloadIfMirrorWasStale } from "./hooks/settingsMirror";
 import { mirrorSetting } from "./hooks/settingsEvents";
 
 let themeRevision = 0;
+let frostMaterial: Promise<boolean> | undefined;
 
 // Convert a hex color string to rgba with a specified alpha
 function hexToRgba(hex: string, alpha: number): string {
@@ -119,6 +121,9 @@ export async function applyTheme(
 ) {
 	const revision = ++themeRevision;
 	const root = document.documentElement;
+	root.dataset.visualStyle = "frost";
+	frostMaterial ??= invoke<boolean>("frost_material").catch(() => false);
+	void frostMaterial.then((supported) => root.classList.toggle("native-frost", supported === true));
 
 	if (opacity === undefined || opacity === null) {
 		const cachedOpacity = localStorage.getItem("bloom-theme-opacity");
@@ -135,12 +140,13 @@ export async function applyTheme(
 		brightness = cachedBrightness !== null ? parseFloat(cachedBrightness) : 0.15;
 	}
 
-	const op = opacity;
-	const opExpanded = Math.min(1.0, opacity + 0.12);
+	const op = Number.isFinite(opacity) ? Math.max(0.1, Math.min(1, opacity)) : 0.8;
+	const opExpanded = Math.min(1.0, op + 0.12);
+	root.style.setProperty("--frost-alpha", String(opExpanded));
 
 	if (mode === "light") {
-		root.style.setProperty("--bloom-bg", `rgba(255, 255, 255, ${op})`);
-		root.style.setProperty("--bloom-bg-expanded", `rgba(245, 245, 247, ${opExpanded})`);
+		root.style.setProperty("--bloom-bg", `rgba(248, 251, 255, ${op})`);
+		root.style.setProperty("--bloom-bg-expanded", `rgba(248, 251, 255, ${opExpanded})`);
 		root.style.setProperty("--bloom-text", "#1c1c1e");
 		root.style.setProperty("--bloom-text-muted", "rgba(28, 28, 30, 0.65)");
 		root.style.setProperty("--bloom-border", "rgba(0, 0, 0, 0.12)");
@@ -233,8 +239,8 @@ export async function applyTheme(
 		}
 	} else {
 		// default/dark
-		root.style.setProperty("--bloom-bg", `rgba(0, 0, 0, ${op})`);
-		root.style.setProperty("--bloom-bg-expanded", `rgba(0, 0, 0, ${opExpanded})`);
+		root.style.setProperty("--bloom-bg", `rgba(17, 24, 35, ${op})`);
+		root.style.setProperty("--bloom-bg-expanded", `rgba(17, 24, 35, ${opExpanded})`);
 		root.style.setProperty("--bloom-text", "#ffffff");
 		root.style.setProperty("--bloom-text-muted", "rgba(255, 255, 255, 0.6)");
 		root.style.setProperty("--bloom-border", "rgba(255, 255, 255, 0.1)");

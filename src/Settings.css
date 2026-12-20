@@ -436,8 +436,8 @@ body {
 	width: 5px;
 	height: 5px;
 	border-radius: 50%;
-	background: #32d74b;
-	box-shadow: 0 0 5px #32d74b;
+	background: var(--ui-success);
+	box-shadow: 0 0 5px var(--ui-success);
 }
 
 .settings-preview-empty {
@@ -577,7 +577,7 @@ body {
 }
 
 .announcement-banner.severity-warning .announcement-banner-icon {
-	color: #ff9f0a;
+	color: var(--ui-warning);
 }
 
 .announcement-banner-text {
@@ -888,8 +888,8 @@ body {
 }
 
 input:checked + .slider {
-	background-color: #34c759;
-	border-color: #34c759;
+	background-color: var(--ui-success);
+	border-color: var(--ui-success);
 }
 
 input:checked + .slider:before {
@@ -1090,11 +1090,11 @@ input:checked + .slider:before {
 }
 
 .setting-item.action.danger .setting-label {
-	color: #ff453a;
+	color: var(--ui-danger);
 }
 
 .setting-item.action.danger:hover .setting-label {
-	color: #ff3b30;
+	color: var(--ui-danger);
 }
 
 .settings-slider {
@@ -1483,7 +1483,7 @@ input:checked + .slider:before {
 
 .widget-pill-btn--x:hover {
 	background: rgba(239, 68, 68, 0.25);
-	color: #ef4444;
+	color: var(--ui-danger);
 }
 .display-selector { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; }
 .display-choice { display: inline-flex; align-items: center; gap: 5px; cursor: pointer; white-space: nowrap; font-size: 12px; }

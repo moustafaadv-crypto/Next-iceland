@@ -1,11 +1,25 @@
+import { canSwitchSurface, recencyItems } from "../clipboard-shell/keyboard";
+import { BloomContextMenu } from "../design-system/ContextMenu";
+import {
+	BloomSearchField,
+	BloomButton,
+	BloomNavigationItem,
+	BloomShortcutBadge,
+	BloomClipboardCard,
+	BloomPreviewPanel,
+	BloomIconButton,
+	BloomToast
+} from "../design-system/controls";
+import { nextHomeItem } from "../launcher-shell/home-navigation";
 import { useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
-import { ClipboardList, Copy, Pin, Trash2, Undo2, X, Search, Eye } from "lucide-react";
-import { ClipboardController, move, results, selection, reveal } from "./model";
-import type { Action, Snapshot, Status } from "./model";
+import { MoreHorizontal, Copy, Pin, Trash2, Undo2, X, Search, Eye, Download } from "lucide-react";
+import { ClipboardController, move, filteredResults, selection, reveal } from "./model";
+import type { Action, Snapshot, Status, ClipFilter } from "./model";
 import { initClipboardTheme } from "./theme";
+import "../design-system/foundation.css";
 import "./shell.css";
 
 function ClipboardApp() {
@@ -14,8 +28,11 @@ function ClipboardApp() {
 	const [error, setError] = useState("");
 	const [query, setQuery] = useState("");
 	const [pinned, setPinned] = useState(false);
+	const [filter, setFilter] = useState<ClipFilter>("All");
+	const [fullImage, setFullImage] = useState("");
 	const [selectedId, setSelectedId] = useState<number | null>(null);
 	const [preview, setPreview] = useState(false);
+	const [management, setManagement] = useState<HTMLElement | null>(null);
 	const [confirmation, setConfirmation] = useState<{ revision: number; stop: boolean } | null>(
 		null
 	);
@@ -25,14 +42,31 @@ function ClipboardApp() {
 	const [busy, setBusy] = useState(false);
 	const controller = useRef<ClipboardController | null>(null);
 	const alive = useRef(false);
+	const pasteOnRelease = useRef<number | null>(null);
+	const initializedSelection = useRef(false);
 	const input = useRef<HTMLInputElement>(null);
 	const cancelClear = useRef<HTMLButtonElement>(null);
-	const rows = results(snapshot?.items ?? [], query, pinned);
+	const rows = filteredResults(snapshot?.items ?? [], query, pinned, filter);
 	const selected = selection(rows, selectedId);
 	const item = rows.find((row) => row.id === selected);
+	useEffect(() => {
+		let disposed = false;
+		setFullImage("");
+		if (item?.image)
+			void invoke<string>("clipboard_image", { generation, id: item.id })
+				.then((src) => {
+					if (!disposed) setFullImage(src);
+				})
+				.catch(() => {
+					if (!disposed) setError("Image preview unavailable.");
+				});
+		return () => {
+			disposed = true;
+		};
+	}, [item?.id, generation]);
 	const close = () =>
 		invoke("clipboard_close", { generation }).catch(() =>
-			setError("تعذّر إغلاق النافذة. استخدم زر إغلاق Windows.")
+			setError("Could not close Clipboard. Use the Windows close button.")
 		);
 	useEffect(() => {
 		alive.current = true;
@@ -46,6 +80,10 @@ function ClipboardApp() {
 			(next, message) => {
 				if (alive.current) {
 					setSnapshot(next);
+					if (next && !initializedSelection.current && next.items.length) {
+						initializedSelection.current = true;
+						setSelectedId(recencyItems(next.items)[0].id);
+					}
 					setError(message);
 					if (next && !next.status.enabled) {
 						setQuery("");
@@ -56,18 +94,31 @@ function ClipboardApp() {
 			}
 		);
 		controller.current = value;
+		const stopOpened = listen<number>("clipboard-opened", (event) => {
+			if (event.payload !== generation) return;
+			initializedSelection.current = false;
+			setQuery("");
+			setPinned(false);
+			setFilter("All");
+			setPreview(false);
+			void value.refresh();
+			input.current?.focus();
+		});
+		void stopOpened.catch(() => {});
+
 		void value.start().then(async () => {
 			if (!alive.current) return;
 			try {
 				await invoke("clipboard_ready", { generation });
 				if (alive.current) input.current?.focus();
 			} catch {
-				if (alive.current) setError("تعذّر تجهيز نافذة الحافظة.");
+				if (alive.current) setError("Could not prepare Clipboard.");
 			}
 		});
 		return () => {
 			alive.current = false;
 			value.dispose();
+			void stopOpened.then((stop) => stop()).catch(() => {});
 			stopTheme();
 			controller.current = null;
 		};
@@ -77,9 +128,31 @@ function ClipboardApp() {
 	}, [confirmation]);
 	useEffect(() => {
 		if (selected === null) setPreview(false);
-		const row = document.getElementById(`clip-${selected}`);
+		const selectedButton = document.getElementById(`clip-${selected}`);
+		const row = selectedButton?.closest<HTMLElement>(".clip-row") ?? selectedButton;
 		if (list.current && row) reveal(list.current, row);
 	}, [selected, rows.map((row) => row.id).join(",")]);
+	useEffect(() => {
+		const container = list.current;
+		if (!container) return;
+		let frame = 0;
+		const show = () => {
+			cancelAnimationFrame(frame);
+			frame = requestAnimationFrame(() => {
+				const row = document.getElementById(`clip-${selected}`)?.closest<HTMLElement>(".clip-row");
+				if (row) reveal(container, row);
+			});
+		};
+		const observer = new ResizeObserver(show);
+		observer.observe(container);
+		const row = document.getElementById(`clip-${selected}`)?.closest<HTMLElement>(".clip-row");
+		if (row) observer.observe(row);
+		show();
+		return () => {
+			observer.disconnect();
+			cancelAnimationFrame(frame);
+		};
+	}, [selected]);
 	useEffect(() => {
 		const id = snapshot?.status.undoId ?? null;
 		setToast(id);
@@ -106,7 +179,8 @@ function ClipboardApp() {
 			setConfirmation(null);
 			input.current?.focus();
 		}
-		if (ok && action.kind === "copy") await close();
+		if (ok && action.kind === "copy") input.current?.focus();
+		if (ok && action.kind === "paste" && controller.current?.lastError === null) await close();
 		if (ok && (action.kind === "clear" || action.kind === "clearAndStop")) {
 			setConfirmation(null);
 			setQuery("");
@@ -114,17 +188,67 @@ function ClipboardApp() {
 			input.current?.focus();
 		}
 	};
+	const openApps = () =>
+		invoke("clipboard_open_launcher", { generation }).catch(() =>
+			setError("Could not open Apps. Try the Launcher shortcut.")
+		);
 	const cancel = () => {
 		setConfirmation(null);
 		input.current?.focus();
 	};
 	return (
 		<main
-			className="clipboard-shell"
+			className="clipboard-shell bloom-design-system"
 			aria-label="Bloom Next Clipboard"
+			onBlur={(event) => {
+				if (!event.currentTarget.contains(event.relatedTarget as Node | null))
+					pasteOnRelease.current = null;
+			}}
+			onKeyUp={(event) => {
+				if (event.nativeEvent.isComposing) {
+					pasteOnRelease.current = null;
+					return;
+				}
+				if (
+					pasteOnRelease.current !== null &&
+					!event.altKey &&
+					!event.ctrlKey &&
+					!event.metaKey &&
+					!event.shiftKey &&
+					(event.key === "Enter" || event.key === "Alt")
+				) {
+					const id = pasteOnRelease.current;
+					pasteOnRelease.current = null;
+					void act({ kind: "paste", id });
+				}
+			}}
 			onKeyDown={(event) => {
-				if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return;
+				if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) {
+					pasteOnRelease.current = null;
+					return;
+				}
+				if (
+					pasteOnRelease.current !== null &&
+					!["Alt", "Enter"].includes(event.key) &&
+					!/^[1-9]$/.test(event.key)
+				)
+					pasteOnRelease.current = null;
+				if (
+					event.ctrlKey &&
+					!event.altKey &&
+					!event.metaKey &&
+					!event.shiftKey &&
+					!event.repeat &&
+					(event.key === "1" ||
+						((event.key === "ArrowLeft" || event.key === "ArrowRight") &&
+							canSwitchSurface(event.target, input.current)))
+				) {
+					event.preventDefault();
+					void openApps();
+					return;
+				}
 				if (event.key === "Escape") {
+					pasteOnRelease.current = null;
 					if (event.repeat) return;
 					event.preventDefault();
 					if (confirmation !== null) cancel();
@@ -134,17 +258,85 @@ function ClipboardApp() {
 					} else void close();
 					return;
 				}
+				if (
+					confirmation === null &&
+					!busy &&
+					item &&
+					!event.repeat &&
+					event.ctrlKey &&
+					!event.altKey &&
+					!event.metaKey &&
+					!(
+						event.target instanceof HTMLInputElement ||
+						event.target instanceof HTMLTextAreaElement ||
+						(event.target as HTMLElement).isContentEditable
+					)
+				) {
+					if (event.key.toLowerCase() === "c" && !window.getSelection()?.toString()) {
+						event.preventDefault();
+						void act({ kind: "copy", id: item.id });
+						return;
+					}
+					if (event.key.toLowerCase() === "p") {
+						event.preventDefault();
+						void act({ kind: "pin", id: item.id });
+						return;
+					}
+					if (event.key.toLowerCase() === "s" && item.image) {
+						event.preventDefault();
+						void act({ kind: "save", id: item.id });
+						return;
+					}
+				}
+				if (
+					confirmation === null &&
+					!busy &&
+					event.altKey &&
+					!event.ctrlKey &&
+					!event.metaKey &&
+					!event.shiftKey &&
+					/^[1-9]$/.test(event.key) &&
+					canSwitchSurface(event.target, input.current) &&
+					!event.repeat
+				) {
+					event.preventDefault();
+					const quick = recencyItems(snapshot?.items ?? [])[Number(event.key) - 1];
+					if (quick) pasteOnRelease.current = quick.id;
+					return;
+				}
 				if (confirmation !== null || busy || event.altKey || event.ctrlKey || event.metaKey) return;
 				const target = event.target as HTMLElement;
 				const inList = !!target.closest("#clipboard-results");
+				if (event.key === " " && inList && item?.image && !event.repeat) {
+					event.preventDefault();
+					setPreview(true);
+					return;
+				}
 				if (target !== input.current && !inList) return;
-				if (["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) {
+				if (
+					[
+						"ArrowDown",
+						"ArrowUp",
+						"Home",
+						"End",
+						...(inList ? ["ArrowLeft", "ArrowRight"] : [])
+					].includes(event.key)
+				) {
 					// Home/End retain normal caret editing while the search input has focus.
 					if (target.tagName === "INPUT" && ["Home", "End"].includes(event.key)) return;
 					if (!rows.length) return;
 					event.preventDefault();
-					const next =
-						event.key === "Home"
+					const buttons = [
+						...(list.current?.querySelectorAll<HTMLButtonElement>('[role="option"]') ?? [])
+					];
+					const points = buttons.map((b) => {
+						const r = b.getBoundingClientRect();
+						return { x: r.left + r.width / 2, y: r.top };
+					});
+					const at = rows.findIndex((r) => r.id === selected);
+					const next = inList
+						? (rows[nextHomeItem(points, at, event.key)]?.id ?? selected)
+						: event.key === "Home"
 							? (rows[0]?.id ?? null)
 							: event.key === "End"
 								? (rows[rows.length - 1]?.id ?? null)
@@ -159,7 +351,7 @@ function ClipboardApp() {
 				) {
 					event.preventDefault();
 					if (event.shiftKey) setPreview(true);
-					else void act({ kind: "copy", id: item.id });
+					else pasteOnRelease.current = item.id;
 				}
 			}}
 		>
@@ -167,41 +359,26 @@ function ClipboardApp() {
 				className={`clipboard-main ${toast !== null ? "has-toast" : ""}`}
 				inert={confirmation !== null}
 			>
-				<header>
-					<span className="clipboard-mark">
-						<ClipboardList size={16} />
-					</span>
-					<div>
-						<h1>
-							الحافظة <span>Clipboard</span>
-						</h1>
-						<small>نصوص مؤقتة · هذه الجلسة فقط</small>
-					</div>
-					<button aria-label="إغلاق الحافظة" onClick={() => void close()}>
-						<X size={17} />
-					</button>
-				</header>
-				<p className="privacy">
-					سجل مؤقت قد يتضمن كلمات مرور ونصوصًا حساسة؛ لا كشف تلقائي ولا حفظ أو إرسال للمحتوى.
-				</p>
-				<div className="search">
-					<Search size={19} />
-					<input
-						ref={input}
-						aria-label="البحث في الحافظة"
-						role="combobox"
-						aria-expanded={rows.length > 0}
-						aria-controls="clipboard-results"
-						aria-activedescendant={selected ? `clip-${selected}` : undefined}
-						value={query}
-						autoComplete="off"
-						spellCheck={false}
-						onChange={(event) => setQuery(event.target.value)}
-						placeholder="ابحث في النصوص…"
-					/>
+				<h1 className="sr-only">Clipboard</h1>
+				<BloomSearchField
+					className="search"
+					icon={<Search size={19} />}
+					ref={input}
+					dir="auto"
+					aria-label="Search clipboard history"
+					role="combobox"
+					aria-expanded={rows.length > 0}
+					aria-controls="clipboard-results"
+					aria-activedescendant={selected ? `clip-${selected}` : undefined}
+					value={query}
+					autoComplete="off"
+					spellCheck={false}
+					onChange={(event) => setQuery(event.target.value)}
+					placeholder="Search clipboard…"
+				>
 					{query && (
 						<button
-							aria-label="مسح البحث"
+							aria-label="Clear search"
 							onClick={() => {
 								setQuery("");
 								input.current?.focus();
@@ -210,151 +387,274 @@ function ClipboardApp() {
 							<X size={16} />
 						</button>
 					)}
-				</div>
-				<nav aria-label="أدوات السجل">
-					<button aria-pressed={pinned} onClick={() => setPinned((value) => !value)}>
-						<Pin size={14} /> المثبّتة
-					</button>
-
-					<button
-						disabled={busy || (!snapshot?.status.enabled && !snapshot?.items.length)}
-						onClick={() =>
-							snapshot && setConfirmation({ revision: snapshot.status.revision, stop: false })
-						}
+					<BloomIconButton aria-label="Close Clipboard" onClick={() => void close()}>
+						<X size={17} />
+					</BloomIconButton>
+				</BloomSearchField>
+				<nav aria-label="History tools">
+					<BloomNavigationItem onClick={() => void openApps()}>
+						Apps <BloomShortcutBadge>Ctrl+1</BloomShortcutBadge>
+					</BloomNavigationItem>
+					<BloomNavigationItem aria-current="page" onClick={() => input.current?.focus()}>
+						Clipboard <BloomShortcutBadge>Ctrl+2</BloomShortcutBadge>
+					</BloomNavigationItem>
+					<span className="nav-divider" aria-hidden="true" />
+					{["All", "Text", "Images", "Links"].map((f) => (
+						<BloomNavigationItem
+							key={f}
+							aria-pressed={filter === f}
+							onClick={() => setFilter(f as ClipFilter)}
+						>
+							{f}
+						</BloomNavigationItem>
+					))}
+					<BloomNavigationItem aria-pressed={pinned} onClick={() => setPinned((value) => !value)}>
+						<Pin size={14} /> Pinned
+					</BloomNavigationItem>
+					<BloomIconButton
+						aria-label="Clipboard management"
+						aria-haspopup="menu"
+						aria-expanded={!!management}
+						onClick={(e) => setManagement(management ? null : e.currentTarget)}
 					>
-						<Trash2 size={14} /> مسح التاريخ
-					</button>
-					<button
-						disabled={busy || !snapshot?.status.enabled}
-						onClick={() =>
-							snapshot && setConfirmation({ revision: snapshot.status.revision, stop: true })
-						}
-					>
-						مسح وإيقاف المراقبة
-					</button>
+						<MoreHorizontal size={18} />
+					</BloomIconButton>
 				</nav>
+				<p className="privacy">
+					Sensitive history, including passwords. No automatic detection or uploads. Images save
+					only via Save As.
+				</p>
 				<div role="status" className="session-status">
 					{snapshot
-						? `${snapshot.status.enabled ? "المراقبة مفعّلة" : "المراقبة متوقفة — فعّلها من Settings → General"} · ${rows.length} نتيجة / ${snapshot.status.count}`
+						? `${snapshot.status.enabled ? "Monitoring on" : "Monitoring off — enable it in Settings → Clipboard"} · ${rows.length} results / ${snapshot.status.count}`
 						: error
-							? "السجل غير متاح"
-							: "جارٍ تحميل السجل…"}
+							? "History unavailable"
+							: "Loading history…"}
 				</div>
 				{(error || snapshot?.status.error) && (
 					<div className="error" role="alert">
 						{error || snapshot?.status.error}
-						<button onClick={() => void controller.current?.retry()}>إعادة المحاولة</button>
+						<BloomButton onClick={() => void controller.current?.retry()}>Retry</BloomButton>
 					</div>
 				)}
-				<div
-					id="clipboard-results"
-					ref={list}
-					tabIndex={0}
-					className="results"
-					role="listbox"
-					aria-label="النصوص المنسوخة"
-					aria-busy={busy}
-				>
-					{rows.map((row) => (
-						<div
-							role="presentation"
-							className={`clip-row ${selected === row.id ? "selected" : ""}`}
-							key={row.id}
+				<div className="clipboard-content">
+					<div
+						id="clipboard-results"
+						ref={list}
+						tabIndex={0}
+						className="results"
+						role="listbox"
+						aria-label="Clipboard items"
+						aria-busy={busy}
+					>
+						{rows.map((row) => (
+							<BloomClipboardCard
+								role="presentation"
+								className={`clip-row ${selected === row.id ? "selected" : ""}`}
+								key={row.id}
+							>
+								<button
+									type="button"
+									className="clip-text"
+									role="option"
+									id={`clip-${row.id}`}
+									aria-selected={selected === row.id}
+									onFocus={() => setSelectedId(row.id)}
+									onClick={() => setSelectedId(row.id)}
+									onDoubleClick={() => void act({ kind: "paste", id: row.id })}
+								>
+									{row.pinned && <Pin size={12} aria-label="Pinned" />}
+									{row.image ? (
+										<img
+											className="clip-thumbnail"
+											loading="lazy"
+											decoding="async"
+											src={row.image.thumbnail}
+											alt="Copied image"
+										/>
+									) : (
+										<bdi>{row.text.slice(0, 240)}</bdi>
+									)}
+									{row.image && (
+										<small>
+											{row.image.width} × {row.image.height} · {Math.round(row.image.bytes / 1024)}{" "}
+											KiB
+										</small>
+									)}
+									{row.timestamp && (
+										<time dateTime={new Date(row.timestamp).toISOString()}>
+											{new Date(row.timestamp).toLocaleTimeString("en", {
+												hour: "2-digit",
+												minute: "2-digit"
+											})}
+										</time>
+									)}
+								</button>
+								<div className="row-actions">
+									{row.image && (
+										<BloomIconButton
+											title="Save As · Ctrl+S"
+											aria-label="Save image as PNG"
+											disabled={busy}
+											onClick={() => void act({ kind: "save", id: row.id })}
+										>
+											<Download size={15} />
+										</BloomIconButton>
+									)}
+									<BloomIconButton
+										aria-label="Copy item"
+										title="Copy without paste · Ctrl+C"
+										disabled={busy}
+										onClick={() => void act({ kind: "copy", id: row.id })}
+									>
+										<Copy size={15} />
+									</BloomIconButton>
+									<BloomIconButton
+										aria-label={row.pinned ? "Unpin item" : "Pin item"}
+										aria-pressed={row.pinned}
+										disabled={busy}
+										onClick={(event) => {
+											event.stopPropagation();
+											void act({ kind: "pin", id: row.id });
+										}}
+									>
+										<Pin size={15} />
+									</BloomIconButton>
+									<BloomIconButton
+										aria-label="Preview item"
+										onClick={() => {
+											setSelectedId(row.id);
+											setPreview(true);
+										}}
+									>
+										<Eye size={15} />
+									</BloomIconButton>
+									<BloomIconButton
+										aria-label="Delete item"
+										disabled={busy}
+										onClick={() => void act({ kind: "delete", id: row.id })}
+									>
+										<Trash2 size={15} />
+									</BloomIconButton>
+								</div>
+							</BloomClipboardCard>
+						))}
+					</div>
+					{snapshot && !rows.length && (
+						<p className="empty">
+							{snapshot.items.length
+								? "No items match this search or filter."
+								: snapshot.status.enabled
+									? "History is empty. Copy text or an image to get started."
+									: "Monitoring is off. Enable it in Settings for this session."}
+						</p>
+					)}
+					{item && (
+						<BloomPreviewPanel
+							className={`preview ${preview ? "expanded" : ""}`}
+							aria-label="Selected item preview"
 						>
-							<button
-								type="button"
-								className="clip-text"
-								role="option"
-								id={`clip-${row.id}`}
-								aria-selected={selected === row.id}
-								onFocus={() => setSelectedId(row.id)}
-								onClick={() => setSelectedId(row.id)}
-								onDoubleClick={() => void act({ kind: "copy", id: row.id })}
-							>
-								{row.pinned && <Pin size={12} aria-label="مثبّت" />}
-								<bdi>{row.text.slice(0, 240)}</bdi>
-							</button>
-							<div className="row-actions">
+							<header>
+								<strong>
+									{preview ? "Preview" : item.image ? "Image details" : "Selected item"}
+								</strong>
 								<button
-									aria-label="نسخ النص"
-									title="نسخ وإغلاق"
-									disabled={busy}
-									onClick={() => void act({ kind: "copy", id: row.id })}
-								>
-									<Copy size={15} />
-								</button>
-								<button
-									aria-label={row.pinned ? "إلغاء تثبيت النص" : "تثبيت النص"}
-									aria-pressed={row.pinned}
-									disabled={busy}
-									onClick={(event) => {
-										event.stopPropagation();
-										void act({ kind: "pin", id: row.id });
-									}}
-								>
-									<Pin size={15} />
-								</button>
-								<button
-									aria-label="معاينة النص"
+									hidden={!preview}
+									aria-label="Close preview"
 									onClick={() => {
-										setSelectedId(row.id);
-										setPreview(true);
+										setPreview(false);
+										input.current?.focus();
 									}}
 								>
-									<Eye size={15} />
+									<X size={14} />
 								</button>
-								<button
-									aria-label="حذف النص"
+							</header>
+							<div className="preview-actions">
+								<BloomButton
 									disabled={busy}
-									onClick={() => void act({ kind: "delete", id: row.id })}
+									onClick={() => void act({ kind: "copy", id: item.id })}
 								>
-									<Trash2 size={15} />
-								</button>
+									Copy
+								</BloomButton>
+								<BloomButton
+									variant="primary"
+									disabled={busy}
+									onClick={() => void act({ kind: "paste", id: item.id })}
+								>
+									Paste
+								</BloomButton>
+								{item.image && (
+									<BloomButton
+										disabled={busy}
+										onClick={() => void act({ kind: "save", id: item.id })}
+									>
+										Save As…
+									</BloomButton>
+								)}
 							</div>
-						</div>
-					))}
+							{item.image && (
+								<p className="image-metadata">
+									{item.image.width} × {item.image.height} · {Math.round(item.image.bytes / 1024)}{" "}
+									KiB RGBA
+								</p>
+							)}
+
+							{item.image ? (
+								<img
+									className="clip-large-image"
+									decoding="async"
+									src={fullImage || item.image.thumbnail}
+									alt="Selected clipboard image"
+								/>
+							) : (
+								<pre tabIndex={0} dir="auto">
+									{item.text}
+								</pre>
+							)}
+						</BloomPreviewPanel>
+					)}
 				</div>
-				{snapshot && !rows.length && (
-					<p className="empty">
-						{snapshot.items.length
-							? "لا توجد نصوص مطابقة للبحث أو المرشح."
-							: snapshot.status.enabled
-								? "السجل فارغ. انسخ نصًا جديدًا لعرضه هنا."
-								: "المراقبة متوقفة. افتح الإعدادات لتفعيلها لهذه الجلسة."}
-					</p>
-				)}
-				{preview && item && (
-					<section className="preview" aria-label="معاينة النص">
-						<header>
-							<strong>معاينة</strong>
-							<button
-								aria-label="إغلاق المعاينة"
-								onClick={() => {
-									setPreview(false);
-									input.current?.focus();
-								}}
-							>
-								<X size={14} />
-							</button>
-						</header>
-						<pre tabIndex={0} dir="auto">
-							{item.text}
-						</pre>
-					</section>
-				)}
-				<footer>↑ ↓ اختيار · Enter نسخ وإغلاق · Shift+Enter معاينة · Escape رجوع</footer>
+				<footer>
+					Arrows Navigate · Enter Paste · Ctrl+C Copy · Space Image preview · Escape Back
+				</footer>
 			</div>
+			{management && confirmation === null && (
+				<BloomContextMenu
+					anchor={management}
+					title="Clipboard management"
+					close={(restore = true) => {
+						if (restore) management.focus();
+						setManagement(null);
+					}}
+					actions={[
+						{
+							label: "Clear history",
+							destructive: true,
+							disabled: busy || (!snapshot?.status.enabled && !snapshot?.items.length),
+							run: () =>
+								snapshot && setConfirmation({ revision: snapshot.status.revision, stop: false })
+						},
+						{
+							label: "Clear & stop monitoring",
+							destructive: true,
+							disabled: busy || !snapshot?.status.enabled,
+							run: () =>
+								snapshot && setConfirmation({ revision: snapshot.status.revision, stop: true })
+						}
+					]}
+				/>
+			)}
 			{toast !== null && snapshot?.status.canUndo && (
-				<div className="undo-toast" role="status">
-					<span>حُذف النص</span>
-					<button
+				<BloomToast className="undo-toast">
+					<span>Item deleted</span>
+					<BloomButton
 						ref={undoButton}
 						disabled={busy}
 						onClick={() => void act({ kind: "undo", id: toast })}
 					>
-						<Undo2 size={14} /> تراجع
-					</button>
-				</div>
+						<Undo2 size={14} /> Undo
+					</BloomButton>
+				</BloomToast>
 			)}
 			{confirmation !== null && (
 				<section
@@ -375,19 +675,20 @@ function ClipboardApp() {
 					}}
 				>
 					<h2 id="clear-title">
-						{confirmation.stop ? "مسح التاريخ وإيقاف المراقبة؟" : "مسح التاريخ؟"}
+						{confirmation.stop ? "Clear history and stop monitoring?" : "Clear history?"}
 					</h2>
 					<p id="clear-description">
-						يشمل ذلك النصوص المثبّتة والتراجع، ولا يمكن التراجع عنه. لن تتغير حافظة Windows الحالية.{" "}
+						This includes pinned items and Undo, and cannot be undone. The current Windows clipboard
+						stays unchanged.{" "}
 						{confirmation.stop
-							? "ستتوقف المراقبة ويُحفظ التوقف إن كنت تتذكر التفضيل."
-							: "ستبقى حالة المراقبة كما هي."}
+							? "Monitoring will stop. If remembering is enabled, the stopped state will be saved."
+							: "Monitoring stays unchanged."}
 					</p>
 					<div>
-						<button ref={cancelClear} disabled={busy} onClick={cancel}>
-							إلغاء
-						</button>
-						<button
+						<BloomButton ref={cancelClear} disabled={busy} onClick={cancel}>
+							Cancel
+						</BloomButton>
+						<BloomButton
 							disabled={busy}
 							onClick={() => {
 								void act({
@@ -397,8 +698,8 @@ function ClipboardApp() {
 								});
 							}}
 						>
-							{confirmation.stop ? "مسح وإيقاف" : "تأكيد مسح التاريخ"}
-						</button>
+							{confirmation.stop ? "Clear & stop" : "Confirm clear history"}
+						</BloomButton>
 					</div>
 				</section>
 			)}

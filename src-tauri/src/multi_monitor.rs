@@ -56,8 +56,14 @@ static NOTCH_EDGE_DWELLS: LazyLock<Mutex<HashMap<usize, DockEdgeDwell>>> =
     LazyLock::new(|| Mutex::new(HashMap::new()));
 
 pub fn reset_pending_edges() {
-    NOTCH_EDGE_DWELLS.lock().unwrap_or_else(|e| e.into_inner()).clear();
-    DOCK_EDGE_DWELLS.lock().unwrap_or_else(|e| e.into_inner()).clear();
+    NOTCH_EDGE_DWELLS
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .clear();
+    DOCK_EDGE_DWELLS
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .clear();
 }
 
 pub fn reset_edge_dwell(window_label: &str) {
@@ -988,8 +994,18 @@ mod tests {
 
     #[test]
     fn capture_transition_clears_pending_intent_on_every_display() {
-        super::NOTCH_EDGE_DWELLS.lock().unwrap().entry(2).or_default().update(true,true,1000,200);
-        super::DOCK_EDGE_DWELLS.lock().unwrap().entry(3).or_default().update(true,true,1000,100);
+        super::NOTCH_EDGE_DWELLS
+            .lock()
+            .unwrap()
+            .entry(2)
+            .or_default()
+            .update(true, true, 1000, 200);
+        super::DOCK_EDGE_DWELLS
+            .lock()
+            .unwrap()
+            .entry(3)
+            .or_default()
+            .update(true, true, 1000, 100);
         assert!(super::dock_edge_pending());
         super::reset_pending_edges();
         assert!(!super::dock_edge_pending());

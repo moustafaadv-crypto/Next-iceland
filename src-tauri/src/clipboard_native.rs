@@ -1,4 +1,8 @@
-//! Windows clipboard adapter. Unit tests never register, read or write a real clipboard.
+#[cfg(test)]
+pub fn write_pixels(_: &tauri::AppHandle, _: Vec<u8>, _: u32, _: u32) -> Result<(), &'static str> {
+    panic!("No clipboard writes in tests")
+}
+// Windows clipboard adapter. Unit tests never register, read or write a real clipboard.
 #[cfg(test)]
 pub struct Monitor;
 #[cfg(test)]
@@ -48,6 +52,80 @@ mod native {
         app.clipboard()
             .write_text(text)
             .map_err(|_| "Could not copy text. Try again.")
+    }
+    pub fn read_image(
+        _app: &tauri::AppHandle,
+    ) -> Result<Option<(Vec<u8>, u32, u32)>, &'static str> {
+        // Bound the native DIB before asking the existing clipboard codec to decode it.
+        unsafe {
+            let format = if IsClipboardFormatAvailable(17).is_ok() {
+                17
+            } else if IsClipboardFormatAvailable(8).is_ok() {
+                8
+            } else {
+                return Ok(None);
+            };
+            OpenClipboard(None).map_err(|_| "Clipboard is busy. Copy again to retry.")?;
+            struct Close;
+            impl Drop for Close {
+                fn drop(&mut self) {
+                    unsafe {
+                        let _ = CloseClipboard();
+                    }
+                }
+            }
+            let close = Close;
+            let data = GetClipboardData(format).map_err(|_| "Image unavailable.")?;
+            let global = HGLOBAL(data.0);
+            let size = GlobalSize(global);
+            if !(40..=crate::clipboard_image::MAX_DIB_BYTES).contains(&size) {
+                return Err("Image is too large; not recorded.");
+            }
+            let ptr = GlobalLock(global) as *const u8;
+            if ptr.is_null() {
+                return Err("Image unavailable.");
+            }
+            let header = std::slice::from_raw_parts(ptr, 40);
+            let width = i32::from_le_bytes(header[4..8].try_into().unwrap()).unsigned_abs();
+            let height = i32::from_le_bytes(header[8..12].try_into().unwrap()).unsigned_abs();
+            let _ = GlobalUnlock(global);
+            if width == 0
+                || height == 0
+                || width > crate::clipboard_image::MAX_DIMENSION
+                || height > crate::clipboard_image::MAX_DIMENSION
+                || u64::from(width) * u64::from(height) * 4
+                    > crate::clipboard::MAX_IMAGE_BYTES as u64
+            {
+                return Err("Image exceeds the 32 MiB decoded or dimension limit.");
+            }
+            // Decode the same bounded bytes while the clipboard is locked, so
+            // another application's replacement cannot race a second native read.
+            let ptr = GlobalLock(global) as *const u8;
+            if ptr.is_null() {
+                return Err("Image unavailable.");
+            }
+            let dib = std::slice::from_raw_parts(ptr, size).to_vec();
+            let _ = GlobalUnlock(global);
+            drop(close);
+            let (rgba, decoded_width, decoded_height) = crate::clipboard_bitmap::decode(&dib)?;
+            if decoded_width != width || decoded_height != height {
+                return Err("Invalid image dimensions.");
+            }
+            Ok(Some((rgba, width, height)))
+        }
+    }
+    pub fn write_pixels(
+        app: &tauri::AppHandle,
+        rgba: Vec<u8>,
+        width: u32,
+        height: u32,
+    ) -> Result<(), &'static str> {
+        if crate::clipboard_image::rgba_bytes(width, height)? != rgba.len() {
+            return Err("Invalid image pixels.");
+        }
+        app.clipboard()
+            .write_image(&tauri::image::Image::new_owned(rgba, width, height))
+            .map_err(|_| "Could not copy image.")
     }
     pub fn read_text() -> Result<Option<String>, &'static str> {
         unsafe {

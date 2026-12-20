@@ -15,6 +15,15 @@ static READY_GENERATION: AtomicU64 = AtomicU64::new(0);
 static GENERATION: AtomicU64 = AtomicU64::new(0);
 static CONFIGURED: AtomicBool = AtomicBool::new(false);
 static STOPPING: AtomicBool = AtomicBool::new(false);
+static SAVE_PENDING: AtomicBool = AtomicBool::new(false);
+struct SaveGuard;
+impl Drop for SaveGuard {
+    fn drop(&mut self) {
+        SAVE_PENDING.store(false, Ordering::Release);
+    }
+}
+static UNDO_TASK: Mutex<Option<tauri::async_runtime::JoinHandle<()>>> = Mutex::new(None);
+
 fn history() -> &'static Mutex<History> {
     HISTORY.get_or_init(|| Mutex::new(History::default()))
 }
@@ -41,14 +50,106 @@ fn publish(app: &AppHandle) {
     let _ = app.emit_to("clipboard", "clipboard-changed", status.clone());
     let _ = app.emit_to("settings", "clipboard-status", status);
 }
+// One coalescing metadata slot: no image bytes or unbounded tasks in the listener.
+#[cfg(not(test))]
+static CAPTURE_QUEUE: Mutex<(bool, Option<(u32, u64)>)> = Mutex::new((false, None));
 #[cfg(not(test))]
 pub fn capture(app: &AppHandle, sequence: u32) -> bool {
+    // Never wait on an explicit native copy/save commit from the listener thread.
+    // Reuse the existing bounded native retry timer for short lock contention.
+    let h = match history().try_lock() {
+        Ok(h) => h,
+        Err(std::sync::TryLockError::WouldBlock) => return true,
+        Err(std::sync::TryLockError::Poisoned(e)) => e.into_inner(),
+    };
+    if stopping() || !h.enabled || sequence == h.skip_sequence {
+        return false;
+    }
+    let epoch = h.capture_epoch;
+    drop(h);
+    let mut queue = CAPTURE_QUEUE.lock().unwrap_or_else(|e| e.into_inner());
+    queue.1 = Some((sequence, epoch));
+    if !queue.0 {
+        queue.0 = true;
+        let app = app.clone();
+        tauri::async_runtime::spawn_blocking(move || loop {
+            let next = {
+                let mut q = CAPTURE_QUEUE.lock().unwrap_or_else(|e| e.into_inner());
+                match q.1.take() {
+                    Some(v) => v,
+                    None => {
+                        q.0 = false;
+                        break;
+                    }
+                }
+            };
+            let _lane = crate::clipboard_image::PROCESSING
+                .lock()
+                .unwrap_or_else(|e| e.into_inner());
+            for attempt in 0..=3 {
+                if !capture_once(&app, next.0, next.1) || attempt == 3 {
+                    break;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(60));
+            }
+        });
+    }
+    false // Busy retries belong to the finite worker, never block the listener.
+}
+#[cfg(not(test))]
+fn capture_once(app: &AppHandle, sequence: u32, epoch: u64) -> bool {
+    let h = history().lock().unwrap_or_else(|e| e.into_inner());
+    if stopping()
+        || !h.accepts_capture(epoch)
+        || sequence == h.skip_sequence
+        || clipboard_native::sequence() != sequence
+    {
+        return false;
+    }
+    let images = h.image_capture;
+    drop(h);
+    // No HISTORY/PANEL lock during codec work. Consent epochs reject late results.
+    let result = if images {
+        match clipboard_native::read_image(app) {
+            Ok(Some((rgba, w, height))) => {
+                crate::clipboard_image::prepare(rgba, w, height).map(Some)
+            }
+            Ok(None) => Ok(None),
+            Err(e) => Err(e),
+        }
+    } else {
+        Ok(None)
+    };
+    let text = if matches!(result, Ok(None)) {
+        Some(clipboard_native::read_text())
+    } else {
+        None
+    };
     let mut h = history().lock().unwrap_or_else(|e| e.into_inner());
-    if stopping() {
+    if stopping()
+        || !h.accepts_capture(epoch)
+        || clipboard_native::sequence() != sequence
+        || sequence == h.skip_sequence
+    {
         return false;
     }
     let before = h.revision;
-    let retry = h.update(sequence, clipboard_native::read_text);
+    let retry = match result {
+        Ok(Some((data, info))) if h.enabled && h.image_capture => {
+            if let Err(e) = h.capture_prepared_image(data, info) {
+                h.error = Some(e);
+                h.changed();
+            }
+            false
+        }
+        Ok(Some(_)) => false,
+        Ok(None) => h.update(sequence, || text.unwrap()),
+        Err(e) => {
+            h.error = Some(e);
+            h.changed();
+            e == "Clipboard is busy. Copy again to retry."
+        }
+    };
     let changed = h.revision != before;
     drop(h);
     if changed {
@@ -99,6 +200,7 @@ fn save_preference(app: &AppHandle, enabled: bool, remember: bool) -> Result<(),
 }
 // Called once after the existing settings cache is loaded; no renderer is created.
 pub fn initialize(app: AppHandle) {
+    crate::clipboard_paste::initialize();
     let prefs = crate::state::SETTINGS_CACHE
         .get()
         .and_then(|c| {
@@ -242,6 +344,8 @@ pub fn clipboard_snapshot(window: WebviewWindow, generation: u64) -> Result<Snap
 #[serde(tag = "kind", rename_all = "camelCase", deny_unknown_fields)]
 pub enum Action {
     Copy { id: u64 },
+    Paste { id: u64 },
+    Save { id: u64 },
     Pin { id: u64 },
     Delete { id: u64 },
     Undo { id: u64 },
@@ -258,6 +362,52 @@ pub fn clipboard_action(
 ) -> Result<Snapshot, String> {
     let _panel = PANEL.lock().map_err(|_| "Clipboard window unavailable.")?;
     session(&window, generation)?;
+    if let Action::Save { id } = action {
+        if SAVE_PENDING.swap(true, Ordering::AcqRel) {
+            return Err("A Save As dialog is already open.".into());
+        }
+        let _save = SaveGuard;
+        drop(_panel);
+        let image = history()
+            .lock()
+            .map_err(|_| "Clipboard unavailable.")?
+            .image_data(id)?;
+        // Native dialog is explicitly user invoked; no path is supplied by the renderer.
+        use tauri_plugin_dialog::DialogExt;
+        if let Some(path) = app
+            .dialog()
+            .file()
+            .set_parent(&window)
+            .set_title("Save clipboard image")
+            .set_file_name("Clipboard.png")
+            .add_filter("PNG", &["png"])
+            .blocking_save_file()
+        {
+            session(&window, generation)?;
+            let path = path.into_path().map_err(|_| "Invalid image destination.")?;
+            // Stored PNG is already bounded and lossless; no decode or extra full image.
+            let save_guard = history().lock().map_err(|_| "Clipboard unavailable.")?;
+            save_guard.image_data(id)?;
+            crate::utils::atomic_write_file(&path, image.png.as_slice())
+                .map_err(|_| "Could not save image.")?;
+            drop(save_guard);
+        }
+
+        session(&window, generation)?;
+        return Ok(history()
+            .lock()
+            .map_err(|_| "Clipboard unavailable.")?
+            .snapshot());
+    }
+    let _lane = if matches!(action, Action::Copy { .. } | Action::Paste { .. }) {
+        Some(
+            crate::clipboard_image::PROCESSING
+                .try_lock()
+                .map_err(|_| "Image processing is busy. Try this action again.")?,
+        )
+    } else {
+        None
+    };
     // Same lock order as enable/disable; no mutation can cross a clear/disable.
     let mut monitor = MONITOR
         .lock()
@@ -266,12 +416,55 @@ pub fn clipboard_action(
         .lock()
         .map_err(|_| "Clipboard history unavailable.")?;
     match action {
-        Action::Copy { id } => {
-            h.copy(id, |text| clipboard_native::write_text(&app, text))?;
+        Action::Copy { id } | Action::Paste { id } => {
+            if let Ok(image) = h.image_data(id) {
+                let epoch = h.capture_epoch;
+                drop(h);
+                drop(monitor);
+                let pixels = crate::clipboard_image::decode(&image)?;
+                monitor = MONITOR
+                    .lock()
+                    .map_err(|_| "Clipboard service unavailable.")?;
+                h = history().lock().map_err(|_| "Clipboard unavailable.")?;
+                session(&window, generation)?;
+                if h.capture_epoch != epoch || h.image_data(id).is_err() {
+                    return Err(
+                        "Image changed or monitoring stopped. Copy again explicitly.".into(),
+                    );
+                }
+                clipboard_native::write_pixels(&app, pixels, image.info.width, image.info.height)?;
+            } else {
+                h.copy(id, |text| clipboard_native::write_text(&app, text))?;
+            }
             h.skip_sequence = clipboard_native::sequence();
+            h.error = None;
+            if matches!(action, Action::Paste { .. }) {
+                h.error=match crate::clipboard_paste::paste(&window,h.image_data(id).is_ok()) {
+                    crate::clipboard_paste::PasteOutcome::Requested=>None, // Delivery request, never proof of insertion.
+                    crate::clipboard_paste::PasteOutcome::CopyOnly=>Some("Copied only: destination, focus, desktop or released keys could not be verified. Paste manually if appropriate."),
+                    crate::clipboard_paste::PasteOutcome::Uncertain=>Some("Paste delivery is uncertain. Content is copied; no retry was attempted. Check the destination before pasting manually."),
+                };
+            }
+            h.changed();
         }
+        Action::Save { .. } => unreachable!(),
         Action::Pin { id } => h.pin(id)?,
-        Action::Delete { id } => h.delete(id)?,
+        Action::Delete { id } => {
+            h.delete(id)?;
+            let token = h.status().undo_id.unwrap();
+            let owner = app.clone();
+            let task = tauri::async_runtime::spawn(async move {
+                tokio::time::sleep(crate::clipboard::UNDO_DURATION).await;
+                let mut history = history().lock().unwrap_or_else(|e| e.into_inner());
+                history.dismiss_undo(token);
+                drop(history);
+                publish(&owner);
+            });
+            let mut previous = UNDO_TASK.lock().unwrap_or_else(|e| e.into_inner());
+            if let Some(old) = previous.replace(task) {
+                old.abort();
+            }
+        }
         Action::Undo { id } => h.undo(id)?,
         Action::DismissUndo { id } => h.dismiss_undo(id),
         Action::Clear {
@@ -314,6 +507,7 @@ pub fn clipboard_open(app: AppHandle, window: WebviewWindow) -> Result<(), Strin
     if !can_open_panel(window.label()) || stopping() {
         return Err("Clipboard operation unavailable.".into());
     }
+    crate::clipboard_paste::capture();
     open_panel(&app)
 }
 fn can_open_panel(label: &str) -> bool {
@@ -339,6 +533,13 @@ fn open_panel_serialized<T>(
     }
 }
 fn open_panel(app: &AppHandle) -> Result<(), String> {
+    if READY_GENERATION.load(Ordering::Acquire) != 0 {
+        if let Some(panel) = app.get_webview_window("clipboard") {
+            if crate::clipboard_paste::off_desktop(&panel)? {
+                close(app, GENERATION.load(Ordering::Acquire))?;
+            }
+        }
+    }
     open_panel_serialized(
         &PANEL,
         stopping,
@@ -351,6 +552,11 @@ fn open_panel(app: &AppHandle) -> Result<(), String> {
             })
         },
         |panel| {
+            if !crate::clipboard_paste::may_open() {
+                return Err("Foreground context changed. Open Clipboard again.".into());
+            }
+            crate::clipboard_paste::place(&panel)?;
+            let _ = panel.emit("clipboard-opened", GENERATION.load(Ordering::Acquire));
             panel.show().map_err(|_| "Could not show Clipboard.")?;
             panel
                 .set_focus()
@@ -385,6 +591,11 @@ fn open_panel(app: &AppHandle) -> Result<(), String> {
                 .map_err(|_| "Could not create Clipboard window.")?;
             let owner = app.clone();
             panel.on_window_event(move |event| {
+                if matches!(event, tauri::WindowEvent::Focused(false))
+                    && generation == GENERATION.load(Ordering::Acquire)
+                {
+                    crate::clipboard_paste::invalidate();
+                }
                 if let tauri::WindowEvent::CloseRequested { api, .. } = event {
                     api.prevent_close();
                     let owner = owner.clone();
@@ -434,7 +645,13 @@ pub fn clipboard_close(
 pub fn clipboard_ready(window: WebviewWindow, generation: u64) -> Result<(), String> {
     let _panel = PANEL.lock().map_err(|_| "Clipboard window unavailable.")?;
     session(&window, generation)?;
-    window.center().map_err(|_| "Could not place Clipboard.")?;
+    if !crate::clipboard_paste::may_open() {
+        READY_GENERATION.store(0, Ordering::Release);
+        GENERATION.fetch_add(1, Ordering::AcqRel);
+        let _ = window.destroy();
+        return Err("Foreground context changed. Open Clipboard again.".into());
+    }
+    crate::clipboard_paste::place(&window)?;
     READY_GENERATION.store(generation, Ordering::Release);
     window.show().map_err(|_| "Could not show Clipboard.")?;
     window
@@ -472,11 +689,14 @@ pub fn allowed(label: &str, command: &str) -> bool {
         return matches!(
             command,
             "clipboard_theme"
+                | "frost_material"
                 | "get_system_accent_color"
                 | "clipboard_snapshot"
                 | "clipboard_action"
                 | "clipboard_close"
                 | "clipboard_ready"
+                | "clipboard_image"
+                | "clipboard_open_launcher"
                 | "plugin:event|listen"
                 | "plugin:event|unlisten"
         );
@@ -489,7 +709,16 @@ pub fn allowed(label: &str, command: &str) -> bool {
     }
     if command.starts_with("clipboard_") {
         return label == "settings"
-            && matches!(command, "clipboard_status" | "clipboard_configure");
+            && matches!(
+                command,
+                "clipboard_status"
+                    | "clipboard_configure"
+                    | "clipboard_images_configure"
+                    | "clipboard_hotkey_status"
+                    | "clipboard_hotkey_configure"
+                    | "clipboard_paste_status"
+                    | "clipboard_paste_configure"
+            );
     }
     true
 }
@@ -685,4 +914,53 @@ mod tests {
         h.update(1, clipboard_native::read_text);
         assert!(h.snapshot().items.is_empty());
     }
+}
+
+#[tauri::command(async)]
+pub fn clipboard_images_configure(
+    app: AppHandle,
+    window: WebviewWindow,
+    enabled: bool,
+) -> Result<Status, String> {
+    authorize(&window, "settings")?;
+    let mut h = history().lock().map_err(|_| "Clipboard unavailable.")?;
+    h.configure_images(enabled);
+    let status = h.status();
+    drop(h);
+    publish(&app);
+    Ok(status)
+}
+#[tauri::command(async)]
+pub fn clipboard_image(window: WebviewWindow, generation: u64, id: u64) -> Result<String, String> {
+    let _lane = crate::clipboard_image::PROCESSING
+        .try_lock()
+        .map_err(|_| "Image processing is busy. Retry preview.")?;
+    session(&window, generation)?;
+    let data = history()
+        .lock()
+        .map_err(|_| "Clipboard unavailable.")?
+        .image_data(id)?;
+    use base64::Engine;
+    let encoded = base64::engine::general_purpose::STANDARD.encode(data.png.as_slice());
+    session(&window, generation)?;
+    history()
+        .lock()
+        .map_err(|_| "Clipboard unavailable.")?
+        .image_data(id)?;
+    Ok(format!("data:image/png;base64,{encoded}"))
+}
+
+pub fn open_from_hotkey(app: &AppHandle) -> Result<(), String> {
+    open_panel(app)
+}
+
+#[tauri::command(async)]
+pub fn clipboard_open_launcher(
+    app: AppHandle,
+    window: WebviewWindow,
+    generation: u64,
+) -> Result<(), String> {
+    session(&window, generation)?;
+    close(&app, generation)?;
+    crate::launcher_window::open_from_clipboard()
 }

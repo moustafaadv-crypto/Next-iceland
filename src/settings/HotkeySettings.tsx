@@ -13,6 +13,7 @@ import {
 } from "./hotkeyStatus";
 import type { HotkeyConfig, HotkeyStatus } from "./hotkeyStatus";
 import "./HotkeySettings.css";
+import { UsageSettings } from "./UsageSettings";
 
 export function HotkeySettings() {
 	const [status, setStatus] = useState<HotkeyStatus | null>(null);
@@ -187,6 +188,7 @@ export function HotkeySettings() {
 					</details>
 				</div>
 			</div>
+			<UsageSettings />
 		</>
 	);
 }

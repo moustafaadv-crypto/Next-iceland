@@ -1,4 +1,5 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+mod clipboard_image;
 
 mod activation;
 mod app_launch;
@@ -7,12 +8,16 @@ mod bluetooth;
 mod buds;
 mod catalog_scan;
 mod clipboard;
+mod clipboard_bitmap;
+mod clipboard_hotkey;
 mod clipboard_native;
-mod clipboard_service;
+mod clipboard_paste;
 mod clipboard_preferences;
+mod clipboard_service;
 mod commands;
 mod diagnostics;
 mod dock_extras;
+mod frost;
 mod hotkey;
 mod hotkey_service;
 mod jack;
@@ -21,6 +26,8 @@ mod launcher_ipc;
 mod launcher_launch;
 mod launcher_lifecycle;
 mod launcher_native;
+mod launcher_pins;
+mod launcher_usage;
 mod launcher_window;
 mod multi_monitor;
 mod runtime_identity;
@@ -113,7 +120,15 @@ fn main() {
             clipboard_service::handle(
                 invoke,
                 tauri::generate_handler![
+                    frost::frost_material,
                     clipboard_service::clipboard_status,
+                    clipboard_paste::clipboard_paste_status,
+                    clipboard_paste::clipboard_paste_configure,
+                    clipboard_hotkey::clipboard_hotkey_status,
+                    clipboard_hotkey::clipboard_hotkey_configure,
+                    clipboard_service::clipboard_image,
+                    clipboard_service::clipboard_open_launcher,
+                    clipboard_service::clipboard_images_configure,
                     clipboard_service::clipboard_theme,
                     clipboard_service::launcher_open_clipboard,
                     clipboard_service::clipboard_configure,
@@ -124,6 +139,11 @@ fn main() {
                     clipboard_service::clipboard_ready,
                     launcher_catalog::launcher_catalog_snapshot,
                     launcher_catalog::launcher_catalog_icons,
+                    launcher_pins::launcher_pins_snapshot,
+                    launcher_pins::launcher_pins_mutate,
+                    launcher_usage::launcher_usage_snapshot,
+                    launcher_usage::launcher_usage_settings_snapshot,
+                    launcher_usage::launcher_usage_configure,
                     launcher_launch::launcher_launch_selected,
                     launcher_window::launcher_shell_ready,
                     launcher_window::launcher_shell_dismiss,

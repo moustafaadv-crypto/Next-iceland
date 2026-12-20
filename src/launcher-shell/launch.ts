@@ -24,14 +24,14 @@ const retryable = new Set([
 	"os_request_failed"
 ]);
 const messages: Record<string, string> = {
-	invalid_selection: "اختيار غير صالح. اختر تطبيقًا من النتائج.",
-	unavailable: "التطبيق لم يعد متاحًا. حدّث القائمة ثم أعد المحاولة.",
-	access_denied: "رفض Windows الوصول للتطبيق. راجع صلاحياته ثم أعد المحاولة.",
-	os_request_failed: "لم يقبل Windows طلب التشغيل. يمكنك إعادة المحاولة.",
-	unauthorized: "طلب التشغيل غير مسموح من هذه النافذة.",
-	session_closed: "انتهت جلسة البحث. أعد فتحها بالاختصار.",
-	busy: "يوجد طلب تشغيل جارٍ بالفعل. أعد فتح البحث إذا لم يُغلق.",
-	duplicate_request: "تم إرسال الطلب بالفعل. أعد فتح البحث للمحاولة من جديد."
+	invalid_selection: "Invalid selection. Choose an application.",
+	unavailable: "Application unavailable. Refresh the catalog and try again.",
+	access_denied: "Windows denied access. Check application permissions and retry.",
+	os_request_failed: "Windows did not accept the launch request. You can retry.",
+	unauthorized: "This window is not authorized to launch applications.",
+	session_closed: "This Launcher session has closed. Reopen it with your shortcut.",
+	busy: "A launch is already in progress. Reopen Launcher if needed.",
+	duplicate_request: "This request was already submitted. Reopen Launcher to try again."
 };
 /** No timers or native imports: actual UI execution flow with mocked IPC tests. */
 export class LaunchController {
@@ -110,7 +110,7 @@ export class LaunchController {
 		)
 			return;
 		const app = this.selected();
-		if (!app || !/^app-[0-9a-f]{16}$/.test(app.id)) return;
+		if (!app || !/^(?:app-[0-9a-f]{16}|pin-[0-9a-f]{32}|use-[0-9a-f]{32})$/.test(app.id)) return;
 		const started = this.now();
 		this.lastId = app.id;
 		this.lastSubmit = started;
@@ -119,7 +119,7 @@ export class LaunchController {
 		this.state = {
 			...this.state,
 			phase: "pending",
-			message: `جاري إرسال طلب فتح ${app.name}…`,
+			message: `Opening ${app.name}…`,
 			retry: false
 		};
 		this.publish();
@@ -142,7 +142,7 @@ export class LaunchController {
 			this.state = {
 				...this.state,
 				phase: "accepted",
-				message: "قبل Windows طلب التشغيل؛ جاري إغلاق البحث…",
+				message: "Windows accepted the launch request. Closing Launcher…",
 				retry: false,
 				metrics: {
 					...this.state.metrics,
@@ -166,7 +166,7 @@ export class LaunchController {
 				retry,
 				message:
 					(code && messages[code]) ||
-					"تعذر تأكيد نتيجة الطلب. أعد فتح البحث بدل تكرار التشغيل في نفس الجلسة.",
+					"The launch result could not be confirmed. Reopen Launcher before trying again.",
 				metrics: {
 					...this.state.metrics,
 					ipcToReplyMs: handling - ipcStarted,

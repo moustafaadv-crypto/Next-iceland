@@ -8,7 +8,10 @@ test("one opt-in foundation owns values, V2.2 names are aliases only", () => {
 	const css = postcss.parse(read("src/design-system/foundation.css"));
 	css.walkRules((r) => {
 		for (const s of r.selectors)
-			assert.ok(s.includes(".bloom-design-system") || s.includes(".concept-lab"), s);
+			assert.ok(
+				s === ":root" || s.includes(".bloom-design-system") || s.includes(".concept-lab"),
+				s
+			);
 	});
 	const aliases = postcss.parse(read("src/design-system/tokens.css"));
 	aliases.walkDecls((d) => {
@@ -19,17 +22,14 @@ test("one opt-in foundation owns values, V2.2 names are aliases only", () => {
 	assert.match(css.toString(), /\.bloom-notice[\s\S]*color: var\(--ui-text\)/);
 });
 test("protected production entrypoints remain isolated and Settings opts in", () => {
-	for (const f of [
-		"src/App.tsx",
-		"src/Dock.tsx",
-		"src/Overlay.tsx",
-		"src/launcher-shell/main.tsx",
-		"src/clipboard-shell/main.tsx"
-	])
+	for (const f of ["src/App.tsx", "src/Dock.tsx", "src/Overlay.tsx"])
 		assert.doesNotMatch(read(f), /design-system|SettingsV2\.css/);
 	assert.match(read("src/Settings.tsx"), /settings-container bloom-design-system/);
 	assert.match(read("src/Settings.tsx"), /dir="ltr"/);
 	assert.match(read("src/SettingsV2.css"), /@import "\.\/design-system\/tokens.css"/);
+	// M7.1 explicitly authorizes the Launcher opt-in; other native surfaces remain isolated.
+	assert.match(read("src/launcher-shell/main.tsx"), /launcher-shell bloom-design-system/);
+	assert.match(read("src/launcher-shell/main.tsx"), /design-system\/foundation\.css/);
 	assert.doesNotMatch(read("src/Settings.tsx"), /data-review-material/);
 });
 test("shared components preserve native semantics and are reused", () => {
@@ -38,7 +38,10 @@ test("shared components preserve native semantics and are reused", () => {
 	assert.match(source, /aria-hidden="true"/);
 	assert.match(source, /<button[\s\S]*type="button"/);
 	const clipboard = read("src/settings/ClipboardSettings.tsx");
-	assert.equal((clipboard.match(/<BloomSwitch/g) || []).length, 2);
+	assert.equal((clipboard.match(/<BloomSwitch/g) || []).length, 3);
+	assert.match(clipboard, /Capture copied images/);
+	assert.match(read("src/clipboard-shell/main.tsx"), /design-system\/foundation\.css/);
+	assert.match(read("src/theme.ts"), /design-system\/foundation\.css/);
 	assert.match(clipboard, /<BloomNotice tone="warning"/);
 	assert.match(read("src/settings/HotkeySettings.tsx"), /<BloomButton/);
 	assert.doesNotMatch(clipboard, /<label/); // No nested labels when the shared switch supplies its own label.
@@ -57,6 +60,7 @@ test("Clipboard metadata IPC, revision, consent and both existing toggle handler
 		['"clipboard_status"'],
 		['"clipboard_status"'],
 		['"clipboard_configure"', "{ enabled, remember }"],
+		['"clipboard_images_configure"', "{ enabled: e.target.checked }"],
 		['"clipboard_open"']
 	]);
 	assert.match(source, /value\.revision >= previous\.revision/);

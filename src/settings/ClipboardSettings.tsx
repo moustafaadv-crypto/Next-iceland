@@ -1,3 +1,6 @@
+import { ClipboardPasteSettings } from "./ClipboardPasteSettings";
+import { trackSettingsSave } from "./pendingSaves";
+import { ClipboardShortcutSettings } from "./ClipboardShortcutSettings";
 import { useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
@@ -60,8 +63,8 @@ export function ClipboardSettings() {
 		>
 			<h2 className="clipboard-section-heading">Monitoring</h2>
 			<p>
-				Text history is temporary and lasts only for this session. It is never saved to disk or sent
-				over the network.
+				Clipboard history is temporary and lasts only for this session. It is never saved to disk or
+				sent over the network.
 			</p>
 			<div id="clipboard-warning">
 				<BloomNotice tone="warning">
@@ -109,6 +112,35 @@ export function ClipboardSettings() {
 				When enabled, Bloom Next restores your current monitoring state after restart. Stopping
 				monitoring clears session history and remembers monitoring as off.
 			</p>
+			<div className="setting-item">
+				<span className="setting-info">
+					<span className="setting-label">Capture copied images</span>
+					<span className="setting-desc">
+						Optional for this session. Lossless images stay in memory: up to 32 MiB decoded each,
+						including 3840 × 2160 screenshots; 34 MiB stored per image and 96 MiB stored history.
+						Monitoring must also be enabled.
+					</span>
+				</span>
+				<BloomSwitch
+					aria-label="Capture copied images"
+					checked={status?.imageCapture ?? false}
+					disabled={busy || !status}
+					onChange={async (e) => {
+						setBusy(true);
+						try {
+							apply(
+								await trackSettingsSave(
+									invoke<Status>("clipboard_images_configure", { enabled: e.target.checked })
+								)
+							);
+						} catch {
+							setError("Could not change image capture.");
+						} finally {
+							if (alive.current) setBusy(false);
+						}
+					}}
+				/>
+			</div>
 			<h2 className="clipboard-section-heading">Clipboard history</h2>
 			<p role="status" aria-live="polite" aria-atomic="true">
 				{status
@@ -134,6 +166,8 @@ export function ClipboardSettings() {
 					</BloomButton>
 				</BloomNotice>
 			)}
+			<ClipboardPasteSettings />
+			<ClipboardShortcutSettings />
 		</section>
 	);
 }

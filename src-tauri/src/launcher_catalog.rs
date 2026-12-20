@@ -92,6 +92,22 @@ pub(crate) fn resolve_launch_id(id: &str) -> crate::app_launch::Result<String> {
         .resolve(&apps, id)
         .ok_or_else(|| LaunchError::new(Code::Unavailable))
 }
+/// Reuse the shared catalog only: never trigger a second enumeration for pins.
+pub(crate) fn current_apps() -> Result<Vec<AppInfo>, String> {
+    crate::state::INSTALLED_APPS_CACHE
+        .get_or_init(|| Mutex::new(vec![]))
+        .lock()
+        .map(|apps| apps.clone())
+        .map_err(|_| "Application catalog is unavailable.".into())
+}
+pub(crate) fn id_for_path(path: &str) -> Option<String> {
+    IDENTITIES
+        .lock()
+        .ok()?
+        .paths
+        .get(&path.to_lowercase())
+        .cloned()
+}
 fn view(report: &Report, apps: &[AppInfo], identities: &mut Identities) -> Snapshot {
     Snapshot {
         revision: report.revision,
@@ -169,6 +185,9 @@ fn snapshot(refresh: bool) -> Result<Snapshot, String> {
         ),
     );
     Ok(snapshot)
+}
+pub(crate) fn settings_snapshot(refresh: bool) -> Result<Snapshot, String> {
+    snapshot(refresh)
 }
 
 #[cfg(not(test))]

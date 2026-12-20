@@ -3,6 +3,8 @@ use std::collections::{BTreeMap, HashMap};
 
 pub const ENABLED_KEY: &str = "bloom-launcher-enabled";
 pub const SHORTCUT_KEY: &str = "bloom-launcher-shortcut";
+// Reserve 0x8000..0xbfff for Clipboard on the same owner thread.
+pub const MAX_LAUNCHER_HOTKEY_ID: i32 = 0x7fff;
 pub const DEFAULT_SHORTCUT: &str = "Ctrl+Shift+Space";
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -245,7 +247,7 @@ impl Engine {
         } else if desired.enabled {
             // Never reuse ids: queued WM_HOTKEY from an old binding stays stale,
             // even after disabling and re-enabling exactly the same chord.
-            if self.next_id >= 0xbfff {
+            if self.next_id >= MAX_LAUNCHER_HOTKEY_ID {
                 return Err("Registration identifiers exhausted; restart Bloom Next.".into());
             }
             self.next_id += 1;

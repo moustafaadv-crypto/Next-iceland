@@ -39,7 +39,9 @@ impl Request {
             || request.generation > 9_007_199_254_740_991
             || request.request_id == 0
             || request.request_id > 9_007_199_254_740_991
-            || !valid_id(&request.id)
+            || !(valid_id(&request.id)
+                || crate::launcher_pins::valid_key(&request.id)
+                || crate::launcher_usage::valid_key(&request.id))
         {
             return Err(LaunchError::new(Code::InvalidSelection));
         }
@@ -201,6 +203,7 @@ fn completion(result: &Result<Acceptance>) -> Option<bool> {
 
 #[tauri::command]
 pub async fn launcher_launch_selected(
+    app: tauri::AppHandle,
     window: tauri::WebviewWindow,
     request: serde_json::Value,
 ) -> Result<Acceptance> {
@@ -211,33 +214,66 @@ pub async fn launcher_launch_selected(
     let request = Request::parse(request)?;
     let (coordinator, lease) = crate::launcher_window::reserve_launch(&window, &request)?;
     let task = coordinator.clone();
+    let usage_app = app.clone();
     let work = request.clone();
     let result = tauri::async_runtime::spawn_blocking(move || {
         let _lease = lease;
-        let path = crate::launcher_catalog::resolve_launch_id(&work.id)?;
+        let pinned = crate::launcher_pins::valid_key(&work.id);
+        let resolve_current = || {
+            if pinned {
+                crate::launcher_pins::resolve_launch(&app, &work.id)
+            } else if crate::launcher_usage::valid_key(&work.id) {
+                crate::launcher_usage::resolve_launch(&app, &work.id)
+            } else {
+                crate::launcher_catalog::resolve_launch_id(&work.id)
+            }
+        };
+        let path = resolve_current()?;
+        let usage_ticket = crate::launcher_usage::prepare_launch(&app, &path);
         let target = catalog_target(&path)?;
         let mut os_started = None;
-        crate::app_launch::checked(&target, || {
+        let commit = || {
             // Recheck catalog membership after potentially slow target resolution.
-            if crate::launcher_catalog::resolve_launch_id(&work.id)?.to_lowercase()
-                != path.to_lowercase()
-            {
+            if resolve_current()?.to_lowercase() != path.to_lowercase() {
                 return Err(LaunchError::new(Code::Unavailable));
             }
             task.commit_launch(&work)?;
             os_started = Some(Instant::now());
             Ok(())
-        })?;
-        Ok(Acceptance {
-            status: "accepted",
-            request_id: work.request_id,
-            os_request_us: os_started
-                .map(|time| time.elapsed().as_micros())
-                .unwrap_or(0),
-        })
+        };
+        let actual_target = if pinned || crate::launcher_usage::valid_key(&work.id) {
+            crate::app_launch::checked_exact_observed(&target, commit)?
+        } else {
+            crate::app_launch::checked_observed(&target, commit)?
+        };
+        Ok((
+            Acceptance {
+                status: "accepted",
+                request_id: work.request_id,
+                os_request_us: os_started
+                    .map(|time| time.elapsed().as_micros())
+                    .unwrap_or(0),
+            },
+            usage_ticket,
+            actual_target,
+        ))
     })
     .await
     .unwrap_or_else(|_| Err(LaunchError::new(Code::OutcomeUnknown)));
+    // Only a completed, accepted native outcome reaches the recorder. A failed
+    // worker/unknown outcome cannot write history, and storage errors never retry launch.
+    let result = match result {
+        Ok((accepted, ticket, target)) => {
+            if let Some(ticket) = ticket {
+                let _ = tauri::async_runtime::spawn_blocking(move || {
+                    crate::launcher_usage::record_result(&usage_app, ticket, &Ok(target))
+                })
+                .await;
+            }
+            Ok(accepted)
+        }
+        Err(error) => Err(error),
+    };
     crate::diagnostics::record("launcher_launch_result",&format!("generation={} request_id={} accepted={} ipc_elapsed_us={} os_request_us={:?} error={:?}",request.generation,request.request_id,result.is_ok(),started.elapsed().as_micros(),result.as_ref().ok().map(|value|value.os_request_us),result.as_ref().err().map(|value|value.code)));
     // Generation/token checking and success dismissal are backend-owned. A late
     // completion cannot close a newer shell, even if its WebView missed a reply.
@@ -342,6 +378,26 @@ mod tests {
             serde_json::json!({"generation":7,"requestId":1,"id":"app-0000000000000001"})
         )
         .is_ok());
+    }
+    #[test]
+    fn durable_pin_handles_share_the_existing_generation_and_single_flight_gate() {
+        let value = serde_json::json!({"generation":7,"requestId":1,"id":"pin-00000000000000000000000000000001"});
+        let request = Request::parse(value).unwrap();
+        let mut gate = Gate::default();
+        assert_eq!(
+            gate.reserve("launcher", 8, true, &request)
+                .unwrap_err()
+                .code,
+            Code::SessionClosed
+        );
+        gate.reserve("launcher", 7, true, &request).unwrap();
+        assert_eq!(
+            gate.reserve("launcher", 7, true, &request)
+                .unwrap_err()
+                .code,
+            Code::DuplicateRequest
+        );
+        assert!(!valid_id(&request.id)); // Pin handles must never be accepted as catalog/icon ids.
     }
     #[test]
     fn unauthorized_and_old_sessions_never_reserve_execution() {

@@ -1,5 +1,5 @@
 use std::sync::atomic::Ordering;
-use tauri::{AppHandle, Emitter, Manager, Window};
+use tauri::{AppHandle, Emitter, Manager, WebviewWindow, Window};
 use windows::core::Interface;
 use windows::Win32::Foundation::{HWND, LPARAM};
 use windows::Win32::UI::WindowsAndMessaging::EnumWindows;
@@ -732,7 +732,7 @@ fn toggle_start_menu() {
 }
 
 #[tauri::command]
-pub async fn open_app(app: AppHandle, app_name: String) {
+pub async fn open_app(app: AppHandle, window: WebviewWindow, app_name: String) {
     if app_name == "start" {
         toggle_start_menu();
         return;
@@ -743,7 +743,8 @@ pub async fn open_app(app: AppHandle, app_name: String) {
         return;
     }
 
-    tauri::async_runtime::spawn_blocking(move || launch_path(&app_name));
+    let eligible = crate::launcher_usage::dock_source(window.label());
+    tauri::async_runtime::spawn_blocking(move || launch_path_with_usage(&app, &app_name, eligible));
 }
 
 fn is_bloom_launch_target(target: &str, identifier: &str) -> bool {
@@ -761,13 +762,19 @@ fn is_bloom_launch_target(target: &str, identifier: &str) -> bool {
 /// Running browser PWAs are relaunched through their Start Menu shortcut so the
 /// new window belongs to the web app rather than the bare browser.
 #[tauri::command]
-pub async fn launch_new_instance(app_path: String, app_name: Option<String>) {
+pub async fn launch_new_instance(
+    app: AppHandle,
+    window: WebviewWindow,
+    app_path: String,
+    app_name: Option<String>,
+) {
+    let eligible = crate::launcher_usage::dock_source(window.label());
     tauri::async_runtime::spawn_blocking(move || {
         if app_path == "start" {
             return;
         }
         let target = pwa_launch_target(&app_path, app_name.as_deref()).unwrap_or(app_path);
-        launch_path(&target);
+        launch_path_with_usage(&app, &target, eligible);
     });
 }
 
@@ -797,8 +804,21 @@ fn is_pwa_shortcut_for(app: &AppInfo, name: &str, host_exe: &str) -> bool {
 }
 
 /// Legacy Dock wrapper: keep its fire-and-forget API and shared resolution.
-fn launch_path(path: &str) {
-    if let Err(error) = crate::app_launch::checked(path, || Ok(())) {
+fn launch_path_with_usage(app: &AppHandle, path: &str, eligible: bool) {
+    let ticket = if eligible {
+        crate::launcher_usage::prepare_launch(app, path)
+    } else {
+        None
+    };
+    let result = if ticket.is_some() {
+        crate::app_launch::checked_observed(path, || Ok(()))
+    } else {
+        crate::app_launch::checked(path, || Ok(())).map(|_| path.to_owned())
+    };
+    if let Some(ticket) = ticket {
+        crate::launcher_usage::record_result(app, ticket, &result);
+    }
+    if let Err(error) = result {
         eprintln!(
             "Failed to open app {}: {:?} ({:?})",
             path, error.code, error.os_code
@@ -2217,7 +2237,7 @@ pub fn open_settings_window(app: AppHandle) {
                 return;
             }
             if created {
-                let _ = window_vibrancy::apply_mica(win, None);
+                // The shared Frost capability resolver applies native material after renderer setup.
                 crate::services::watch_webview_process(&app, win);
             }
             let _ = win.show();
@@ -4221,8 +4241,14 @@ mod restore_rect_tests {
 mod pwa_icon_tests {
     #[test]
     fn dock_launch_ipc_signatures_remain_void_and_backward_compatible() {
-        fn open_api<F: std::future::Future<Output = ()>>(_: fn(tauri::AppHandle, String) -> F) {}
-        fn instance_api<F: std::future::Future<Output = ()>>(_: fn(String, Option<String>) -> F) {}
+        fn open_api<F: std::future::Future<Output = ()>>(
+            _: fn(tauri::AppHandle, tauri::WebviewWindow, String) -> F,
+        ) {
+        }
+        fn instance_api<F: std::future::Future<Output = ()>>(
+            _: fn(tauri::AppHandle, tauri::WebviewWindow, String, Option<String>) -> F,
+        ) {
+        }
         open_api(super::open_app);
         instance_api(super::launch_new_instance);
     }

@@ -2527,7 +2527,9 @@ fn apply_capture_ui_state(app: &AppHandle, active: bool) {
         return;
     }
     crate::multi_monitor::reset_pending_edges();
-    if active { crate::activation::cancel_contacts(app); }
+    if active {
+        crate::activation::cancel_contacts(app);
+    }
     if active && DOCK_SHELL_INTERACTION.swap(false, Ordering::Relaxed) {
         let _ = app.emit_to("dock", "dock-shell-interaction", false);
     }

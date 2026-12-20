@@ -56,7 +56,7 @@ test("launch submits only catalog id/session/token and accepts a checked OS ackn
 	await t.controller.submit();
 	expect(t.requests).toEqual([{ generation: 7, requestId: 1, id: app.id }]);
 	expect(t.controller.state.phase).toBe("accepted");
-	expect(t.controller.state.message).toContain("قبل Windows طلب التشغيل");
+	expect(t.controller.state.message).toContain("Windows accepted the launch request");
 	expect(t.controller.state.metrics.osRequestUs).toBe(123);
 	expect(t.states[0].phase).toBe("pending");
 	t.controller.dispose();
@@ -114,7 +114,7 @@ test("checked failure preserves caller selection/context and allows a deliberate
 	await t.controller.submit();
 	expect(t.controller.state.phase).toBe("error");
 	expect(t.controller.state.retry).toBe(true);
-	expect(t.controller.state.message).toContain("رفض Windows");
+	expect(t.controller.state.message).toContain("Windows denied access");
 	expect(t.controller.state.message).not.toContain("path");
 	t.read(async (request) => ({ status: "accepted", request_id: request.requestId }));
 	t.controller.retry();

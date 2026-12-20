@@ -2,7 +2,7 @@
 	font-family: "Segoe UI", Tahoma, sans-serif;
 	color-scheme: dark light;
 	color: var(--bloom-text, #f2f3f1);
-	background: var(--bloom-bg-expanded, #1b201d);
+	background: transparent;
 	font-synthesis: none;
 }
 * {
@@ -103,38 +103,6 @@ p {
 	font-size: 11px;
 	color: var(--bloom-text-muted, #ffffffa6);
 	flex-shrink: 0;
-}
-.search {
-	display: flex;
-	gap: 10px;
-	align-items: center;
-	border: 1px solid var(--bloom-border, #ffffff35);
-	background: var(--bloom-group-bg, #ffffff08);
-	border-radius: 10px;
-	padding: 10px 12px;
-	flex-shrink: 0;
-}
-.search:focus-within {
-	outline: 2px solid var(--bloom-accent, #a8c794);
-	outline-offset: 2px;
-}
-.search input {
-	width: 100%;
-	border: 0;
-	outline: 0;
-	background: none;
-	min-width: 0;
-	font-size: 15px;
-	line-height: 1.5;
-}
-.search input::placeholder {
-	color: inherit;
-	opacity: 0.65;
-}
-.search > button {
-	border: 0;
-	min-height: 22px;
-	padding: 0;
 }
 nav {
 	display: flex;
@@ -243,7 +211,7 @@ nav button {
 }
 .error {
 	padding: 7px;
-	border-inline-start: 3px solid #df6c76;
+	border-inline-start: 3px solid var(--ui-danger);
 	font-size: 11px;
 	flex-shrink: 0;
 }
@@ -272,7 +240,7 @@ footer {
 	background: var(--bloom-bg-expanded, #1b201d);
 	border: 1px solid var(--bloom-border, #ffffff28);
 	border-radius: 10px;
-	box-shadow: 0 8px 20px rgba(0, 0, 0, 0.2);
+	box-shadow: var(--ui-shadow);
 	backdrop-filter: blur(24px);
 	font-size: 12px;
 	pointer-events: none;
@@ -291,8 +259,8 @@ footer {
 	background: var(--bloom-bg-expanded, #1b201d);
 	backdrop-filter: blur(25px) saturate(200%);
 	box-shadow:
-		0 4px 24px rgba(0, 0, 0, 0.4),
-		0 0 0 100vmax #0009;
+		var(--ui-shadow),
+		0 0 0 100vmax var(--ui-scrim);
 	border: 1px solid var(--bloom-border, #ffffff28);
 	border-radius: 10px;
 	margin: auto;
@@ -365,5 +333,312 @@ footer {
 }
 
 @media (max-height: 400px) {
- .clipboard-main { gap: 4px; }
+	.clipboard-main {
+		gap: 4px;
+	}
+}
+
+/* Frost Clipboard: Sage-style content organization, existing bounded window. */
+.clipboard-shell .results {
+	display: grid;
+	grid-template-columns: repeat(auto-fit, minmax(145px, 1fr));
+	align-content: start;
+	gap: 8px;
+}
+.clipboard-shell .clip-row {
+	min-width: 0;
+	display: flex;
+	flex-direction: column;
+	border: 1px solid var(--frost-edge);
+	border-radius: 15px;
+	background: var(--frost-hover);
+}
+.clipboard-shell .clip-text {
+	display: flex;
+	flex-direction: column;
+	align-items: stretch;
+	gap: 6px;
+	min-width: 0;
+	min-height: 80px;
+	width: 100%;
+}
+.clipboard-shell .clip-thumbnail {
+	width: 100%;
+	height: 80px;
+	object-fit: contain;
+	border-radius: 7px;
+	background: repeating-conic-gradient(var(--ui-checker) 0% 25%, transparent 0% 50%) 0/12px 12px;
+}
+.clipboard-shell .clip-large-image {
+	max-width: 100%;
+	max-height: 220px;
+	object-fit: contain;
+}
+.clipboard-shell time {
+	font-size: 11px;
+	color: var(--frost-muted);
+}
+
+.clipboard-shell .clipboard-main {
+	position: relative;
+}
+.clipboard-content {
+	display: grid;
+	grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
+	gap: 12px;
+	flex: 1;
+	min-height: 0;
+}
+.clipboard-content .results {
+	min-width: 0;
+	grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.clipboard-content .preview {
+	min-width: 0;
+	max-height: none;
+	max-width: 100%;
+	background: var(--frost-hover);
+	box-shadow: none;
+}
+.clipboard-content .preview header {
+	margin-bottom: 10px;
+	gap: 6px;
+}
+.clipboard-content .preview header button[hidden] {
+	display: none;
+}
+.clipboard-content .clip-large-image {
+	width: 100%;
+	max-height: 220px;
+	object-fit: contain;
+}
+.clipboard-content .preview.expanded {
+	position: absolute;
+	inset: 120px 16px 36px;
+	z-index: 4;
+	background: var(--frost-solid);
+}
+.clipboard-content .preview.expanded .clip-large-image {
+	max-height: calc(100% - 50px);
+}
+@media (max-width: 559px) {
+	.clipboard-content {
+		grid-template-columns: 1fr;
+	}
+	.clipboard-content .preview:not(.expanded) {
+		display: none;
+	}
+	.clipboard-content .preview.expanded {
+		inset: 110px 12px 36px;
+	}
+}
+
+/* Definite minimum tracks prevent flex content painting outside grid cards. */
+.clipboard-content .results {
+	grid-auto-rows: minmax(150px, max-content);
+	overflow-x: hidden;
+}
+.clipboard-shell .clip-row {
+	align-items: stretch;
+	justify-content: space-between;
+	overflow: hidden;
+}
+.clipboard-shell .clip-text {
+	flex: none;
+	min-height: 0;
+	padding: 4px;
+	gap: 4px;
+}
+.clipboard-shell .clip-text bdi {
+	font-size: 12px;
+	line-height: 1.45;
+}
+.clipboard-shell .clip-thumbnail {
+	height: 68px;
+	flex-shrink: 0;
+}
+.clipboard-shell .row-actions {
+	width: 100%;
+	flex: none;
+	gap: 1px;
+	flex-wrap: wrap;
+	justify-content: flex-start;
+}
+.clipboard-shell .row-actions button {
+	min-width: 20px;
+	min-height: 22px;
+	padding: 3px;
+	flex: none;
+}
+
+#root .clipboard-content .preview:not(.expanded) {
+	box-shadow: none;
+	background: var(--frost-hover);
+}
+.preview-actions {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 4px;
+	margin-bottom: 8px;
+}
+.preview-actions button {
+	font-size: 11px;
+	padding: 5px 7px;
+}
+.image-metadata {
+	font-size: 11px;
+	color: var(--frost-muted);
+	margin: 6px 0;
+}
+
+@media (max-height: 420px) {
+	.clipboard-content .results {
+		grid-auto-rows: 88px;
+	}
+	.clipboard-shell .clip-row {
+		min-height: 72px;
+		padding: 3px;
+		gap: 3px;
+	}
+	.clipboard-shell .clip-text {
+		max-height: 58px;
+		overflow: hidden;
+		padding: 3px;
+		gap: 2px;
+	}
+	.clipboard-shell .clip-text bdi {
+		-webkit-line-clamp: 1;
+		font-size: 11px;
+		line-height: 1.3;
+	}
+	.clipboard-shell .clip-thumbnail {
+		height: 24px;
+	}
+	.clipboard-shell .clip-text small {
+		font-size: 10px;
+		white-space: nowrap;
+		overflow: hidden;
+		text-overflow: ellipsis;
+	}
+	.clipboard-shell .clip-text time {
+		font-size: 10px;
+	}
+}
+
+/* Dense Sage organization; secondary actions stay in the tab order. */
+.sr-only {
+	position: absolute;
+	width: 1px;
+	height: 1px;
+	overflow: hidden;
+	clip-path: inset(50%);
+	white-space: nowrap;
+}
+#root .clipboard-shell {
+	padding: var(--ui-space-3) var(--ui-space-4);
+}
+#root .clipboard-main {
+	gap: var(--ui-space-2);
+}
+#root .clipboard-shell .row-actions {
+	opacity: 0;
+	pointer-events: none;
+}
+#root .clipboard-shell .clip-row:is(:hover, :focus-within, .selected) .row-actions {
+	opacity: 1;
+	pointer-events: auto;
+}
+@media (hover: none) {
+	#root .clipboard-shell .row-actions {
+		opacity: 1;
+		pointer-events: auto;
+	}
+}
+#root .clipboard-shell .privacy {
+	font-size: var(--ui-micro);
+	line-height: var(--ui-leading);
+	color: var(--ui-helper);
+}
+#root .clipboard-shell nav {
+	align-items: center;
+	gap: var(--ui-space-1);
+}
+#root .clipboard-shell nav .bloom-icon-button {
+	margin-inline-start: auto;
+}
+.nav-divider {
+	height: var(--ui-space-4);
+	border-inline-start: var(--ui-border-width) solid var(--ui-border);
+	margin: 0 var(--ui-space-1);
+}
+#root .clipboard-content .preview.expanded {
+	inset: var(--ui-space-4);
+	z-index: var(--ui-layer-popover);
+}
+#root .clipboard-shell .clip-row {
+	position: relative;
+	border-radius: var(--ui-radius-card);
+}
+#root .clipboard-shell .clip-text bdi {
+	-webkit-line-clamp: 3;
+}
+#root .clipboard-shell .clip-text .clip-thumbnail {
+	height: 80px;
+}
+#root .clipboard-shell .results {
+	grid-auto-rows: minmax(150px, max-content);
+}
+@media (max-height: 420px) {
+	#root .clipboard-shell .results {
+		grid-auto-rows: 100px;
+	}
+	#root .clipboard-shell .clip-text .clip-thumbnail {
+		height: 32px;
+	}
+	#root .clipboard-shell .privacy {
+		font-size: 10px;
+	}
+	#root .clipboard-main {
+		gap: var(--ui-space-1);
+	}
+}
+@media (max-width: 420px) {
+	#root .clipboard-shell {
+		padding: var(--ui-space-2);
+	}
+	#root .bloom-search-field input {
+		font-size: var(--ui-title);
+	}
+	#root .nav-divider {
+		display: none;
+	}
+}
+
+/* M7.6: text cards follow their content; image cards retain thumbnail room. */
+#root .clipboard-shell .results {
+	grid-auto-rows: minmax(108px, max-content);
+}
+#root .clipboard-shell .clip-row:has(.clip-thumbnail) {
+	min-height: 190px;
+}
+#root .clipboard-shell .clip-row.selected {
+	border-width: var(--ui-focus-width);
+	box-shadow: inset 0 0 0 var(--ui-border-width) var(--ui-accent);
+}
+#root .clipboard-shell .clip-text {
+	flex: 1;
+	justify-content: flex-start;
+}
+@media (max-height: 420px) {
+	#root .clipboard-shell .results {
+		grid-auto-rows: minmax(92px, max-content);
+	}
+	#root .clipboard-shell .clip-row:has(.clip-thumbnail) {
+		min-height: 124px;
+	}
+}
+
+#root .clipboard-shell .clip-row:has(.clip-thumbnail) .clip-text {
+	flex: 0 0 auto;
+	max-height: none;
 }

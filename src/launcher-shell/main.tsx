@@ -1,14 +1,35 @@
-import { useEffect, useRef, useState } from "react";
+import { canSwitchSurface } from "../clipboard-shell/keyboard";
+import {
+	BloomSearchField,
+	BloomNavigationItem,
+	BloomShortcutBadge
+} from "../design-system/controls";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
-import { Search, X, Command, RefreshCw, AppWindow, Check, ClipboardList } from "lucide-react";
+import {
+	Search,
+	X,
+	RefreshCw,
+	ClipboardList,
+	Grid2X2,
+	ArrowLeft,
+	MoreHorizontal,
+	Pin
+} from "lucide-react";
 import { initTheme } from "../theme";
 import { canFocusSession, currentGeneration, shouldDismiss } from "./session";
 import { CatalogController } from "./catalog";
 import type { CatalogState } from "./catalog";
 import { LaunchController } from "./launch";
 import type { LaunchState } from "./launch";
+import { BloomButton, BloomNotice } from "../design-system/controls";
+import { LauncherHome, AppIcon, AppMenu, type AppMenuAction } from "./home";
+import { PinsController, reorderedPins, type PinsState, type PinEntry } from "./pins";
+import type { CatalogApp } from "./catalog";
+import { UsageController, usageSections, type UsageState } from "./usage";
+import "../design-system/foundation.css";
 import "./shell.css";
 
 declare global {
@@ -18,7 +39,7 @@ declare global {
 }
 const generation = currentGeneration(window.__BLOOM_LAUNCHER_GENERATION__);
 
-function LauncherShell() {
+export function LauncherShell() {
 	const input = useRef<HTMLInputElement>(null);
 	const alive = useRef(false);
 	const closing = useRef(false);
@@ -30,6 +51,29 @@ function LauncherShell() {
 	const catalogController = useRef<CatalogController | null>(null);
 	const launchController = useRef<LaunchController | null>(null);
 	const [launch, setLaunch] = useState<LaunchState | null>(null);
+	const shell = useRef<HTMLElement>(null),
+		body = useRef<HTMLDivElement>(null),
+		content = useRef<HTMLDivElement>(null);
+	const selectedApp = useRef<CatalogApp | null>(null),
+		pinsController = useRef<PinsController | null>(null);
+	const usageController = useRef<UsageController | null>(null);
+	const [usage, setUsage] = useState<UsageState>({ data: null, loading: true, error: null });
+	const [pins, setPins] = useState<PinsState>({
+		data: null,
+		loading: true,
+		busy: false,
+		error: null
+	});
+	const [adding, setAdding] = useState(false),
+		[expanded, setExpanded] = useState(false),
+		[columns, setColumns] = useState(5),
+		[limit, setLimit] = useState(20);
+	const [menu, setMenu] = useState<{
+		app: CatalogApp;
+		pin?: PinEntry;
+		anchor: HTMLElement;
+		catalogId?: string;
+	} | null>(null);
 	const launchBlocked = launch
 		? ["pending", "accepted", "uncertain", "closing"].includes(launch.phase)
 		: false;
@@ -40,7 +84,7 @@ function LauncherShell() {
 		try {
 			await invoke("launcher_open_clipboard", { generation });
 		} catch {
-			if (alive.current) setError("تعذّر فتح الحافظة. أعد المحاولة من Launcher أو Settings.");
+			if (alive.current) setError("Could not open Clipboard. Retry from Launcher or Settings.");
 		} finally {
 			destinationPending.current = false;
 			if (alive.current) setOpeningClipboard(false);
@@ -55,7 +99,7 @@ function LauncherShell() {
 		} catch {
 			if (alive.current) {
 				closing.current = false;
-				setError("تعذّر الإغلاق. استخدم الاختصار مرة أخرى أو انتقل إلى نافذة أخرى.");
+				setError("Could not close Launcher. Use your shortcut or switch to another window.");
 			}
 		}
 	};
@@ -103,7 +147,8 @@ function LauncherShell() {
 				input.current?.focus({ preventScroll: true });
 				await invoke("launcher_shell_ready", { generation });
 			} catch {
-				if (alive.current) setError("تعذّر تجهيز نافذة البحث. أعد المحاولة بالاختصار.");
+				if (alive.current)
+					setError("Could not prepare Launcher. Try opening it again with your shortcut.");
 			}
 		})();
 		return () => {
@@ -142,7 +187,9 @@ function LauncherShell() {
 			generation,
 			() => {
 				const state = catalogController.current?.state;
-				return state?.results.find((app) => app.id === state.selectedId) ?? null;
+				return (
+					selectedApp.current ?? state?.results.find((app) => app.id === state.selectedId) ?? null
+				);
 			},
 			(request) => invoke("launcher_launch_selected", { request }),
 			setLaunch
@@ -153,11 +200,208 @@ function LauncherShell() {
 			launchController.current = null;
 		};
 	}, []);
-	const rows = catalog?.results.length ?? 0;
 	useEffect(() => {
 		if (!generation) return;
-		void invoke("launcher_shell_rows", { generation, rows }).catch(() => {});
-	}, [rows]);
+		const controller = new PinsController(
+			{
+				snapshot: () => invoke("launcher_pins_snapshot", { generation }),
+				mutate: (expectedRevision, action) =>
+					invoke("launcher_pins_mutate", { request: { generation, expectedRevision, action } })
+			},
+			setPins
+		);
+		pinsController.current = controller;
+		void controller.refresh();
+		let stop: (() => void) | undefined;
+		let live = true;
+		void listen<{ key: string }>("settings-changed", (e) => {
+			if (e.payload.key === "bloom-launcher-shortcut") void controller.refresh();
+		})
+			.then((unlisten) => {
+				if (live) stop = unlisten;
+				else unlisten();
+			})
+			.catch(() => {});
+		return () => {
+			live = false;
+			stop?.();
+			controller.dispose();
+			pinsController.current = null;
+		};
+	}, []);
+	useEffect(() => {
+		if (!generation) return;
+		const controller = new UsageController(
+			() => invoke("launcher_usage_snapshot", { generation }),
+			setUsage
+		);
+		usageController.current = controller;
+		void controller.refresh();
+		let stop: (() => void) | undefined;
+		let live = true;
+		void listen("launcher-usage-changed", () => void controller.refresh())
+			.then((unlisten) => {
+				if (live) stop = unlisten;
+				else unlisten();
+			})
+			.catch(() => {});
+		return () => {
+			live = false;
+			stop?.();
+			controller.dispose();
+			usageController.current = null;
+		};
+	}, []);
+	useEffect(() => {
+		if (catalog?.initialized) void usageController.current?.refresh();
+	}, [catalog?.initialized, catalog?.revision, pins.data?.revision]);
+	const activity = useMemo(
+		() => usageSections(pins.data?.entries || [], usage.error ? null : usage.data),
+		[pins.data, usage.data, usage.error]
+	);
+	useEffect(() => {
+		if (catalog?.initialized) void pinsController.current?.refresh();
+	}, [catalog?.revision, catalog?.initialized]);
+	useEffect(() => {
+		if (!shell.current) return;
+		const observer = new ResizeObserver(() => {
+			const width = shell.current!.clientWidth;
+			setColumns(Math.max(2, Math.min(6, Math.floor((width - 32 + 8) / 100))));
+			setMenu(null);
+		});
+		observer.observe(shell.current);
+		return () => observer.disconnect();
+	}, []);
+	const searching = !!catalog?.query.trim();
+	const resultApps = searching
+		? catalog?.results || []
+		: adding
+			? catalog?.entries.slice(0, limit) || []
+			: [];
+	const blocked = launchBlocked || openingClipboard || pins.busy;
+	const closeMenu = (restore = true) => {
+		const anchor = menu?.anchor;
+		setMenu(null);
+		if (restore)
+			requestAnimationFrame(() => (anchor?.isConnected ? anchor.focus() : input.current?.focus()));
+	};
+	const openApp = (app: CatalogApp, detail = 1) => {
+		if (blocked || closing.current) return;
+		selectedApp.current = app;
+		launchController.current?.click(detail);
+	};
+	const mutate = (action: Parameters<PinsController["mutate"]>[0]) => {
+		if (!blocked) void pinsController.current?.mutate(action);
+	};
+	const changeOrder = (id: string, to: number) => {
+		if (pins.data) mutate({ op: "reorder", order: reorderedPins(pins.data.entries, id, to) });
+	};
+	const openMenu = (app: CatalogApp, anchor: HTMLElement, pin?: PinEntry, catalogId?: string) => {
+		if (blocked) return;
+		selectedApp.current = app;
+		setMenu({ app, anchor, pin, catalogId });
+	};
+	const actions: AppMenuAction[] = menu
+		? [
+				{
+					label: "Open",
+					disabled: blocked || pins.loading || (!!menu.pin && !menu.pin.catalog_id),
+					run: () => openApp(menu.app)
+				},
+				...(menu.pin
+					? [
+							{
+								label: "Unpin from Launcher",
+								disabled: blocked || pins.loading || !pins.data || !!pins.error,
+								run: () => mutate({ op: "unpin", key: menu.pin!.id })
+							},
+							{
+								label: "Move earlier",
+								disabled:
+									blocked ||
+									pins.loading ||
+									!!pins.error ||
+									!pins.data ||
+									pins.data.entries.findIndex((p) => p.id === menu.pin!.id) <= 0,
+								run: () =>
+									changeOrder(
+										menu.pin!.id,
+										pins.data!.entries.findIndex((p) => p.id === menu.pin!.id) - 1
+									)
+							},
+							{
+								label: "Move later",
+								disabled:
+									blocked ||
+									pins.loading ||
+									!!pins.error ||
+									!pins.data ||
+									pins.data.entries.findIndex((p) => p.id === menu.pin!.id) >=
+										pins.data.entries.length - 1,
+								run: () =>
+									changeOrder(
+										menu.pin!.id,
+										pins.data!.entries.findIndex((p) => p.id === menu.pin!.id) + 1
+									)
+							}
+						]
+					: [
+							{
+								label: "Pin to Launcher",
+								disabled: blocked || pins.loading || !pins.data || !!pins.error,
+								run: () => mutate({ op: "pin", id: menu.catalogId ?? menu.app.id })
+							}
+						])
+			]
+		: [];
+	useEffect(() => {
+		if (!generation) return;
+		const frame = requestAnimationFrame(() => {
+			const header = shell.current?.querySelector("header"),
+				footer = shell.current?.querySelector("footer");
+			if (!header || !footer || !content.current) return;
+			const height =
+				header.getBoundingClientRect().height +
+				footer.getBoundingClientRect().height +
+				content.current.scrollHeight +
+				32;
+			const rows = Math.max(0, Math.min(7, Math.ceil((height - 224) / 46)));
+			void invoke("launcher_shell_rows", { generation, rows }).catch(() => {});
+		});
+		return () => cancelAnimationFrame(frame);
+	}, [
+		catalog?.query,
+		catalog?.results.length,
+		catalog?.loading,
+		pins.data?.entries.length,
+		pins.loading,
+		usage.data?.revision,
+		pins.error,
+		columns,
+		expanded,
+		adding,
+		limit,
+		launch?.message,
+		error
+	]);
+	useEffect(() => {
+		if (!searching && !adding) return;
+		const visible = new Set<string>();
+		const observer = new IntersectionObserver(
+			(entries) => {
+				for (const entry of entries) {
+					const id = (entry.target as HTMLElement).dataset.liveIconId!;
+					entry.isIntersecting ? visible.add(id) : visible.delete(id);
+				}
+				catalogController.current?.setVisibleIcons([...visible]);
+			},
+			{ root: body.current, rootMargin: "20px" }
+		);
+		content.current
+			?.querySelectorAll<HTMLElement>("[data-live-icon-id]")
+			.forEach((e) => observer.observe(e));
+		return () => observer.disconnect();
+	}, [catalog?.results, adding, limit, searching]);
 	useEffect(() => {
 		if (catalog?.selectedId)
 			document
@@ -177,225 +421,423 @@ function LauncherShell() {
 	}, [catalog?.results]);
 	return (
 		<main
-			className="launcher-shell"
+			ref={shell}
+			className="launcher-shell bloom-design-system"
+			dir="ltr"
 			aria-label="Bloom Next Launcher"
 			onKeyDown={(event) => {
+				if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return;
+				if (
+					event.ctrlKey &&
+					!event.altKey &&
+					!event.shiftKey &&
+					!event.metaKey &&
+					event.key === "1"
+				) {
+					event.preventDefault();
+					if (!event.repeat) input.current?.focus();
+					return;
+				}
+
 				if (
 					event.ctrlKey &&
 					!event.altKey &&
 					!event.metaKey &&
 					!event.shiftKey &&
-					(event.key === "2" || event.code === "Digit2") &&
-					!event.nativeEvent.isComposing &&
-					event.nativeEvent.keyCode !== 229
+					(event.key === "2" ||
+						event.code === "Digit2" ||
+						((event.key === "ArrowLeft" || event.key === "ArrowRight") &&
+							canSwitchSurface(event.target, input.current)))
 				) {
 					event.preventDefault();
-					if (!event.repeat) void openClipboard();
+					if (!event.repeat) {
+						setMenu(null);
+						void openClipboard();
+					}
 					return;
 				}
 				if (shouldDismiss(event.key, event.nativeEvent.isComposing, event.repeat)) {
 					event.preventDefault();
-					void dismiss();
+					if (menu) closeMenu();
+					else if (adding) {
+						setAdding(false);
+						catalogController.current?.setQuery("");
+						selectedApp.current = null;
+						input.current?.focus();
+					} else void dismiss();
 				}
 			}}
 		>
 			<header>
-				<div className="shell-brand">
-					<span className="brand-mark">
-						<Command size={16} />
-					</span>
-					<strong dir="ltr">
-						Bloom <span>Next</span>
-					</strong>
-				</div>
-				<span className="shell-stage">التطبيقات</span>
-				<button
-					type="button"
-					className="clipboard-destination"
-					aria-label="فتح الحافظة"
-					aria-keyshortcuts="Control+2"
-					disabled={launchBlocked || openingClipboard}
-					onMouseDown={(event) => event.preventDefault()}
-					onClick={() => void openClipboard()}
-				>
-					<ClipboardList size={14} /> الحافظة <kbd>Ctrl+2</kbd>
-				</button>
-				<button type="button" aria-label="إغلاق" onClick={() => void dismiss()}>
-					<X size={17} />
-				</button>
-			</header>
-			<div className="shell-search">
-				<Search size={19} aria-hidden="true" />
-				<input
+				<BloomSearchField
+					className="shell-search"
+					icon={<Search size={21} aria-hidden="true" />}
 					ref={input}
 					value={catalog?.query ?? ""}
 					maxLength={160}
-					readOnly={launchBlocked || openingClipboard}
+					readOnly={blocked}
 					dir="auto"
-					aria-label="البحث في التطبيقات المثبتة"
-					placeholder="اكتب اسم برنامج…"
+					aria-label="Search applications"
+					placeholder="Search apps…"
 					autoComplete="off"
 					spellCheck={false}
-					role="combobox"
-					aria-autocomplete="list"
-					aria-controls="launcher-catalog-results"
-					aria-expanded={rows > 0}
+					role={searching || adding ? "combobox" : "searchbox"}
+					aria-autocomplete={searching || adding ? "list" : undefined}
+					aria-controls={searching || adding ? "launcher-catalog-results" : undefined}
+					aria-expanded={searching || adding ? resultApps.length > 0 : undefined}
 					aria-activedescendant={
-						catalog?.selectedId ? `catalog-row-${catalog.selectedId}` : undefined
+						searching && catalog?.selectedId ? "catalog-row-" + catalog.selectedId : undefined
 					}
 					onCompositionStart={() => launchController.current?.composition(true)}
 					onCompositionEnd={() => launchController.current?.composition(false)}
-					onChange={(event) => {
+					onChange={(e) => {
+						selectedApp.current = null;
+						setMenu(null);
+						setLimit(20);
 						launchController.current?.clearError();
-						catalogController.current?.setQuery(event.target.value);
+						catalogController.current?.setQuery(e.target.value);
 					}}
-					onKeyDown={(event) => {
-						if (openingClipboard) return;
-						if (event.key === "Enter") {
-							event.preventDefault();
-							launchController.current?.key({
-								key: event.key,
-								isComposing: event.nativeEvent.isComposing,
-								repeat: event.repeat,
-								keyCode: event.nativeEvent.keyCode
-							});
+					onKeyDown={(e) => {
+						if (
+							e.nativeEvent.isComposing ||
+							e.nativeEvent.keyCode === 229 ||
+							blocked ||
+							e.ctrlKey ||
+							e.altKey ||
+							e.metaKey ||
+							e.shiftKey
+						)
+							return;
+						if (e.key === "Enter") {
+							if (adding) {
+								e.preventDefault();
+								if (!e.repeat) {
+									const app =
+										catalogController.current?.state.results.find(
+											(a) => a.id === catalogController.current?.state.selectedId
+										) || resultApps[0];
+									if (app) mutate({ op: "pin", id: app.id });
+								}
+								return;
+							}
+							if (searching) {
+								e.preventDefault();
+								selectedApp.current = null;
+								launchController.current?.key({
+									key: e.key,
+									isComposing: e.nativeEvent.isComposing,
+									repeat: e.repeat,
+									keyCode: e.nativeEvent.keyCode
+								});
+							} else {
+								e.preventDefault();
+								if (!e.repeat)
+									body.current?.querySelector<HTMLButtonElement>("[data-home-open]")?.click();
+							}
 							return;
 						}
-						if (event.nativeEvent.isComposing || event.repeat || launchBlocked) return;
-						if (event.key === "ArrowDown" || event.key === "ArrowUp") {
-							event.preventDefault();
-							catalogController.current?.move(event.key === "ArrowDown" ? 1 : -1);
+						if (e.repeat) return;
+						if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+							e.preventDefault();
+							if (searching) {
+								selectedApp.current = null;
+								catalogController.current?.move(e.key === "ArrowDown" ? 1 : -1);
+							} else
+								body.current
+									?.querySelector<HTMLButtonElement>(
+										adding ? "[data-result-open]" : "[data-home-open]"
+									)
+									?.focus();
 						}
 					}}
-				/>
-			</div>
-
-			<div className="catalog-summary" role="status">
-				<span>
-					{catalog?.loading
-						? catalog.entries.length
-							? "جاري تحديث الكتالوج…"
-							: "جاري تحميل التطبيقات…"
-						: `${catalog?.entries.length ?? 0} تطبيق في الكتالوج`}
-					{catalog?.stale && " · نتائج محفوظة"}
-				</span>
-				<button
-					type="button"
-					className="catalog-refresh"
-					aria-label="تحديث قائمة التطبيقات"
-					disabled={!catalog || catalog.loading || launchBlocked}
-					onMouseDown={(event) => event.preventDefault()}
-					onClick={() => void catalogController.current?.refresh()}
 				>
-					<RefreshCw size={12} />
-					تحديث
-				</button>
-			</div>
-			{catalog?.error && (
-				<p className="shell-error" role="alert">
-					{catalog.error}
-				</p>
-			)}
-			<div
-				className="catalog-results"
-				id="launcher-catalog-results"
-				role="listbox"
-				aria-label="التطبيقات المثبتة"
-				aria-busy={catalog?.loading ?? true}
-			>
-				{catalog?.results.map((app) => (
-					<div
-						role="option"
-						aria-selected={catalog.selectedId === app.id}
-						aria-disabled={launchBlocked}
-						id={`catalog-row-${app.id}`}
-						key={app.id}
-						className={`catalog-row ${catalog.selectedId === app.id ? "selected" : ""}`}
-						onMouseMove={() => {
-							if (!launchBlocked && !openingClipboard) catalogController.current?.select(app.id);
-						}}
-						onMouseDown={(event) => event.preventDefault()}
-						onClick={(event) => {
-							if (launchBlocked || openingClipboard || event.detail > 1) return;
-							catalogController.current?.select(app.id);
-							launchController.current?.click(event.detail);
-						}}
+					<BloomShortcutBadge
+						className="configured-shortcut"
+						aria-label="Configured global shortcut"
 					>
-						<span className="catalog-icon">
-							<AppWindow size={20} />
-							{catalog.icons.get(app.id) && (
-								<img
-									alt=""
-									src={catalog.icons.get(app.id)!}
-									onError={(event) => {
-										event.currentTarget.style.display = "none";
-									}}
-								/>
-							)}
-						</span>
-						<span className="catalog-name" dir="auto">
-							{app.name}
-						</span>
-						<Check size={14} className="catalog-confirm" aria-hidden="true" />
-					</div>
-				))}
-			</div>
-			{!rows && (
-				<section className="shell-empty" aria-live="polite">
-					<span>
-						{catalog?.loading
-							? "نجهّز قائمة التطبيقات…"
-							: catalog?.error
-								? "تعذر تحديث الكتالوج"
-								: catalog?.query.trim()
-									? "لا توجد نتائج مطابقة"
-									: "الكتالوج فارغ"}
-					</span>
-					<p>
-						{catalog?.error
-							? "يمكنك المحاولة مرة أخرى من تحديث القائمة."
-							: catalog?.query.trim()
-								? "جرّب اسمًا أقصر، أو اسم البرنامج بالعربي أو الإنجليزي."
-								: "تطبيقات جهازك فقط، من نفس كتالوج الـDock."}
-					</p>
-				</section>
-			)}
-			{catalog?.feedback && (
-				<p className="catalog-feedback" role="status">
-					{catalog.feedback}
-				</p>
-			)}
-			{launch?.message && (
-				<div
-					className={`launch-message ${launch.phase === "error" || launch.phase === "uncertain" ? "launch-error" : ""}`}
-					role={launch.phase === "error" || launch.phase === "uncertain" ? "alert" : "status"}
-				>
-					<span>{launch.message}</span>
-					{launch.retry && (
-						<button
+						{pins.data?.shortcut ?? "Shortcut unavailable"}
+					</BloomShortcutBadge>
+				</BloomSearchField>
+				<div className="shell-navigation">
+					<nav aria-label="Launcher navigation">
+						<BloomNavigationItem
 							type="button"
-							className="launch-retry"
-							disabled={!launchController.current?.canRetry}
-							onMouseDown={(event) => event.preventDefault()}
-							onClick={(event) => launchController.current?.retry(event.detail)}
+							aria-current="page"
+							onClick={() => {
+								setAdding(false);
+								catalogController.current?.setQuery("");
+								selectedApp.current = null;
+								input.current?.focus();
+							}}
 						>
-							إعادة المحاولة
-						</button>
+							<Grid2X2 size={14} />
+							Apps
+						</BloomNavigationItem>
+						<BloomNavigationItem
+							type="button"
+							className="clipboard-destination"
+							aria-label="Open Clipboard"
+							aria-keyshortcuts="Control+2"
+							disabled={blocked}
+							onClick={() => void openClipboard()}
+						>
+							<ClipboardList size={14} />
+							Clipboard <BloomShortcutBadge>Ctrl+2</BloomShortcutBadge>
+						</BloomNavigationItem>
+					</nav>
+					<button
+						type="button"
+						className="shell-close"
+						aria-label="Close Launcher"
+						onClick={() => void dismiss()}
+					>
+						<X size={17} />
+					</button>
+				</div>
+			</header>
+			<div ref={body} className="launcher-body">
+				<div ref={content} className="launcher-content">
+					{(catalog?.loading || catalog?.error) && (
+						<div className="catalog-summary" role="status">
+							<span>
+								{catalog.loading
+									? catalog.entries.length
+										? "Updating applications…"
+										: "Loading applications…"
+									: "Catalog unavailable"}
+							</span>
+							<button
+								type="button"
+								className="catalog-refresh"
+								disabled={catalog.loading || launchBlocked}
+								onClick={() => void catalogController.current?.refresh()}
+							>
+								<RefreshCw size={12} />
+								Refresh
+							</button>
+						</div>
+					)}
+					{catalog?.error && <BloomNotice tone="warning">{catalog.error}</BloomNotice>}
+					{pins.error && (
+						<div className="pins-error">
+							<BloomNotice tone="danger" role="alert">
+								{pins.error}
+							</BloomNotice>
+							<BloomButton
+								disabled={pins.loading || pins.busy}
+								onClick={() => void pinsController.current?.refresh()}
+							>
+								Reload pins
+							</BloomButton>
+						</div>
+					)}
+					{!searching && !adding && (
+						<LauncherHome
+							suggestions={activity.suggestions}
+							recent={activity.recent}
+							onUsageOpen={(entry) => openApp({ id: entry.id, name: entry.name })}
+							onUsageMenu={(entry, anchor) =>
+								openMenu({ id: entry.id, name: entry.name }, anchor, undefined, entry.catalog_id)
+							}
+							pins={pins.data?.entries || []}
+							icons={catalog?.icons || new Map()}
+							columns={columns}
+							expanded={expanded}
+							busy={blocked || pins.loading}
+							ready={!!catalog?.initialized && !!pins.data && !pins.error && !pins.loading}
+							loading={pins.loading}
+							onAdd={() => {
+								setAdding(true);
+								setLimit(20);
+								selectedApp.current = null;
+								input.current?.focus();
+							}}
+							onExpand={() => setExpanded(!expanded)}
+							onOpen={(pin) => openApp({ id: pin.id, name: pin.name })}
+							onMenu={(pin, anchor) => openMenu({ id: pin.id, name: pin.name }, anchor, pin)}
+							onReorder={changeOrder}
+							onVisible={(ids) => catalogController.current?.setVisibleIcons(ids)}
+						/>
+					)}
+					{(searching || adding) && (
+						<>
+							<div className="results-heading">
+								{adding ? (
+									<button
+										type="button"
+										className="home-back"
+										onClick={() => {
+											setAdding(false);
+											catalogController.current?.setQuery("");
+											input.current?.focus();
+										}}
+									>
+										<ArrowLeft size={13} />
+										Global Pins
+									</button>
+								) : (
+									<h2>Search results</h2>
+								)}
+								<span>
+									{adding
+										? "Choose apps to pin"
+										: resultApps.length + (resultApps.length === 1 ? " result" : " results")}
+								</span>
+							</div>
+							<div
+								id="launcher-catalog-results"
+								className="catalog-results"
+								role="listbox"
+								aria-label={adding ? "Applications to pin" : "Search results"}
+								aria-busy={catalog?.loading ?? true}
+							>
+								{resultApps.map((app) => {
+									const pinned = pins.data?.entries.find((p) => p.catalog_id === app.id),
+										selected = catalog?.selectedId === app.id;
+									return (
+										<div
+											key={app.id}
+											className={"catalog-row " + (selected ? "selected" : "")}
+											role="option"
+											aria-selected={selected}
+											id={"catalog-row-" + app.id}
+										>
+											<button
+												type="button"
+												data-result-open
+												data-live-icon-id={app.id}
+												aria-label={(adding ? "Pin " : "Open ") + app.name}
+												disabled={
+													blocked ||
+													(adding && (!pins.data || !!pinned || !!pins.error || pins.loading))
+												}
+												onFocus={() => {
+													selectedApp.current = null;
+													catalogController.current?.select(app.id);
+												}}
+												onMouseMove={() => {
+													if (!blocked) catalogController.current?.select(app.id);
+												}}
+												onKeyDown={(e) => {
+													if (e.key === "Enter" && (e.repeat || e.nativeEvent.isComposing))
+														e.preventDefault();
+													if (e.key === "F10" && e.shiftKey) {
+														e.preventDefault();
+														openMenu(
+															pinned ? { id: pinned.id, name: pinned.name } : app,
+															e.currentTarget,
+															pinned
+														);
+													}
+												}}
+												onContextMenu={(e) => {
+													e.preventDefault();
+													openMenu(
+														pinned ? { id: pinned.id, name: pinned.name } : app,
+														e.currentTarget,
+														pinned
+													);
+												}}
+												onClick={(e) => {
+													if (adding) mutate({ op: "pin", id: app.id });
+													else openApp(app, e.detail);
+												}}
+											>
+												<AppIcon name={app.name} icon={catalog?.icons.get(app.id)} />
+												<span className="catalog-name" dir="auto">
+													{app.name}
+												</span>
+												{adding && (
+													<span className="result-pin-label">
+														{pinned ? "Pinned" : <Pin size={14} />}
+													</span>
+												)}
+											</button>
+											{!adding && (
+												<button
+													type="button"
+													className="result-actions"
+													aria-label={"Actions for " + app.name}
+													aria-haspopup="menu"
+													disabled={blocked}
+													onClick={(e) =>
+														openMenu(
+															pinned ? { id: pinned.id, name: pinned.name } : app,
+															e.currentTarget,
+															pinned
+														)
+													}
+												>
+													<MoreHorizontal size={16} />
+												</button>
+											)}
+										</div>
+									);
+								})}
+							</div>
+							{!resultApps.length && !catalog?.loading && (
+								<section className="shell-empty">
+									<h2>{searching ? "No apps found" : "No applications in the current catalog"}</h2>
+									<p>
+										{searching
+											? "Try a shorter name in English or Arabic."
+											: "Refresh the catalog to look for installed applications."}
+									</p>
+									<BloomButton
+										disabled={launchBlocked}
+										onClick={() => void catalogController.current?.refresh()}
+									>
+										Refresh catalog
+									</BloomButton>
+								</section>
+							)}
+							{adding && !searching && (catalog?.entries.length || 0) > limit && (
+								<BloomButton onClick={() => setLimit(limit + 20)}>Show more apps</BloomButton>
+							)}
+						</>
+					)}
+					{launch?.message && (
+						<div
+							className="launch-message"
+							role={launch.phase === "error" || launch.phase === "uncertain" ? "alert" : "status"}
+						>
+							<span>{launch.message}</span>
+							{launch.retry && (
+								<BloomButton
+									disabled={!launchController.current?.canRetry}
+									onClick={(e) => launchController.current?.retry(e.detail)}
+								>
+									Retry launch
+								</BloomButton>
+							)}
+						</div>
+					)}
+					{error && (
+						<BloomNotice tone="danger" role="alert">
+							{error}
+						</BloomNotice>
 					)}
 				</div>
-			)}
-
-			{error && (
-				<p className="shell-error" role="alert">
-					{error}
-				</p>
-			)}
+			</div>
 			<footer>
 				<span>
-					<kbd>Esc</kbd> إغلاق والعودة للسياق السابق
+					<BloomShortcutBadge>↑</BloomShortcutBadge>
+					<BloomShortcutBadge>↓</BloomShortcutBadge>
+					{!searching && !adding && (
+						<>
+							<BloomShortcutBadge>←</BloomShortcutBadge>
+							<BloomShortcutBadge>→</BloomShortcutBadge>
+						</>
+					)}{" "}
+					Navigate <BloomShortcutBadge>Enter</BloomShortcutBadge> Open
 				</span>
-				<span>↑ ↓ تنقّل · Enter فتح</span>
+				<span>
+					<BloomShortcutBadge>Esc</BloomShortcutBadge> Back
+				</span>
 			</footer>
+			{menu && (
+				<AppMenu anchor={menu.anchor} title={menu.app.name} actions={actions} close={closeMenu} />
+			)}
 		</main>
 	);
 }

@@ -238,3 +238,15 @@ with open(path, 'w') as f: json.dump(settings, f)
 - Changing `bloom-scale` triggers AppBar re-registration to adjust reserved screen space.
 - Settings → General → Reset to Defaults removes every `bloom-` key from `settings.json` and `localStorage` (except the `bloom-first-run` / `bloom-app-version` lifecycle sentinels), then restarts Bloom. Pinned apps (`pinned_apps.json`) and uploaded icons (`custom_icons/`) are preserved.
 - Theme changes (`bloom-theme-*`) are applied by reading all theme values from `localStorage` and calling `applyTheme()` — the theme system depends on all five theme keys being in sync.
+
+
+## M7.4 Clipboard shortcut and images
+
+- `bloom-clipboard-hotkey-enabled`: string boolean, default `false`; explicit Settings Apply registers through the existing hotkey worker, with conflict/error reporting.
+- `bloom-clipboard-hotkey`: string, default `Ctrl+Shift+V`. Independent of both Launcher shortcut keys; disabled until explicitly enabled.
+- Image capture is a separate, session-only opt-in held by Rust, default OFF even when text monitoring resumes by remembered consent. No image/history data or image-capture preference is written automatically. Save As is an explicit native-dialog PNG export.
+- Clipboard history is one in-memory session store across virtual desktops; there are no production Workspace preferences in this milestone.
+
+## M7.6 paste compatibility
+
+`bloom-clipboard-extended-paste`: boolean string, default `false`. Only explicit Settings consent enables synthesized Ctrl+V; Safe Paste stays default. Saved through the existing atomic Settings path, preserving unrelated keys. UI explains the residual foreground race and that delivery is not proof of insertion. No Clipboard content is persisted. Image consent stays session-only and independent; image storage bounds are documented in AGENTS/HANDOFF.

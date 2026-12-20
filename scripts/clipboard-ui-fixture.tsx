@@ -50,6 +50,10 @@ mockIPC(
 		calls.push({ cmd, args });
 		if (cmd === "clipboard_theme" || cmd === "load_settings")
 			return { "bloom-theme-mode": "light" };
+		if (cmd === "frost_material") return false;
+		if (cmd === "clipboard_hotkey_status")
+			return { enabled: false, active: false, shortcut: "Ctrl+Shift+V", error: null };
+		if (cmd === "clipboard_paste_status" || cmd === "clipboard_paste_configure") return false;
 		if (cmd === "clipboard_status") return status();
 		if (cmd === "clipboard_configure") {
 			enabled = args.enabled;
@@ -74,7 +78,7 @@ mockIPC(
 				items[at].pinned = !items[at].pinned;
 				if (items[at].pinned) pinOrder.set(a.id, ++pinCounter);
 			}
-			if (a.kind === "copy") copied++;
+			if (a.kind === "copy" || a.kind === "paste") copied++;
 			if (a.kind === "delete")
 				undo = { at, item: items.splice(at, 1)[0], id: ++undoCounter, deadline: Date.now() + 6000 };
 			if (a.kind === "undo") {
@@ -92,6 +96,16 @@ mockIPC(
 			changed();
 			return snapshot();
 		}
+		if (cmd === "launcher_pins_snapshot")
+			return { revision: 1, entries: [], shortcut: "Ctrl+Shift+Space" };
+		if (cmd === "launcher_usage_snapshot")
+			return {
+				revision: 1,
+				recording: false,
+				suggestions_enabled: true,
+				suggestions: [],
+				recent: []
+			};
 		if (cmd === "launcher_catalog_snapshot")
 			return {
 				revision: 1,
@@ -137,7 +151,8 @@ const button = (text: string) =>
 	)!;
 const order = () =>
 	Array.from(document.querySelectorAll<HTMLElement>('[role="option"]')).map((e) => e.id);
-const search = () => document.querySelector<HTMLInputElement>('[aria-label="البحث في الحافظة"]')!;
+const search = () =>
+	document.querySelector<HTMLInputElement>('[aria-label="Search clipboard history"]')!;
 const fill = (element: HTMLInputElement, text: string) => {
 	Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(element, text);
 	element.dispatchEvent(new Event("input", { bubbles: true }));
@@ -145,6 +160,10 @@ const fill = (element: HTMLInputElement, text: string) => {
 const key = (element: HTMLElement, key: string, extra: KeyboardEventInit = {}) => {
 	const e = new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true, ...extra });
 	element.dispatchEvent(e);
+	if (key === "Enter" && !extra.isComposing && !extra.repeat)
+		element.dispatchEvent(
+			new KeyboardEvent("keyup", { key, bubbles: true, cancelable: true, ...extra })
+		);
 	return e;
 };
 const rowAction = (id: number, label: string) =>
@@ -166,11 +185,11 @@ async function run() {
 		if (mode === "launcher") {
 			await import("../src/launcher-shell/main");
 			await wait(
-				() => !!byLabel("فتح الحافظة") && !!document.querySelector('[role="option"]'),
-				"Launcher application search remains default"
+				() => !!byLabel("Open Clipboard") && !!document.querySelector(".launcher-home"),
+				"Launcher Apps home remains the default destination"
 			);
-			byLabel("فتح الحافظة").click();
-			byLabel("فتح الحافظة").click();
+			byLabel("Open Clipboard").click();
+			byLabel("Open Clipboard").click();
 			await wait(() => destinations === 1, "mouse Clipboard destination is single-flight");
 			await new Promise((r) => setTimeout(r, 150));
 			const input = document.querySelector<HTMLInputElement>("input")!;
@@ -192,6 +211,26 @@ async function run() {
 				!calls.some((c) => c.cmd === "clipboard_snapshot" || c.cmd === "clipboard_configure"),
 				"Launcher cannot read or enable history"
 			);
+			await new Promise((r) => setTimeout(r, 150));
+			input.focus();
+			fill(input, "");
+			await tick();
+			key(input, "ArrowRight", { ctrlKey: true });
+			await wait(
+				() => destinations === 3,
+				"Ctrl+Right opens Clipboard from focused empty Apps search"
+			);
+			await new Promise((r) => setTimeout(r, 150));
+			fill(input, "مراجعة");
+			await tick();
+			key(input, "ArrowLeft", { ctrlKey: true });
+			await tick();
+			check(destinations === 3, "nonempty Arabic Apps search keeps Ctrl+Left editing");
+			fill(input, "");
+			await tick();
+			key(input, "ArrowLeft", { ctrlKey: true, isComposing: true });
+			await tick();
+			check(destinations === 3, "empty search composition prevents surface switch");
 		} else {
 			await import("../src/clipboard-shell/main");
 			await wait(() => !!search(), "real Clipboard component mounted");
@@ -199,7 +238,7 @@ async function run() {
 				() =>
 					getComputedStyle(document.documentElement)
 						.getPropertyValue("--bloom-bg-expanded")
-						.includes("245"),
+						.includes("248, 251, 255"),
 				"theme-only projection applies shared light tokens"
 			);
 			const lightToken = getComputedStyle(document.documentElement).getPropertyValue(
@@ -222,10 +261,13 @@ async function run() {
 			document.body.append(settings);
 			createRoot(settings).render(<ClipboardSettings />);
 			await wait(
-				() => settings.querySelectorAll("input:not(:disabled)").length === 2,
+				() => settings.querySelectorAll("input[role=switch]:not(:disabled)").length >= 3,
 				"real Settings controls loaded"
 			);
-			const toggles = () => settings.querySelectorAll<HTMLInputElement>("input");
+			const toggles = () =>
+				settings.querySelectorAll<HTMLInputElement>(
+					'input[aria-label="Monitor copied text"],input[aria-label="Remember monitoring after restart"]'
+				);
 			check(
 				!toggles()[0].checked && !toggles()[1].checked,
 				"no monitoring or remember consent by default"
@@ -237,10 +279,28 @@ async function run() {
 			await wait(() => enabled, "explicit enable");
 			seed();
 			await wait(() => order().length === 3, "synthetic notification renders history");
+			search().focus();
+			fill(search(), "");
+			await tick();
+			const opens = () => calls.filter((c) => c.cmd === "clipboard_open_launcher").length;
+			const previous = opens();
+			key(search(), "ArrowLeft", { ctrlKey: true });
+			await wait(
+				() => opens() === previous + 1,
+				"Ctrl+Left switches from focused empty Clipboard search"
+			);
+			fill(search(), "مرحبا");
+			await tick();
+			key(search(), "ArrowRight", { ctrlKey: true });
+			await tick();
+			check(opens() === previous + 1, "nonempty Clipboard search retains editing");
+			fill(search(), "");
+			await tick();
+
 			key(search(), "ArrowDown");
 			await tick();
 			const selected = search().getAttribute("aria-activedescendant");
-			rowAction(3, "تثبيت النص").click();
+			rowAction(3, "Pin item").click();
 			await wait(() => order()[0] === "clip-3", "actual Pin button moves item to top");
 			// Open/focus requests must not remount the existing Clipboard renderer.
 			const preservedSnapshot = JSON.stringify(snapshot());
@@ -262,12 +322,12 @@ async function run() {
 				search().getAttribute("aria-activedescendant") === selected,
 				"pin preserves keyboard selection identity"
 			);
-			rowAction(1, "تثبيت النص").click();
+			rowAction(1, "Pin item").click();
 			await wait(
 				() => order().join() === "clip-1,clip-3,clip-2",
 				"newest explicit pin leads existing pins"
 			);
-			rowAction(1, "إلغاء تثبيت النص").click();
+			rowAction(1, "Unpin item").click();
 			await wait(
 				() => order().join() === "clip-3,clip-1,clip-2",
 				"unpin retains other pins and restores copy recency"
@@ -275,23 +335,23 @@ async function run() {
 			fill(search(), "sample");
 			await tick();
 			check(order()[0] === "clip-3", "pins lead filtered results");
-			button("المثبّتة").click();
+			button("Pinned").click();
 			await wait(() => order().join() === "clip-3", "Pinned collection synchronized");
-			rowAction(3, "إلغاء تثبيت النص").click();
+			rowAction(3, "Unpin item").click();
 			await wait(() => order().length === 0, "actual Unpin button removes pinned result");
-			button("المثبّتة").click();
+			button("Pinned").click();
 			await wait(
 				() => order().join() === "clip-1,clip-2,clip-3",
 				"unpin restores normal recency without duplicates"
 			);
 			fill(search(), "");
 			await tick();
-			rowAction(2, "حذف النص").click();
+			rowAction(2, "Delete item").click();
 			await wait(
 				() => !!document.querySelector(".undo-toast"),
 				"floating Undo appears after delete"
 			);
-			const undoButton = button("تراجع");
+			const undoButton = button("Undo");
 			undoButton.focus();
 			undoButton.click();
 			await wait(
@@ -299,23 +359,23 @@ async function run() {
 				"toast Undo restores original position"
 			);
 			check(order().join() === "clip-1,clip-2,clip-3", "Undo restores correct row order");
-			rowAction(1, "حذف النص").click();
+			rowAction(1, "Delete item").click();
 			await tick();
-			rowAction(3, "حذف النص").click();
+			rowAction(3, "Delete item").click();
 			await tick();
-			button("تراجع").click();
+			button("Undo").click();
 			await wait(
 				() => order().join() === "clip-2,clip-3",
 				"repeated deletion restores only latest item"
 			);
-			rowAction(3, "حذف النص").click();
+			rowAction(3, "Delete item").click();
 			await wait(() => !!document.querySelector(".undo-toast"), "new toast before timeout");
 			await new Promise((r) => setTimeout(r, 6150));
 			await wait(
 				() => !document.querySelector(".undo-toast"),
 				"toast automatically dismissed after six seconds"
 			);
-			check(!button("تراجع"), "no fixed toolbar Undo remains");
+			check(!button("Undo"), "no fixed toolbar Undo remains");
 			seed(100);
 			await wait(() => order().length === 100, "long list loaded");
 			const list = document.getElementById("clipboard-results")!;
@@ -354,25 +414,29 @@ async function run() {
 			fill(search(), "مرحبا");
 			await wait(() => order().length === 100, "Arabic search remains supported");
 			key(search(), "Enter", { shiftKey: true });
-			await wait(() => !!document.querySelector(".preview"), "optional preview");
+			await wait(() => !!document.querySelector(".preview.expanded"), "optional preview");
 			key(search(), "Escape");
 			await wait(
-				() => !document.querySelector(".preview") && closed === 0,
+				() => !document.querySelector(".preview.expanded") && closed === 0,
 				"Escape closes preview before window"
 			);
-			button("مسح التاريخ").click();
+			document.querySelector<HTMLButtonElement>('[aria-label="Clipboard management"]')!.click();
+			await tick();
+			button("Clear history").click();
 			await wait(
 				() => !!document.querySelector('[role="alertdialog"]'),
 				"Clear History confirmation"
 			);
-			button("إلغاء").click();
+			button("Cancel").click();
 			await wait(
 				() => order().length === 100 && !document.querySelector('[role="alertdialog"]'),
 				"cancel preserves history"
 			);
-			button("مسح التاريخ").click();
+			document.querySelector<HTMLButtonElement>('[aria-label="Clipboard management"]')!.click();
 			await tick();
-			button("تأكيد مسح التاريخ").click();
+			button("Clear history").click();
+			await tick();
+			button("Confirm clear history").click();
 			await wait(() => order().length === 0 && enabled, "Clear History preserves monitoring");
 			seed();
 			await wait(() => order().length === 3, "capture continues after clear");
@@ -386,9 +450,11 @@ async function run() {
 				calls.some((c) => c.cmd === "clipboard_configure" && (c.args as any).remember === true),
 				"only preference sent to Settings service"
 			);
-			button("مسح وإيقاف المراقبة").click();
+			document.querySelector<HTMLButtonElement>('[aria-label="Clipboard management"]')!.click();
 			await tick();
-			button("مسح وإيقاف").click();
+			button("Clear & stop monitoring").click();
+			await tick();
+			button("Clear & stop").click();
 			await wait(
 				() => !enabled && order().length === 0,
 				"Clear & Stop stops monitoring and clears"

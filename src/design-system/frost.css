@@ -1,0 +1,178 @@
+/* M7.5 Frost style definition (appearance + capability independent): shared appearance only; native surface geometry stays with its owner. */
+:root:not([data-visual-style]),
+:root[data-visual-style="frost"] {
+	--frost-solid: #111823;
+	--frost-text: #fafbff;
+	--frost-muted: #d1d9e1;
+	--frost-edge: #ffffff35;
+	--frost-hover: #ffffff16;
+	--frost-selected: #ffffff21;
+	--frost-accent: #c9e9ff;
+	--frost-ink: #11263b;
+	--frost-blur: 30px;
+	--frost-shadow: 0 14px 40px #08162830, 0 2px 8px #0a172118, inset 0 1px #ffffff0e;
+	--frost-font: "Segoe UI", Tahoma, Arial, sans-serif;
+	--frost-control-radius: 12px;
+	--frost-fast: 140ms;
+	--frost-danger: #ffb3b8;
+	--frost-warning: #f1ce8c;
+	--frost-success: #ade2c2;
+	--frost-pressed: #ffffff29;
+	--frost-checker: #8882;
+	--frost-scrim: #060b17b3;
+}
+:root.light-mode {
+	--frost-solid: #f8fbff;
+	--frost-text: #152231;
+	--frost-muted: #415064;
+	--frost-edge: #142a4035;
+	--frost-hover: #142a4010;
+	--frost-selected: #142a401a;
+	--frost-accent: #163c60;
+	--frost-ink: #fff;
+	--frost-danger: #a02030;
+	--frost-warning: #805b15;
+	--frost-success: #225d3a;
+	--frost-pressed: #142a4025;
+}
+/* Scoped semantic overrides support existing windows and future opt-in consumers. */
+:root
+	#root
+	:is(.bloom-design-system, .clipboard-shell, .screen, .dock-container, .overlay-container) {
+	--bloom-border: var(--frost-edge);
+	--bloom-accent: var(--frost-accent);
+	--bloom-text: var(--frost-text);
+	--bloom-text-muted: var(--frost-muted);
+	font-family: var(--frost-font);
+}
+#root :is(.context-menu, .launcher-app-menu, .preview, .undo-toast, .confirm) {
+	background: var(--frost-solid);
+	border: 1px solid var(--frost-edge);
+	color: var(--frost-text);
+	box-shadow: var(--frost-shadow);
+}
+#root :is(.settings-container, .clipboard-shell, .launcher-shell) {
+	background: var(--ui-surface, var(--frost-solid));
+	color: var(--frost-text);
+	border-color: var(--frost-edge);
+	box-shadow: var(--frost-shadow);
+}
+#root :is(.sidebar-tab.active, .shell-navigation button[aria-current="page"], .clip-row.selected) {
+	background: var(--frost-selected);
+	color: var(--frost-text);
+}
+#root :is(.setting-label, .setting-desc, .session-status, .privacy) {
+	opacity: 1;
+}
+#root :is(.setting-label, .clipboard-shell h1) {
+	color: var(--frost-text);
+}
+#root :is(.setting-desc, .privacy, .session-status) {
+	color: var(--frost-muted);
+}
+#root :is(.bloom-button, .settings-select, .clipboard-shell button) {
+	border-radius: var(--frost-control-radius);
+}
+@supports (backdrop-filter: blur(1px)) {
+	:root.native-frost
+		#root
+		:is(
+			.settings-container,
+			.clipboard-shell,
+			.launcher-shell,
+			.context-menu,
+			.launcher-app-menu,
+			.undo-toast
+		) {
+		background: rgb(from var(--frost-solid) r g b / var(--frost-alpha, 0.83));
+		backdrop-filter: blur(var(--frost-blur)) saturate(135%);
+	}
+}
+@media (prefers-reduced-transparency: reduce) {
+	#root
+		:is(
+			.settings-container,
+			.clipboard-shell,
+			.launcher-shell,
+			.context-menu,
+			.launcher-app-menu,
+			.undo-toast
+		) {
+		background: var(--frost-solid);
+		backdrop-filter: none;
+	}
+}
+@media (prefers-reduced-motion: reduce) {
+	#root :is(button, .context-menu, .launcher-app-menu, .clipboard-shell) {
+		transition: none;
+		animation: none;
+	}
+}
+@media (forced-colors: active) {
+	#root
+		:is(
+			.settings-container,
+			.clipboard-shell,
+			.launcher-shell,
+			.context-menu,
+			.launcher-app-menu,
+			.undo-toast
+		) {
+		background: Canvas;
+		color: CanvasText;
+		border-color: CanvasText;
+		box-shadow: none;
+		backdrop-filter: none;
+	}
+}
+
+#root :is(.context-menu, .launcher-app-menu, .undo-toast, .confirm) {
+	border-radius: 16px;
+}
+#root .shell-navigation button {
+	border-radius: 22px;
+}
+
+#root :is(.settings-container, .clipboard-shell, .launcher-shell) {
+	border-radius: var(--ui-radius-panel, 23px);
+}
+
+:root:is(.theme-custom, .theme-adaptive) {
+	--frost-accent: color-mix(in srgb, var(--bloom-accent, #007aff) 20%, white);
+}
+:root.light-mode:is(.theme-custom, .theme-adaptive) {
+	--frost-accent: color-mix(in srgb, var(--bloom-accent, #007aff) 55%, #11263b);
+}
+
+#root
+	:is(.bloom, .dock, .overlay-container, .settings-container, .launcher-shell, .clipboard-shell) {
+	font-family: var(--frost-font);
+}
+:root:not(.native-frost) #root .edge-surface {
+	--surface-bg: var(--frost-solid);
+}
+:root:is(.theme-custom, .theme-adaptive) {
+	--frost-solid: color-mix(in srgb, rgb(from var(--bloom-bg, #111823) r g b / 1) 12%, #111823);
+}
+:root.light-mode:is(.theme-custom, .theme-adaptive) {
+	--frost-solid: color-mix(in srgb, rgb(from var(--bloom-bg, #f8fbff) r g b / 1) 12%, #f8fbff);
+}
+@media (prefers-reduced-transparency: reduce) {
+	#root .edge-surface {
+		--surface-bg: var(--frost-solid);
+	}
+}
+@media (forced-colors: active) {
+	#root :is(.screen, .dock-container, .overlay-container, .bloom-design-system) {
+		--frost-text: CanvasText;
+		--frost-muted: GrayText;
+		--frost-solid: Canvas;
+		--frost-edge: CanvasText;
+		--frost-accent: Highlight;
+		--frost-ink: HighlightText;
+		color: CanvasText;
+	}
+	#root .edge-surface {
+		--surface-bg: Canvas;
+	}
+}

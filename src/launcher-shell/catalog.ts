@@ -47,7 +47,7 @@ export interface CatalogState {
 }
 
 export function parseSnapshot(value: unknown): CatalogSnapshot {
-	if (!value || typeof value !== "object") throw new Error("استجابة كتالوج غير صالحة.");
+	if (!value || typeof value !== "object") throw new Error("Invalid catalog response.");
 	const item = value as Partial<CatalogSnapshot>;
 	if (
 		!Number.isSafeInteger(item.revision) ||
@@ -64,7 +64,7 @@ export function parseSnapshot(value: unknown): CatalogSnapshot {
 				!!app.name.trim()
 		)
 	) {
-		throw new Error("تعذر قراءة كتالوج التطبيقات. جرّب التحديث.");
+		throw new Error("Could not read the application catalog. Try refreshing.");
 	}
 	return {
 		revision: item.revision!,
@@ -115,6 +115,7 @@ export class CatalogController {
 	private iconsInFlight = false;
 	private iconBytes = 0;
 	private listenerError: string | null = null;
+	private visibleIds: string[] | null = null;
 	constructor(
 		private boundary: CatalogBoundary,
 		private changed: (state: CatalogState) => void
@@ -142,7 +143,7 @@ export class CatalogController {
 			}
 		} catch {
 			this.stops.splice(0).forEach((stop) => stop());
-			this.listenerError = "تعذر استقبال التحديث التلقائي. استخدم تحديث القائمة.";
+			this.listenerError = "Live catalog updates are unavailable. Refresh the list.";
 		}
 		if (this.alive && epoch === this.epoch) await this.load(false);
 	}
@@ -201,7 +202,8 @@ export class CatalogController {
 					...this.state,
 					loading: false,
 					stale: this.state.initialized || this.state.entries.length > 0,
-					error: error instanceof Error ? error.message : "تعذر تحميل التطبيقات. جرّب التحديث."
+					error:
+						error instanceof Error ? error.message : "Could not load applications. Try refreshing."
 				};
 				this.publish();
 			}
@@ -233,6 +235,7 @@ export class CatalogController {
 	}
 	setQuery(query: string) {
 		if (!this.alive) return;
+		this.visibleIds = null;
 		this.state = { ...this.state, query: query.slice(0, 160), feedback: "" };
 		this.recompute(false);
 	}
@@ -260,13 +263,21 @@ export class CatalogController {
 		if (!app) return;
 		this.state = {
 			...this.state,
-			feedback: `تم تحديد ${app.name}. لم يتم فتح التطبيق — M3 للبحث فقط.`
+			feedback: `Selected ${app.name}. The app was not opened.`
 		};
 		this.publish();
 	}
+	setVisibleIcons(ids: string[]) {
+		this.visibleIds = [...new Set(ids)]
+			.filter((id) => this.state.entries.some((app) => app.id === id))
+			.slice(0, 21);
+		void this.loadIcons();
+	}
 	private async loadIcons() {
 		if (!this.alive || this.iconsInFlight) return;
-		const ids = this.state.results.map((app) => app.id).filter((id) => !this.iconCache.has(id));
+		const ids = (this.visibleIds ?? this.state.results.map((app) => app.id))
+			.filter((id) => !this.iconCache.has(id))
+			.slice(0, 7);
 		if (!ids.length) return;
 		this.iconsInFlight = true;
 		const epoch = this.epoch;
@@ -300,7 +311,10 @@ export class CatalogController {
 	}
 	private trimIcons() {
 		while (this.iconCache.size > 128 || this.iconBytes > 2 * 1024 * 1024) {
-			const first = this.iconCache.keys().next().value;
+			const visible = new Set(this.visibleIds ?? this.state.results.map((app) => app.id));
+			const first =
+				[...this.iconCache.keys()].find((id) => !visible.has(id)) ??
+				this.iconCache.keys().next().value;
 			if (!first) break;
 			this.iconBytes -= this.iconCache.get(first)?.length ?? 0;
 			this.iconCache.delete(first);

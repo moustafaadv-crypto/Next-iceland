@@ -1,4 +1,10 @@
-import type { ButtonHTMLAttributes, InputHTMLAttributes, ReactNode } from "react";
+import {
+	forwardRef,
+	type ButtonHTMLAttributes,
+	type HTMLAttributes,
+	type InputHTMLAttributes,
+	type ReactNode
+} from "react";
 
 /** Native checkbox semantics; the established 42 × 24 Bloom geometry. */
 export function BloomSwitch(
@@ -12,19 +18,80 @@ export function BloomSwitch(
 	);
 }
 
-export function BloomButton({
-	className = "",
-	variant = "secondary",
-	...props
-}: ButtonHTMLAttributes<HTMLButtonElement> & { variant?: "secondary" | "primary" | "danger" }) {
+/** Native inputs retain their caller's IME, combobox, selection and keyboard contracts. */
+export const BloomSearchField = forwardRef<
+	HTMLInputElement,
+	InputHTMLAttributes<HTMLInputElement> &
+		({ "aria-label": string } | { "aria-labelledby": string }) & {
+			icon: ReactNode;
+			children?: ReactNode;
+			className?: string;
+		}
+>(function BloomSearchField({ icon, children, className = "", ...props }, ref) {
+	return (
+		<div className={`bloom-search-field ${className}`}>
+			<span aria-hidden="true">{icon}</span>
+			<input {...props} ref={ref} />
+			{children}
+		</div>
+	);
+});
+
+export const BloomIconButton = forwardRef<
+	HTMLButtonElement,
+	ButtonHTMLAttributes<HTMLButtonElement> & { "aria-label": string }
+>(function BloomIconButton({ className = "", title, ...props }, ref) {
 	return (
 		<button
 			type="button"
 			{...props}
+			ref={ref}
+			title={title ?? props["aria-label"]}
+			className={`bloom-icon-button ${className}`}
+		/>
+	);
+});
+
+export function BloomNavigationItem({
+	className = "",
+	...props
+}: ButtonHTMLAttributes<HTMLButtonElement>) {
+	return <button type="button" {...props} className={`bloom-navigation-item ${className}`} />;
+}
+
+/** Layout-only primitives: behavior, identity, refs and native lifecycle stay with callers. */
+export function BloomClipboardCard({ className = "", ...props }: HTMLAttributes<HTMLDivElement>) {
+	return <div {...props} className={`bloom-card bloom-clipboard-card ${className}`} />;
+}
+export function BloomAppTile({
+	className = "",
+	...props
+}: ButtonHTMLAttributes<HTMLButtonElement>) {
+	return <button type="button" {...props} className={`bloom-app-tile ${className}`} />;
+}
+export function BloomPreviewPanel({ className = "", ...props }: HTMLAttributes<HTMLElement>) {
+	return <section {...props} className={`bloom-preview-panel ${className}`} />;
+}
+export function BloomShortcutBadge(props: HTMLAttributes<HTMLElement>) {
+	return <kbd {...props} className={`bloom-shortcut-badge ${props.className ?? ""}`} />;
+}
+export function BloomToast(props: HTMLAttributes<HTMLDivElement>) {
+	return <div role="status" {...props} className={`bloom-toast ${props.className ?? ""}`} />;
+}
+
+export const BloomButton = forwardRef<
+	HTMLButtonElement,
+	ButtonHTMLAttributes<HTMLButtonElement> & { variant?: "secondary" | "primary" | "danger" }
+>(function BloomButton({ className = "", variant = "secondary", ...props }, ref) {
+	return (
+		<button
+			type="button"
+			{...props}
+			ref={ref}
 			className={`bloom-button bloom-button-${variant} ${className}`}
 		/>
 	);
-}
+});
 
 export function BloomNotice({
 	children,

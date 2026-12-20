@@ -138,6 +138,7 @@ impl Phase {
 }
 enum Action {
     Apply(Config),
+    Clipboard(Config),
     Reconcile,
 }
 struct Request {
@@ -238,10 +239,13 @@ impl Service {
         }
     }
     fn apply(&self, config: Config) -> Result<Status, String> {
+        self.apply_action(Action::Apply(config))
+    }
+    fn apply_action(&self, action: Action) -> Result<Status, String> {
         let (tx, rx) = mpsc::channel();
         let phase = Arc::new(Mutex::new(Phase::Queued));
         self.enqueue(Request {
-            action: Action::Apply(config),
+            action,
             reply: Some(tx),
             phase: phase.clone(),
             deadline: Some(Instant::now() + Duration::from_secs(5)),
@@ -273,6 +277,7 @@ struct Worker {
 impl Drop for Worker {
     fn drop(&mut self) {
         self.service.stopping.store(true, Ordering::Release);
+        crate::clipboard_hotkey::shutdown();
         self.engine.shutdown(&mut self.registrar);
         let mut queue = self
             .service
@@ -315,6 +320,7 @@ fn run(service: Arc<Service>) {
         worker.engine.apply(&mut worker.registrar, &mut store, None);
         service.publish(worker.engine.status.clone());
     }
+    crate::clipboard_hotkey::restore(&service.app);
     while !service.is_stopping() {
         loop {
             if service.is_stopping() {
@@ -338,15 +344,22 @@ fn run(service: Arc<Service>) {
                     .unwrap_or_else(|error| error.into_inner());
                 phase.begin(request.deadline, Instant::now())
             };
+            let mut operation_error = None;
             if execute {
-                worker.engine.apply(
-                    &mut worker.registrar,
-                    &mut store,
-                    match request.action {
-                        Action::Apply(config) => Some(config),
-                        Action::Reconcile => None,
-                    },
-                );
+                if let Action::Clipboard(config) = request.action {
+                    operation_error =
+                        crate::clipboard_hotkey::apply(&service.app, config, true).err();
+                } else {
+                    worker.engine.apply(
+                        &mut worker.registrar,
+                        &mut store,
+                        match request.action {
+                            Action::Apply(config) => Some(config),
+                            Action::Reconcile => None,
+                            Action::Clipboard(_) => unreachable!(),
+                        },
+                    );
+                }
             }
             service.pending.fetch_sub(1, Ordering::AcqRel);
             if service.is_stopping() {
@@ -355,7 +368,9 @@ fn run(service: Arc<Service>) {
             }
             let status = service.publish(worker.engine.status.clone());
             if let Some(reply) = request.reply {
-                let result = if !execute {
+                let result = if let Some(error) = operation_error {
+                    Err(error)
+                } else if !execute {
                     Err("Shortcut request expired or was cancelled before execution.".into())
                 } else if service.is_stopping() {
                     Err("Service is stopping. Configuration may have been saved; check the status after restarting.".into())
@@ -371,6 +386,20 @@ fn run(service: Arc<Service>) {
             if message.message == WM_QUIT {
                 service.stopping.store(true, Ordering::Release);
                 break;
+            }
+            if message.message == WM_HOTKEY
+                && crate::clipboard_hotkey::pressed(
+                    message.wParam.0 as i32,
+                    (message.lParam.0 as u32) & 0x000f,
+                    ((message.lParam.0 as u32) >> 16) & 0xffff,
+                )
+            {
+                crate::clipboard_paste::capture();
+                let app = service.app.clone();
+                tauri::async_runtime::spawn_blocking(move || {
+                    let _ = crate::clipboard_service::open_from_hotkey(&app);
+                });
+                continue;
             }
             if message.message == WM_HOTKEY
                 && worker.engine.pressed(
@@ -592,4 +621,12 @@ mod tests {
             .is_err());
         assert!(registrar.unregister(1).is_err());
     }
+}
+
+pub async fn apply_clipboard(config: Config) -> Result<(), String> {
+    let service = service()?;
+    tauri::async_runtime::spawn_blocking(move || service.apply_action(Action::Clipboard(config)))
+        .await
+        .map_err(|_| "Could not configure Clipboard shortcut.")??;
+    Ok(())
 }

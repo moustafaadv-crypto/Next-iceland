@@ -66,6 +66,13 @@ pub fn launch_using(
     shell: &impl Shell,
     commit: impl FnOnce() -> Result<()>,
 ) -> Result<()> {
+    launch_observed_using(path, shell, commit).map(|_| ())
+}
+pub fn launch_observed_using(
+    path: &str,
+    shell: &impl Shell,
+    commit: impl FnOnce() -> Result<()>,
+) -> Result<String> {
     let target = if path.to_lowercase().ends_with(".lnk") {
         path.to_owned()
     } else if shell.is_aumid(path) {
@@ -89,7 +96,8 @@ pub fn launch_using(
         };
         shell.moved_exe(&target).unwrap_or(target)
     };
-    shell.open(&target, commit)
+    shell.open(&target, commit)?;
+    Ok(target)
 }
 pub fn shell_result(code: isize) -> Result<()> {
     if code > 32 {
@@ -97,6 +105,24 @@ pub fn shell_result(code: isize) -> Result<()> {
     } else {
         Err(LaunchError::shell(code))
     }
+}
+
+/// A pinned identity has already been resolved by Rust. Never guess a moved
+/// executable or map it to a different packaged app. Keep the Dock path intact.
+pub fn exact_using(
+    path: &str,
+    shell: &impl Shell,
+    commit: impl FnOnce() -> Result<()>,
+) -> Result<()> {
+    shell.open(path, commit)
+}
+#[cfg(not(test))]
+pub fn checked_exact(path: &str, commit: impl FnOnce() -> Result<()>) -> Result<()> {
+    exact_using(path, &NativeShell, commit)
+}
+#[cfg(test)]
+pub fn checked_exact(_: &str, _: impl FnOnce() -> Result<()>) -> Result<()> {
+    Err(LaunchError::new(Code::OsRequestFailed))
 }
 
 #[cfg(not(test))]
@@ -107,6 +133,24 @@ pub fn checked(path: &str, commit: impl FnOnce() -> Result<()>) -> Result<()> {
 pub fn checked(_: &str, _: impl FnOnce() -> Result<()>) -> Result<()> {
     Err(LaunchError::new(Code::OsRequestFailed))
 }
+#[cfg(not(test))]
+pub fn checked_observed(path: &str, commit: impl FnOnce() -> Result<()>) -> Result<String> {
+    launch_observed_using(path, &NativeShell, commit)
+}
+#[cfg(test)]
+pub fn checked_observed(_: &str, _: impl FnOnce() -> Result<()>) -> Result<String> {
+    Err(LaunchError::new(Code::OsRequestFailed))
+}
+#[cfg(not(test))]
+pub fn checked_exact_observed(path: &str, commit: impl FnOnce() -> Result<()>) -> Result<String> {
+    checked_exact(path, commit)?;
+    Ok(path.to_owned())
+}
+#[cfg(test)]
+pub fn checked_exact_observed(_: &str, _: impl FnOnce() -> Result<()>) -> Result<String> {
+    Err(LaunchError::new(Code::OsRequestFailed))
+}
+
 #[cfg(not(test))]
 struct NativeShell;
 #[cfg(not(test))]
@@ -195,6 +239,64 @@ mod tests {
             self.calls.borrow_mut().push(p.into());
             shell_result(self.code)
         }
+    }
+    #[test]
+    fn observed_legacy_launch_reports_the_actual_target_without_a_second_shell_call() {
+        let fake = Fake {
+            packaged: Some("actual-package".into()),
+            code: 33,
+            ..Default::default()
+        };
+        assert_eq!(
+            launch_observed_using(r"C:\Apps\Editor.exe", &fake, || Ok(())).unwrap(),
+            "actual-package"
+        );
+        assert_eq!(fake.calls.borrow().len(), 1);
+        assert!(checked_observed("missing", || panic!("No native calls in tests")).is_err());
+        assert!(checked_exact_observed("missing", || panic!("No native calls in tests")).is_err());
+    }
+    #[test]
+    fn pinned_launch_never_uses_packaged_or_moved_executable_fallbacks() {
+        let fake = Fake {
+            packaged: Some("different-package".into()),
+            moved: Some(r"C:\Different\editor.exe".into()),
+            code: 33,
+            ..Default::default()
+        };
+        exact_using(r"C:\Original\editor.exe", &fake, || Ok(())).unwrap();
+        assert_eq!(*fake.calls.borrow(), vec![r"C:\Original\editor.exe"]);
+        let denied = Fake {
+            code: 2,
+            moved: Some(r"C:\Different\editor.exe".into()),
+            ..Default::default()
+        };
+        assert_eq!(
+            exact_using(r"C:\Missing\editor.exe", &denied, || Ok(()))
+                .unwrap_err()
+                .code,
+            Code::Unavailable
+        );
+        assert_eq!(*denied.calls.borrow(), vec![r"C:\Missing\editor.exe"]);
+    }
+    #[test]
+    fn pinned_launch_still_requires_the_last_generation_commit_gate() {
+        let fake = Fake {
+            code: 33,
+            ..Default::default()
+        };
+        assert_eq!(
+            exact_using(r"C:\Original\editor.exe", &fake, || Err(LaunchError::new(
+                Code::SessionClosed
+            )))
+            .unwrap_err()
+            .code,
+            Code::SessionClosed
+        );
+        assert!(fake.calls.borrow().is_empty());
+        assert!(checked_exact(r"C:\Original\editor.exe", || panic!(
+            "Native execution must be disabled in tests"
+        ))
+        .is_err());
     }
     #[test]
     fn exe_shortcut_aumid_and_pwa_use_the_same_engine_without_argument_reconstruction() {

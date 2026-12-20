@@ -1,7 +1,7 @@
+import { BloomNavigationItem } from "./design-system/controls";
 import { StrictMode, useState, useEffect, useRef, useCallback } from "react";
 import { createRoot } from "react-dom/client";
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
-import { Effect } from "@tauri-apps/api/window";
 import { invoke } from "@tauri-apps/api/core";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import {
@@ -106,12 +106,7 @@ function SettingsApp() {
 		const preventContext = (e: MouseEvent) => e.preventDefault();
 		document.addEventListener("contextmenu", preventContext as any);
 
-		appWindow
-			.setEffects({
-				effects: ["mica" as Effect],
-				state: "active" as any
-			})
-			.catch(() => {});
+		// Frost material is owned by the shared theme capability resolver.
 
 		return () => {
 			document.removeEventListener("contextmenu", preventContext as any);
@@ -158,7 +153,7 @@ function SettingsApp() {
 						<span>Make it yours</span>
 					</div>
 					{TABS.map(({ id, label, icon: Icon }) => (
-						<button
+						<BloomNavigationItem
 							key={id}
 							aria-current={activeTab === id ? "page" : undefined}
 							className={`sidebar-tab ${id === "launcher" || id === "about" ? "sidebar-separator" : ""} ${activeTab === id ? "active" : ""}`}
@@ -168,7 +163,7 @@ function SettingsApp() {
 								<Icon size={14} strokeWidth={1.5} />
 							</div>
 							<span>{label}</span>
-						</button>
+						</BloomNavigationItem>
 					))}
 				</div>
 

@@ -352,6 +352,7 @@ pub fn dismiss_for_clipboard(window: &WebviewWindow, generation: u64) -> Result<
         {
             return Err("Launcher is busy or closed.".into());
         }
+        crate::clipboard_paste::remember(model.previous);
         model.event(Event::Dismiss(generation, false))
     };
     for effect in effects {
@@ -402,5 +403,19 @@ pub fn launcher_shell_input_ready(window: WebviewWindow, generation: u64) -> Res
         coordinator.dispatch(Event::InputReady(generation));
         coordinator.metric(generation, "launcher_input_ready");
     }
+    Ok(())
+}
+
+pub fn open_from_clipboard() -> Result<(), String> {
+    let coordinator = COORDINATOR
+        .lock()
+        .map_err(|_| "Launcher unavailable.")?
+        .clone()
+        .ok_or("Launcher unavailable.")?;
+    if coordinator.stopping() {
+        return Err("Bloom is shutting down.".into());
+    }
+    coordinator.dispatch(Event::Enabled(true));
+    coordinator.dispatch(Event::Activate(crate::launcher_native::foreground()));
     Ok(())
 }

@@ -63,7 +63,15 @@ test("history has no disk/network/log or broad content broadcast; lifecycle and 
 	assert.ok(
 		state.indexOf("clipboard_service::shutdown()") < state.indexOf("runtime_identity::release()")
 	);
-	assert.doesNotMatch(service, /clipboard_native::read_text\(\)/);
+	const worker = service.slice(
+		service.indexOf("fn capture_once("),
+		service.indexOf("pub fn listener_ended")
+	);
+	assert.ok(
+		worker.indexOf("!h.accepts_capture(epoch)") < worker.indexOf("clipboard_native::read_text()")
+	);
+	assert.match(worker, /drop\(h\);[\s\S]*clipboard_native::read_text\(\)/);
+	assert.match(worker, /h.update\(sequence, \|\| text.unwrap\(\)\)/);
 	assert.match(service, /SETTINGS_FILE_LOCK/);
 	assert.match(service, /clipboard_preferences::patch/);
 	assert.doesNotMatch(
@@ -123,5 +131,11 @@ test("M6.1 persisted preference is boolean-only and never enables a new user", (
 	assert.match(service, /Action::ClearAndStop/);
 	assert.match(service, /h.clear\(confirmed, revision, false\)/);
 	assert.match(service, /READY_GENERATION/);
-	assert.doesNotMatch(service, /WindowEvent::Focused|always_on_top/);
+	assert.doesNotMatch(service, /always_on_top/);
+	const blur = service.match(
+		/if matches!\(event, tauri::WindowEvent::Focused\(false\)\)([\s\S]*?)if let tauri::WindowEvent::CloseRequested/
+	)[1];
+	assert.match(blur, /generation == GENERATION.load\(Ordering::Acquire\)/);
+	assert.match(blur, /crate::clipboard_paste::invalidate\(\)/);
+	assert.doesNotMatch(blur, /(?:close|destroy|hide|disable|clear)\s*\(/);
 });

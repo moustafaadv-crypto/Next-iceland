@@ -11,6 +11,10 @@ pub fn allowed(label: &str, command: &str) -> bool {
                 | "launcher_shell_rows"
                 | "launcher_catalog_snapshot"
                 | "launcher_catalog_icons"
+                | "launcher_pins_snapshot"
+                | "launcher_pins_mutate"
+                | "frost_material"
+                | "launcher_usage_snapshot"
                 | "launcher_launch_selected"
                 | "load_settings"
                 | "get_system_accent_color"
@@ -28,7 +32,7 @@ pub fn handle<R: tauri::Runtime>(
     } else {
         invoke
             .resolver
-            .reject("This Launcher is read-only; the command is not permitted.");
+            .reject("This command is not permitted from the Launcher.");
         true
     }
 }
@@ -44,6 +48,8 @@ mod tests {
             "quit_bloom",
             "restart_bloom",
             "save_setting",
+            "launcher_usage_configure",
+            "launcher_usage_settings_snapshot",
             "reset_settings",
             "get_installed_apps",
             "get_app_icon",
@@ -58,6 +64,8 @@ mod tests {
         for command in [
             "launcher_catalog_snapshot",
             "launcher_catalog_icons",
+            "launcher_pins_snapshot",
+            "launcher_pins_mutate",
             "launcher_open_clipboard",
             "launcher_shell_ready",
             "launcher_shell_dismiss",

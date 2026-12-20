@@ -454,7 +454,10 @@ fn list_sync() -> Vec<BtDevice> {
     }
     let mut devices = merged;
     for device in &mut devices {
-        if device.kind == "audio" && device.can_connect && !active_audio_names.contains(&device.name.to_lowercase()) {
+        if device.kind == "audio"
+            && device.can_connect
+            && !active_audio_names.contains(&device.name.to_lowercase())
+        {
             device.connected = false;
             device.battery = None;
         }

@@ -1,14 +1,33 @@
-//! Session-only text history. Never serialize this model to a file or log it.
+//! Session-only text, URL and image history. Never serialize this model to a file or log it.
 use serde::Serialize;
 pub const MAX_ITEMS: usize = 100;
 pub const MAX_TEXT_BYTES: usize = 32 * 1024;
-pub const MAX_HISTORY_BYTES: usize = 1024 * 1024;
+pub const MAX_HISTORY_BYTES: usize = 96 * 1024 * 1024;
+pub const MAX_TEXT_HISTORY_BYTES: usize = 1024 * 1024;
+pub const MAX_IMAGE_BYTES: usize = crate::clipboard_image::MAX_RGBA_BYTES;
+#[derive(Clone, Serialize)]
+pub struct ImageInfo {
+    pub width: u32,
+    pub height: u32,
+    pub bytes: usize,
+    pub thumbnail: String,
+}
+#[derive(Clone)]
+pub struct ImageData {
+    pub png: std::sync::Arc<Vec<u8>>,
+    pub info: ImageInfo,
+}
 
 #[derive(Clone, Serialize)]
 pub struct Item {
     pub id: u64,
     pub text: String,
     pub pinned: bool,
+    pub timestamp: u64,
+    pub recency: u64,
+    pub image: Option<ImageInfo>,
+    #[serde(skip)]
+    pub image_data: Option<ImageData>,
     #[serde(skip)]
     pin_order: u64,
 }
@@ -22,6 +41,7 @@ pub struct Status {
     pub undo_id: Option<u64>,
     pub undo_remaining_ms: u64,
     pub remember_monitoring: bool,
+    pub image_capture: bool,
     pub error: Option<&'static str>,
 }
 #[derive(Serialize)]
@@ -37,7 +57,10 @@ pub struct History {
     items: Vec<Item>,
     undo: Option<Deletion>,
     pub remember_monitoring: bool,
+    pub image_capture: bool,
+    pub capture_epoch: u64,
     next_id: u64,
+    next_recency: u64,
     next_pin: u64,
     pub skip_sequence: u32,
 }
@@ -50,6 +73,14 @@ struct Deletion {
     deadline: std::time::Instant,
 }
 impl History {
+    pub fn configure_images(&mut self, enabled: bool) {
+        self.capture_epoch = self.capture_epoch.wrapping_add(1);
+        self.image_capture = enabled;
+        self.changed();
+    }
+    pub fn accepts_capture(&self, epoch: u64) -> bool {
+        self.enabled && self.capture_epoch == epoch
+    }
     pub fn status(&self) -> Status {
         let undo = self.live_undo();
         Status {
@@ -64,6 +95,7 @@ impl History {
                     .as_millis() as u64
             }),
             remember_monitoring: self.remember_monitoring,
+            image_capture: self.image_capture,
             error: self.error,
         }
     }
@@ -98,6 +130,7 @@ impl History {
         self.revision += 1;
     }
     pub fn disable(&mut self) {
+        self.capture_epoch = self.capture_epoch.wrapping_add(1);
         self.enabled = false;
         self.items.clear();
         self.undo = None;
@@ -106,16 +139,49 @@ impl History {
         self.changed();
     }
     fn bytes(&self) -> usize {
-        self.items.iter().map(|i| i.text.len()).sum()
+        self.items.iter().map(item_bytes).sum()
     }
     fn make_room(&mut self, bytes: usize) -> bool {
+        self.make_room_for(bytes, bytes, 0)
+    }
+    fn text_bytes(&self) -> usize {
+        self.items
+            .iter()
+            .filter(|i| i.image.is_none())
+            .map(|i| i.text.len())
+            .sum()
+    }
+    fn make_room_for(&mut self, bytes: usize, text_bytes: usize, thumbnail_bytes: usize) -> bool {
         let pinned: Vec<_> = self.items.iter().filter(|i| i.pinned).collect();
-        if pinned.len() >= MAX_ITEMS
-            || pinned.iter().map(|i| i.text.len()).sum::<usize>() + bytes > MAX_HISTORY_BYTES
+        if pinned
+            .iter()
+            .filter(|i| i.image.is_none())
+            .map(|i| i.text.len())
+            .sum::<usize>()
+            + text_bytes
+            > MAX_TEXT_HISTORY_BYTES
+            || pinned
+                .iter()
+                .map(|i| i.image.as_ref().map_or(0, |m| m.thumbnail.len()))
+                .sum::<usize>()
+                + thumbnail_bytes
+                > crate::clipboard_image::MAX_THUMBNAIL_CACHE_BYTES
+            || pinned.len() >= MAX_ITEMS
+            || pinned.iter().map(|i| item_bytes(i)).sum::<usize>() + bytes > MAX_HISTORY_BYTES
         {
             return false;
         }
-        while self.items.len() >= MAX_ITEMS || self.bytes() + bytes > MAX_HISTORY_BYTES {
+        while self.items.len() >= MAX_ITEMS
+            || self.bytes() + bytes > MAX_HISTORY_BYTES
+            || self.text_bytes() + text_bytes > MAX_TEXT_HISTORY_BYTES
+            || self
+                .items
+                .iter()
+                .map(|i| i.image.as_ref().map_or(0, |m| m.thumbnail.len()))
+                .sum::<usize>()
+                + thumbnail_bytes
+                > crate::clipboard_image::MAX_THUMBNAIL_CACHE_BYTES
+        {
             let Some(at) = self.items.iter().rposition(|i| !i.pinned) else {
                 return false;
             };
@@ -135,8 +201,15 @@ impl History {
             self.changed();
             return;
         }
-        if let Some(at) = self.items.iter().position(|i| i.text == text) {
-            let item = self.items.remove(at);
+        self.next_recency += 1;
+        if let Some(at) = self
+            .items
+            .iter()
+            .position(|i| i.image.is_none() && i.text == text)
+        {
+            let mut item = self.items.remove(at);
+            item.timestamp = crate::utils::get_now_ms().max(0) as u64;
+            item.recency = self.next_recency;
             self.items.insert(0, item);
         } else {
             if !self.make_room(text.len()) {
@@ -150,6 +223,10 @@ impl History {
                 Item {
                     id: self.next_id,
                     text,
+                    timestamp: crate::utils::get_now_ms().max(0) as u64,
+                    recency: self.next_recency,
+                    image: None,
+                    image_data: None,
                     pinned: false,
                     pin_order: 0,
                 },
@@ -214,6 +291,7 @@ impl History {
             .position(|i| i.id == id)
             .ok_or("Item no longer exists.")?;
         let item = self.items.remove(at);
+        debug_assert!(item_bytes(&item) <= crate::clipboard_image::MAX_UNDO_BYTES);
         self.undo = Some(Deletion {
             at,
             following: self.items.get(at).map(|i| i.id),
@@ -244,12 +322,20 @@ impl History {
                     at.min(self.items.len())
                 }
             });
-        if let Some(existing) = self.items.iter_mut().find(|i| i.text == item.text) {
+        if let Some(existing) = self.items.iter_mut().find(|i| same_item(i, &item)) {
             if !existing.pinned && item.pinned {
                 existing.pin_order = item.pin_order;
             }
             existing.pinned |= item.pinned;
-        } else if self.make_room(item.text.len()) {
+        } else if self.make_room_for(
+            item_bytes(&item),
+            if item.image.is_none() {
+                item.text.len()
+            } else {
+                0
+            },
+            item.image.as_ref().map_or(0, |m| m.thumbnail.len()),
+        ) {
             self.items.insert(at.min(self.items.len()), item);
         } else {
             self.undo = Some(Deletion {
@@ -278,12 +364,103 @@ impl History {
         if stop {
             self.disable();
         } else {
+            self.capture_epoch = self.capture_epoch.wrapping_add(1);
             self.items.clear();
             self.undo = None;
             self.error = None;
             self.changed();
         }
         Ok(())
+    }
+}
+
+fn item_bytes(i: &Item) -> usize {
+    i.text.len()
+        + i.image.as_ref().map_or(0, |info| info.thumbnail.len())
+        + i.image_data.as_ref().map_or(0, |d| d.png.len())
+}
+fn same_item(a: &Item, b: &Item) -> bool {
+    match (&a.image_data, &b.image_data) {
+        (Some(a), Some(b)) => {
+            a.info.width == b.info.width && a.info.height == b.info.height && a.png == b.png
+        }
+        (None, None) => a.text == b.text,
+        _ => false,
+    }
+}
+impl History {
+    #[cfg(test)]
+    pub fn capture_image(
+        &mut self,
+        rgba: Vec<u8>,
+        width: u32,
+        height: u32,
+    ) -> Result<(), &'static str> {
+        if !self.enabled || !self.image_capture {
+            return Ok(());
+        }
+        let (data, info) = crate::clipboard_image::prepare(rgba, width, height)?;
+        self.capture_prepared_image(data, info)
+    }
+    pub fn capture_prepared_image(
+        &mut self,
+        data: ImageData,
+        info: ImageInfo,
+    ) -> Result<(), &'static str> {
+        if !self.enabled || !self.image_capture {
+            return Ok(());
+        }
+        let width = info.width;
+        let height = info.height;
+        if data.png.len() > crate::clipboard_image::MAX_STORED_BYTES
+            || info.thumbnail.len() > crate::clipboard_image::MAX_THUMBNAIL_BYTES
+        {
+            return Err("Image exceeds storage limits.");
+        }
+        self.next_recency += 1;
+        if let Some(at) = self.items.iter().position(|i| {
+            i.image_data.as_ref().is_some_and(|d| {
+                d.info.width == width && d.info.height == height && d.png == data.png
+            })
+        }) {
+            let mut item = self.items.remove(at);
+            item.timestamp = crate::utils::get_now_ms().max(0) as u64;
+            item.recency = self.next_recency;
+            self.items.insert(0, item);
+            self.changed();
+            return Ok(());
+        }
+        if !self.make_room_for(
+            data.png.len() + info.thumbnail.len() + format!("Image {width} × {height}").len(),
+            0,
+            info.thumbnail.len(),
+        ) {
+            return Err("History is full of pinned items.");
+        }
+        self.next_id += 1;
+        self.items.insert(
+            0,
+            Item {
+                id: self.next_id,
+                text: format!("Image {width} × {height}"),
+                timestamp: crate::utils::get_now_ms().max(0) as u64,
+                recency: self.next_recency,
+                pinned: false,
+                pin_order: 0,
+                image: Some(info.clone()),
+                image_data: Some(data),
+            },
+        );
+        self.error = None;
+        self.changed();
+        Ok(())
+    }
+    pub fn image_data(&self, id: u64) -> Result<ImageData, &'static str> {
+        self.items
+            .iter()
+            .find(|i| i.id == id)
+            .and_then(|i| i.image_data.clone())
+            .ok_or("Image no longer exists.")
     }
 }
 
@@ -506,5 +683,129 @@ mod tests {
         assert_eq!(h.items.iter().map(|i| i.id).collect::<Vec<_>>(), [3, 2, 1]);
         assert_eq!(h.snapshot().items[0].id, 1);
         assert!(h.snapshot().items[0].pinned);
+    }
+}
+
+#[cfg(test)]
+mod frost_image_tests {
+    use super::*;
+    #[test]
+    fn images_require_both_consents_and_reject_invalid_dimensions() {
+        let mut h = History::default();
+        h.capture_image(vec![0; 16], 2, 2).unwrap();
+        assert_eq!(h.status().count, 0);
+        h.enabled = true;
+        h.capture_image(vec![0; 16], 2, 2).unwrap();
+        assert_eq!(h.status().count, 0);
+        h.image_capture = true;
+        assert!(h.capture_image(vec![0; 4], 5000, 1).is_err());
+        assert!(h.capture_image(vec![0; 4], 2, 2).is_err());
+    }
+    #[test]
+    fn image_identity_pin_quality_and_undo_are_preserved() {
+        let mut h = History::default();
+        h.enabled = true;
+        h.image_capture = true;
+        let pixels = vec![10, 20, 30, 0, 40, 50, 60, 255];
+        h.capture_image(pixels.clone(), 2, 1).unwrap();
+        let id = h.snapshot().items[0].id;
+        h.pin(id).unwrap();
+        h.capture_image(pixels.clone(), 2, 1).unwrap();
+        assert_eq!(h.status().count, 1);
+        assert!(h.snapshot().items[0].pinned);
+        assert_eq!(
+            crate::clipboard_image::decode(&h.image_data(id).unwrap()).unwrap(),
+            pixels
+        );
+        h.delete(id).unwrap();
+        assert_eq!(h.status().count, 0);
+        h.undo(h.status().undo_id.unwrap()).unwrap();
+        assert_eq!(
+            crate::clipboard_image::decode(&h.image_data(id).unwrap()).unwrap(),
+            pixels
+        );
+        h.clear(true, h.revision, false).unwrap();
+        assert!(h.image_data(id).is_err());
+        assert!(!h.status().can_undo);
+    }
+    #[test]
+    fn image_metadata_never_serializes_the_full_rgba_buffer() {
+        let mut h = History::default();
+        h.enabled = true;
+        h.image_capture = true;
+        h.capture_image(vec![1, 2, 3, 4], 1, 1).unwrap();
+        let json = serde_json::to_string(&h.snapshot()).unwrap();
+        assert!(json.contains("data:image/png;base64,"));
+        assert!(!json.contains("rgba"));
+        h.disable();
+        assert_eq!(h.status().count, 0);
+        assert!(h.items.is_empty());
+    }
+    #[test]
+    fn mixed_history_is_bounded_and_keeps_text_budget() {
+        let mut h = History::default();
+        h.enabled = true;
+        h.image_capture = true;
+        for n in 0..MAX_ITEMS + 10 {
+            h.capture(format!("{n}{}", "x".repeat(32700)));
+        }
+        assert!(h.text_bytes() <= MAX_TEXT_HISTORY_BYTES);
+        for n in 0..MAX_ITEMS + 1 {
+            h.capture_image(vec![n as u8, 2, 3, 255], 1, 1).unwrap();
+        }
+        assert!(h.items.len() <= MAX_ITEMS);
+        assert!(h.bytes() <= MAX_HISTORY_BYTES);
+    }
+}
+
+#[cfg(test)]
+mod m76_memory_tests {
+    use super::*;
+    #[test]
+    fn late_capture_is_rejected_after_clear_disable_or_consent_change() {
+        let mut h = History {
+            enabled: true,
+            ..Default::default()
+        };
+        let epoch = h.capture_epoch;
+        assert!(h.accepts_capture(epoch));
+        h.clear(true, h.revision, false).unwrap();
+        assert!(!h.accepts_capture(epoch));
+        let epoch = h.capture_epoch;
+        h.configure_images(false);
+        assert!(!h.accepts_capture(epoch));
+        let epoch = h.capture_epoch;
+        h.disable();
+        h.enabled = true;
+        assert!(!h.accepts_capture(epoch));
+    }
+    #[test]
+    fn stored_budget_eviction_pin_undo_and_cleanup() {
+        let mut h = History {
+            enabled: true,
+            image_capture: true,
+            ..Default::default()
+        };
+        for n in 0..5 {
+            let (mut data, info) =
+                crate::clipboard_image::prepare(vec![n, 2, 3, 255], 1, 1).unwrap();
+            data.png = std::sync::Arc::new(vec![n; 24 * 1024 * 1024]);
+            h.capture_prepared_image(data, info).unwrap();
+            if n == 0 {
+                h.pin(1).unwrap();
+            }
+        }
+        assert!(h.bytes() <= MAX_HISTORY_BYTES);
+        assert!(h.snapshot().items[0].pinned);
+        assert_eq!(h.status().count, 3);
+        h.delete(1).unwrap();
+        assert!(h
+            .undo
+            .as_ref()
+            .is_some_and(|u| item_bytes(&u.item) <= crate::clipboard_image::MAX_UNDO_BYTES));
+        h.undo(h.status().undo_id.unwrap()).unwrap();
+        assert!(h.snapshot().items[0].pinned);
+        h.disable();
+        assert!(h.items.is_empty() && h.undo.is_none());
     }
 }

@@ -1,0 +1,318 @@
+/* Shared production patterns. Geometry/positioning stays with each native owner. */
+#root :is(.bloom-icon-button, .bloom-navigation-item, .bloom-app-tile, .bloom-button) {
+	font: var(--ui-weight-medium) var(--ui-caption)/var(--ui-leading) var(--ui-font);
+	color: var(--ui-text);
+	cursor: pointer;
+	border-radius: var(--ui-radius-control);
+	transition:
+		background var(--ui-fast) var(--ui-ease),
+		border-color var(--ui-fast) var(--ui-ease);
+}
+#root :is(.bloom-icon-button, .bloom-navigation-item) {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	gap: var(--ui-space-2);
+	border: var(--ui-border-width) solid transparent;
+	background: transparent;
+	min-height: var(--ui-control-compact);
+	padding: var(--ui-space-1) var(--ui-space-2);
+}
+#root .bloom-icon-button {
+	width: var(--ui-control-compact);
+	padding: var(--ui-space-1);
+	flex-shrink: 0;
+}
+#root :is(.bloom-navigation-item, .bloom-shortcut-badge) {
+	border-radius: var(--ui-radius-pill);
+}
+#root
+	:is(.bloom-navigation-item[aria-current="page"], .bloom-navigation-item[aria-pressed="true"]) {
+	background: var(--ui-selected);
+	color: var(--ui-text);
+	border-color: var(--ui-border);
+}
+#root
+	:is(.bloom-icon-button, .bloom-navigation-item, .bloom-app-tile, .bloom-button):hover:not(
+		:disabled
+	) {
+	background: var(--ui-hover);
+}
+#root
+	:is(.bloom-icon-button, .bloom-navigation-item, .bloom-app-tile, .bloom-button):active:not(
+		:disabled
+	) {
+	background: var(--ui-pressed);
+}
+#root :is(.bloom-icon-button, .bloom-navigation-item, .bloom-app-tile, .bloom-button):disabled {
+	opacity: var(--ui-disabled-opacity);
+	cursor: not-allowed;
+}
+#root :is(.bloom-icon-button, .bloom-navigation-item, .bloom-app-tile, .bloom-button):focus-visible,
+#root :is(.context-menu, .submenu) [role="menuitem"]:focus-visible {
+	outline: var(--ui-focus-width) solid var(--ui-accent);
+	outline-offset: var(--ui-focus-offset);
+}
+#root .bloom-search-field {
+	display: flex;
+	align-items: center;
+	gap: var(--ui-space-3);
+	min-height: var(--ui-search-height);
+	padding: var(--ui-space-2) var(--ui-space-3);
+	border: var(--ui-border-width) solid var(--ui-border);
+	border-radius: var(--ui-radius-control);
+	background: var(--ui-group);
+	color: var(--ui-helper);
+	box-shadow: none;
+}
+#root .bloom-search-field:focus-within {
+	outline: var(--ui-focus-width) solid var(--ui-accent);
+	outline-offset: var(--ui-focus-offset);
+	box-shadow: none;
+}
+#root .bloom-search-field input {
+	flex: 1;
+	min-width: 0;
+	width: 100%;
+	border: 0;
+	background: transparent;
+	color: var(--ui-text);
+	font: var(--ui-weight-normal) 18px/var(--ui-leading) var(--ui-font);
+	padding: 0;
+	outline: 0;
+}
+#root .bloom-search-field input::placeholder {
+	color: var(--ui-helper);
+	opacity: 1;
+}
+#root .bloom-shortcut-badge {
+	font: inherit;
+	font-size: var(--ui-micro);
+	border: var(--ui-border-width) solid var(--ui-border);
+	padding: 0 var(--ui-space-1);
+}
+#root .bloom-card {
+	border: var(--ui-border-width) solid var(--ui-border);
+	background: var(--ui-group);
+	border-radius: var(--ui-radius-card);
+}
+#root .bloom-card.selected {
+	background: var(--ui-selected);
+	border-color: var(--ui-accent);
+	box-shadow: inset 0 0 0 var(--ui-border-width) var(--ui-accent);
+}
+#root .bloom-preview-panel {
+	background: var(--ui-group);
+	border-radius: var(--ui-radius-menu);
+	color: var(--ui-text);
+}
+#root
+	:is(
+		.bloom-context-menu,
+		.context-menu,
+		.submenu,
+		.tooltip,
+		.preview-tooltip,
+		.status-tooltip,
+		.bloom-toast,
+		.dock-toast,
+		.undo-toast,
+		.confirm
+	) {
+	background: var(--ui-elevated);
+	color: var(--ui-text);
+	border: var(--ui-border-width) solid var(--ui-border);
+	border-radius: var(--ui-radius-menu);
+	box-shadow: var(--ui-shadow-raised);
+	font-family: var(--ui-font);
+	backdrop-filter: none;
+}
+#root .bloom-context-menu {
+	position: fixed;
+	z-index: var(--ui-layer-popover);
+	display: flex;
+	flex-direction: column;
+	gap: var(--ui-space-1);
+	padding: var(--ui-space-2);
+	overflow: auto;
+}
+#root .bloom-context-menu strong {
+	padding: var(--ui-space-1) var(--ui-space-2);
+	font-size: var(--ui-caption);
+	overflow-wrap: anywhere;
+}
+#root .bloom-context-menu button {
+	text-align: start;
+	justify-content: flex-start;
+	min-height: var(--ui-control-height);
+	padding: var(--ui-space-2);
+	border: 0;
+	border-radius: var(--ui-radius-control);
+	font-size: var(--ui-caption);
+	color: var(--ui-text);
+	background: transparent;
+}
+#root :is(.bloom-context-menu button, .menu-item):hover {
+	background: var(--ui-hover);
+	color: var(--ui-text);
+}
+#root .bloom-context-menu button:disabled {
+	opacity: var(--ui-disabled-opacity);
+	cursor: not-allowed;
+}
+#root .bloom-context-menu button:focus-visible {
+	outline: var(--ui-focus-width) solid var(--ui-accent);
+	outline-offset: calc(-1 * var(--ui-focus-width));
+}
+#root :is(.menu-item.quit, .bloom-context-menu .destructive, .dock-toast, .error) {
+	color: var(--ui-danger);
+}
+#root :is(.menu-item.quit, .menu-item.has-submenu .submenu .menu-item.quit):hover {
+	background: var(--ui-hover);
+	color: var(--ui-danger);
+}
+#root .menu-item.has-submenu:hover,
+#root .menu-item.has-submenu .submenu .menu-item:hover {
+	background: var(--ui-hover);
+}
+#root :is(.menu-divider, .setting-divider) {
+	background: var(--ui-border);
+}
+#root .setting-item {
+	min-height: var(--ui-row-height);
+	padding: var(--ui-space-3) var(--ui-space-4);
+}
+#root :is(.setting-label, .setting-desc) {
+	line-height: var(--ui-leading);
+}
+#root .setting-group {
+	border-color: var(--ui-border);
+	border-radius: var(--ui-radius-card);
+}
+#root .setting-label {
+	font-size: var(--ui-body);
+	font-weight: var(--ui-weight-medium);
+}
+#root .setting-desc {
+	font-size: var(--ui-caption);
+	color: var(--ui-helper);
+}
+#root :is(.sidebar-tab.active, .sidebar-tab:hover) {
+	background: var(--ui-selected);
+}
+#root :is(.settings-select, .hotkey-editor input, .city-search-input) {
+	background: var(--ui-group);
+	color: var(--ui-text);
+	border: var(--ui-border-width) solid var(--ui-border);
+	border-radius: var(--ui-radius-control);
+}
+#root :is(input[type="checkbox"], input[type="range"], select) {
+	accent-color: var(--ui-accent);
+}
+#root :is(.setting-item, .sidebar-tab, .settings-select, .hotkey-editor input):focus-visible {
+	outline: var(--ui-focus-width) solid var(--ui-accent);
+	outline-offset: var(--ui-focus-offset);
+}
+#root .bloom-toast {
+	z-index: var(--ui-layer-toast);
+}
+#root .confirm {
+	z-index: var(--ui-layer-dialog);
+}
+/* Notch/Dock silhouette, icon artwork and all native-owned placement are exceptions. */
+@media (prefers-reduced-motion: reduce) {
+	#root :is(.bloom-design-system, .screen, .dock-container, .overlay-container) *,
+	#root :is(.bloom-design-system, .screen, .dock-container, .overlay-container) *::before,
+	#root :is(.bloom-design-system, .screen, .dock-container, .overlay-container) *::after {
+		transition: none !important;
+		animation: none !important;
+		scroll-behavior: auto !important;
+	}
+}
+@media (forced-colors: active) {
+	#root
+		:is(
+			.bloom-card,
+			.bloom-context-menu,
+			.bloom-toast,
+			.tooltip,
+			.status-tooltip,
+			.preview-tooltip,
+			.submenu,
+			.context-menu,
+			.bloom-search-field,
+			.bloom-preview-panel
+		) {
+		background: Canvas;
+		color: CanvasText;
+		border-color: CanvasText;
+		box-shadow: none;
+	}
+	#root :is(.bloom-navigation-item, .bloom-icon-button, .bloom-app-tile):focus-visible {
+		outline-color: Highlight;
+	}
+	#root .bloom-card.selected {
+		border-color: Highlight;
+		box-shadow: inset 0 0 0 1px Highlight;
+	}
+}
+
+#root .bloom-navigation-item.sidebar-tab {
+	justify-content: flex-start;
+	border-radius: var(--ui-radius-control);
+	min-height: var(--ui-control-height);
+}
+#root :is(.bloom-icon-button, .bloom-navigation-item, .bloom-button, .bloom-search-field) .lucide {
+	stroke-width: var(--ui-icon-stroke);
+}
+#root .bloom-icon-button > .lucide {
+	width: var(--ui-icon-small);
+	height: var(--ui-icon-small);
+}
+#root .bloom-button-primary {
+	background: var(--ui-accent);
+	color: var(--ui-on-accent);
+}
+#root .bloom-button-danger {
+	color: var(--ui-danger);
+}
+#root :is(.bloom-card, .bloom-preview-panel) {
+	padding: var(--ui-space-2);
+}
+
+#root .bloom-app-tile {
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	flex-direction: column;
+	gap: var(--ui-space-2);
+	padding: var(--ui-space-2);
+	border: 0;
+	background: transparent;
+	min-width: 0;
+}
+#root .bloom-app-tile[aria-disabled="true"] {
+	opacity: var(--ui-disabled-opacity);
+}
+
+/* Retained native toggle markup is a compatibility consumer of the same states. */
+#root .toggle-switch .slider {
+	background: var(--ui-group);
+	border-color: var(--ui-helper);
+}
+#root .toggle-switch .slider::before {
+	background: var(--ui-text);
+	box-shadow: var(--ui-shadow);
+}
+#root .toggle-switch input:checked + .slider {
+	background: var(--ui-success);
+	border-color: var(--ui-success);
+}
+#root .toggle-switch input:checked + .slider::before {
+	background: var(--ui-surface);
+	border-color: var(--ui-surface);
+}
+#root .toggle-switch:has(input:disabled) {
+	opacity: var(--ui-disabled-opacity);
+	cursor: not-allowed;
+}

@@ -77,6 +77,22 @@ test("validates native snapshots and discards unnecessary metadata", () => {
 	])
 		expect(() => parseSnapshot(bad)).toThrow();
 });
+test("home-visible icons reuse the bounded catalog pipeline in batches of seven", async () => {
+	const fake = new Fake();
+	fake.read = async () =>
+		snapshot(
+			1,
+			Array.from({ length: 24 }, (_, n) => app(n + 1))
+		);
+	const { controller } = setup(fake);
+	await controller.start();
+	await settle();
+	controller.setVisibleIcons(Array.from({ length: 21 }, (_, n) => app(n + 1).id));
+	await settle();
+	expect(fake.iconRequests.every((ids) => ids.length <= 7)).toBe(true);
+	for (let n = 1; n <= 21; n++) expect(controller.state.icons.has(app(n).id)).toBe(true);
+	controller.dispose();
+});
 test("initial asynchronous load remains searchable and only reads once", async () => {
 	const { fake, controller } = setup();
 	const pending = deferred<unknown>();
@@ -111,7 +127,7 @@ test("keyboard/mouse selection uses identity and Enter only acknowledges", async
 	controller.select(app(2).id);
 	controller.acknowledge();
 	expect(controller.state.selectedId).toBe(app(2).id);
-	expect(controller.state.feedback).toContain("لم يتم فتح");
+	expect(controller.state.feedback).toContain("was not opened");
 	expect(fake.requests).toEqual([false]);
 	expect([...fake.listeners.keys()]).toHaveLength(2);
 	// Boundary intentionally has only snapshot, icons and subscriptions: no execute method.
@@ -276,7 +292,7 @@ test("subscription failure is recoverable through manual refresh", async () => {
 	const { controller } = setup(fake);
 	await controller.start();
 	expect(fake.stops).toBe(1);
-	expect(controller.state.error).toContain("التحديث التلقائي");
+	expect(controller.state.error).toContain("Live catalog updates");
 	expect(controller.state.entries).toHaveLength(2);
 	await controller.refresh();
 	expect(fake.requests).toEqual([false, true]);

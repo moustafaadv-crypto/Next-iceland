@@ -65,7 +65,9 @@ img {
 	cursor: pointer;
 }
 
-.keyboard-layout-menu button.active { background: rgba(255, 255, 255, 0.28); }
+.keyboard-layout-menu button.active {
+	background: rgba(255, 255, 255, 0.28);
+}
 
 .expanded-battery {
 	position: absolute;
@@ -90,10 +92,14 @@ img {
 	gap: 7px;
 	width: 100%;
 	font-size: 10px;
-	opacity: .85;
+	opacity: 0.85;
 }
 
-.media-seek-row input { flex: 1; min-width: 0; accent-color: white; }
+.media-seek-row input {
+	flex: 1;
+	min-width: 0;
+	accent-color: white;
+}
 
 /* Registered so hover and theme changes fade the notch colour: it drives the
    edge surface's mask, and a plain custom property would snap. */
@@ -428,7 +434,7 @@ img {
 }
 
 .timer-finished {
-	color: #ff453a !important;
+	color: var(--ui-danger) !important;
 	animation:
 		timer-pop 0.65s cubic-bezier(0.22, 1, 0.36, 1) 1,
 		timer-heartbeat 1.9s ease-in-out 0.65s infinite;
@@ -536,13 +542,9 @@ img {
    App.tsx places it below or beside the pill. */
 .status-tooltip {
 	position: absolute;
-	z-index: 20;
+	z-index: var(--ui-layer-popover);
 	pointer-events: none;
 	padding: 8px 11px;
-	border-radius: 11px;
-	background: var(--bloom-bg-expanded, rgba(20, 20, 20, 0.92));
-	color: var(--bloom-text, white);
-	box-shadow: 0 6px 20px rgba(0, 0, 0, 0.35);
 	font-size: 11px;
 	font-weight: 500;
 	line-height: 1.5;
@@ -568,7 +570,7 @@ img {
 	width: 5px;
 	height: 5px;
 	border-radius: 50%;
-	background: #32d74b;
+	background: var(--ui-success);
 	pointer-events: none;
 }
 
@@ -1186,7 +1188,7 @@ img {
 }
 
 .timer-clock.invalid .roll-num {
-	color: #ff453a;
+	color: var(--ui-danger);
 }
 
 .timer-controls-row {
@@ -1207,11 +1209,11 @@ img {
 }
 
 .timer-section-new.state-finished {
-	color: #ff453a;
+	color: var(--ui-danger);
 }
 
 .timer-section-new.state-finished .roll-num {
-	color: #ff453a;
+	color: var(--ui-danger);
 }
 
 .timer-section-new.state-finished .timer-clock {
@@ -1935,13 +1937,13 @@ img {
 }
 
 .device-alert-battery .level {
-	stroke: #32d74b;
+	stroke: var(--ui-success);
 	stroke-linecap: round;
 	transition: stroke-dasharray 0.6s ease;
 }
 
 .device-alert-battery.low .level {
-	stroke: #ff453a;
+	stroke: var(--ui-danger);
 }
 
 .device-alert-battery span {
@@ -1975,7 +1977,7 @@ img {
 .device-alert-bud-charging {
 	width: 9px;
 	height: 9px;
-	color: #32d74b;
+	color: var(--ui-success);
 	fill: currentColor;
 	stroke-width: 0;
 }
@@ -2018,7 +2020,7 @@ img {
 }
 
 .severity-warning .announcement-icon {
-	color: #ff9f0a;
+	color: var(--ui-warning);
 }
 
 .announcement-title {
@@ -2723,25 +2725,55 @@ img {
 }
 
 /* V04 N03: primary Command Center text only; original geometry and icon sizes stay intact. */
-.bloom.primary-notch .cc-classic-slider-label { font-size: 10px; }
-.bloom.primary-notch .cc-classic-percentage { font-size: 10px; font-weight: 500; }
+.bloom.primary-notch .cc-classic-slider-label {
+	font-size: 10px;
+}
+.bloom.primary-notch .cc-classic-percentage {
+	font-size: 10px;
+	font-weight: 500;
+}
 
 /* VC01: status takes its actual intrinsic width in either expanded music header. */
 .track-header-row > .expanded-battery,
 .cmp-row-info > .expanded-battery {
- position: static;
- transform: none;
- flex: none;
- align-self: flex-start;
- margin-top: 4px;
+	position: static;
+	transform: none;
+	flex: none;
+	align-self: flex-start;
+	margin-top: 4px;
 }
 .track-header-row > .header-visualizer-wrap,
-.cmp-row-info > .cmp-visualizer { flex: none; }
-.premium-title-wrap, .cmp-marquee-wrap { min-width: 0; overflow: hidden; }
-.premium-artist, .cmp-artist { min-width: 0; max-width: 100%; }
+.cmp-row-info > .cmp-visualizer {
+	flex: none;
+}
+.premium-title-wrap,
+.cmp-marquee-wrap {
+	min-width: 0;
+	overflow: hidden;
+}
+.premium-artist,
+.cmp-artist {
+	min-width: 0;
+	max-width: 100%;
+}
 /* VC02: keep two equal tracks; names may truncate, never grow the grid. */
-.cc-pills-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-.cc-pill-tile { min-width: 0; }
-.cc-pill-info { flex: 1; min-width: 0; overflow: hidden; }
-.cc-pill-icon-wrapper { flex: none; }
-.cc-pill-title, .cc-pill-status { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cc-pills-grid {
+	grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.cc-pill-tile {
+	min-width: 0;
+}
+.cc-pill-info {
+	flex: 1;
+	min-width: 0;
+	overflow: hidden;
+}
+.cc-pill-icon-wrapper {
+	flex: none;
+}
+.cc-pill-title,
+.cc-pill-status {
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}

@@ -143,7 +143,7 @@ body,
 	width: 10px;
 	flex: 1;
 	min-height: 0;
-	background: rgba(255, 255, 255, 0.2);
+	background: var(--ui-selected);
 	border-radius: 20px;
 	position: relative;
 	overflow: hidden;
@@ -298,7 +298,7 @@ body,
 	width: 10px;
 	flex: 1;
 	min-height: 48px;
-	background: rgba(255, 255, 255, 0.2);
+	background: var(--ui-selected);
 	border-radius: 20px;
 	overflow: hidden;
 }
@@ -434,7 +434,7 @@ body,
 .brightness-notch-bar {
 	width: 10px;
 	height: 136px;
-	background: rgba(255, 255, 255, 0.2);
+	background: var(--ui-selected);
 	border-radius: 20px;
 	position: relative;
 	overflow: hidden;
@@ -478,7 +478,7 @@ body,
 
 .light-mode .volume-notch-bar,
 .light-mode .brightness-notch-bar {
-	background: rgba(0, 0, 0, 0.12);
+	background: var(--ui-selected);
 }
 
 /* Mirrored HUD positions. Keep these after the default side rules. */
@@ -489,14 +489,35 @@ body,
 	outline-offset: 2px;
 }
 
-.hud-volume-right .volume-notch-wrapper { left: auto; right: 0; }
-.hud-volume-right .volume-notch { border-radius: var(--volume-radius, 18px) 0 0 var(--volume-radius, 18px); }
-.hud-volume-right .volume-notch-wrapper > .edge-surface { border-radius: var(--volume-radius, 18px) 0 0 var(--volume-radius, 18px); }
-.hud-volume-right .volume-notch-content-group { align-self: flex-end; }
-.hud-volume-right .volume-mixer-panel { left: auto; right: 42px; }
-.hud-volume-right .brightness-notch-wrapper { right: auto; left: 0; }
-.hud-volume-right .brightness-notch { border-radius: 0 var(--brightness-radius, 18px) var(--brightness-radius, 18px) 0; }
+.hud-volume-right .volume-notch-wrapper {
+	left: auto;
+	right: 0;
+}
+.hud-volume-right .volume-notch {
+	border-radius: var(--volume-radius, 18px) 0 0 var(--volume-radius, 18px);
+}
+.hud-volume-right .volume-notch-wrapper > .edge-surface {
+	border-radius: var(--volume-radius, 18px) 0 0 var(--volume-radius, 18px);
+}
+.hud-volume-right .volume-notch-content-group {
+	align-self: flex-end;
+}
+.hud-volume-right .volume-mixer-panel {
+	left: auto;
+	right: 42px;
+}
+.hud-volume-right .brightness-notch-wrapper {
+	right: auto;
+	left: 0;
+}
+.hud-volume-right .brightness-notch {
+	border-radius: 0 var(--brightness-radius, 18px) var(--brightness-radius, 18px) 0;
+}
 
 /* V04 O01: visual separator only, mirrored with the existing HUD placement. */
-.volume-mixer-panel { box-shadow: inset 1px 0 var(--bloom-border); }
-.hud-volume-right .volume-mixer-panel { box-shadow: inset -1px 0 var(--bloom-border); }
+.volume-mixer-panel {
+	box-shadow: inset 1px 0 var(--bloom-border);
+}
+.hud-volume-right .volume-mixer-panel {
+	box-shadow: inset -1px 0 var(--bloom-border);
+}

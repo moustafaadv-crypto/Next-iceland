@@ -2,6 +2,9 @@ export interface Clip {
 	id: number;
 	text: string;
 	pinned: boolean;
+	timestamp?: number;
+	recency?: number;
+	image?: { width: number; height: number; bytes: number; thumbnail: string } | null;
 }
 export interface Status {
 	enabled: boolean;
@@ -11,6 +14,7 @@ export interface Status {
 	undoId: number | null;
 	undoRemainingMs: number;
 	rememberMonitoring: boolean;
+	imageCapture?: boolean;
 	error: string | null;
 }
 export interface Snapshot {
@@ -18,7 +22,7 @@ export interface Snapshot {
 	items: Clip[];
 }
 export type Action =
-	| { kind: "copy" | "pin" | "delete"; id: number }
+	| { kind: "copy" | "paste" | "pin" | "delete" | "save"; id: number }
 	| { kind: "undo" | "dismissUndo"; id: number }
 	| { kind: "clear" | "clearAndStop"; confirmed: boolean; revision: number };
 export const normalize = (text: string) =>
@@ -58,6 +62,10 @@ export interface Transport {
 // Revisions prevent late responses from restoring content after clear/disable.
 export class ClipboardController {
 	private alive = true;
+	private snapshotError: string | null = null;
+	get lastError() {
+		return this.snapshotError;
+	}
 	private stop?: () => void;
 	private revision = -1;
 	private running = false;
@@ -71,6 +79,7 @@ export class ClipboardController {
 	private apply(value: Snapshot) {
 		if (!this.alive || value.status.revision < this.revision) return;
 		this.revision = value.status.revision;
+		this.snapshotError = value.status.error;
 		this.update(value, "");
 	}
 	async start() {
@@ -93,7 +102,7 @@ export class ClipboardController {
 			this.stop = stop;
 			await this.refresh();
 		} catch {
-			if (this.alive) this.update(null, "تعذّر الاتصال بالحافظة. أعد المحاولة.");
+			if (this.alive) this.update(null, "Could not connect to Clipboard. Try again.");
 		} finally {
 			this.subscribing = false;
 		}
@@ -111,7 +120,7 @@ export class ClipboardController {
 				this.apply(await this.transport.snapshot());
 			} while (this.alive && this.refreshAgain);
 		} catch {
-			if (this.alive) this.update(null, "تعذّر قراءة الحافظة. أعد المحاولة.");
+			if (this.alive) this.update(null, "Could not read Clipboard. Try again.");
 		} finally {
 			this.refreshing = false;
 		}
@@ -128,7 +137,7 @@ export class ClipboardController {
 			return this.alive;
 		} catch {
 			if (this.alive)
-				this.update(null, "تعذّر إتمام الإجراء؛ ربما تغيّر السجل. أعد تحميله وحاول مجددًا.");
+				this.update(null, "Could not complete the action. Refresh history and try again.");
 			return false;
 		} finally {
 			this.running = false;
@@ -139,4 +148,23 @@ export class ClipboardController {
 		this.stop?.();
 		this.stop = undefined;
 	}
+}
+
+export type ClipFilter = "All" | "Text" | "Images" | "Links";
+export const isClipboardLink = (text: string) => /^https?:\/\/\S+$/i.test(text.trim());
+export function filteredResults(
+	items: Clip[],
+	query: string,
+	pinned: boolean,
+	filter: ClipFilter
+): Clip[] {
+	return results(items, query, pinned).filter(
+		(item) =>
+			filter === "All" ||
+			(filter === "Images"
+				? !!item.image
+				: filter === "Links"
+					? !item.image && isClipboardLink(item.text)
+					: !item.image && !isClipboardLink(item.text))
+	);
 }

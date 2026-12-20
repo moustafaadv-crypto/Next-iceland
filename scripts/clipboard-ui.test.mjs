@@ -30,7 +30,7 @@ test(
 		assert.equal(build.status, 0, build.stderr);
 		writeFileSync(
 			join(out, "fixture.html"),
-			'<html lang="ar" dir="rtl"><meta charset="utf-8"><link rel="stylesheet" href="clipboard-ui-fixture.css"><div id="root"></div><script src="clipboard-ui-fixture.js"></script></html>'
+			'<html lang="en" dir="ltr"><meta charset="utf-8"><link rel="stylesheet" href="clipboard-ui-fixture.css"><div id="root"></div><script src="clipboard-ui-fixture.js"></script></html>'
 		);
 		for (const [mode, width, height] of [
 			["compact", 400, 350],
