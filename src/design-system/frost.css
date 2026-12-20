@@ -51,7 +51,7 @@
 	color: var(--frost-text);
 	box-shadow: var(--frost-shadow);
 }
-#root :is(.settings-container, .clipboard-shell, .launcher-shell) {
+#root :is(.settings-container, .clipboard-shell, .command-shell, .launcher-shell) {
 	background: var(--ui-surface, var(--frost-solid));
 	color: var(--frost-text);
 	border-color: var(--frost-edge);
@@ -79,6 +79,7 @@
 		:is(
 			.settings-container,
 			.clipboard-shell,
+			.command-shell,
 			.launcher-shell,
 			.context-menu,
 			.launcher-app-menu,
@@ -93,6 +94,7 @@
 		:is(
 			.settings-container,
 			.clipboard-shell,
+			.command-shell,
 			.launcher-shell,
 			.context-menu,
 			.launcher-app-menu,
@@ -113,6 +115,7 @@
 		:is(
 			.settings-container,
 			.clipboard-shell,
+			.command-shell,
 			.launcher-shell,
 			.context-menu,
 			.launcher-app-menu,
@@ -133,7 +136,7 @@
 	border-radius: 22px;
 }
 
-#root :is(.settings-container, .clipboard-shell, .launcher-shell) {
+#root :is(.settings-container, .clipboard-shell, .command-shell, .launcher-shell) {
 	border-radius: var(--ui-radius-panel, 23px);
 }
 
@@ -145,7 +148,15 @@
 }
 
 #root
-	:is(.bloom, .dock, .overlay-container, .settings-container, .launcher-shell, .clipboard-shell) {
+	:is(
+		.bloom,
+		.dock,
+		.overlay-container,
+		.settings-container,
+		.command-shell,
+		.launcher-shell,
+		.clipboard-shell
+	) {
 	font-family: var(--frost-font);
 }
 :root:not(.native-frost) #root .edge-surface {

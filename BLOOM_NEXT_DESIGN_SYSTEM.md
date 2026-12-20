@@ -4,6 +4,12 @@ This is the canonical shared reference for new Bloom Next UI. Development belong
 
 V2.3 reconciles V2.1's shared component API and governance with V2.2's readability, diagnostics and layout improvements, preserving newer Phase01/02 work. The previous V2.2 claim that the V2.1 reference was unavailable was limited to an incomplete checkout search: the continuity audit found the full implementation and verified review packages in Custom Island. Historical source/reports remain preserved; this file replaces contradictory guidance rather than erasing those records. The Product Owner approved Solid as the Settings V2.3 visual direction; native Windows acceptance remains pending.
 
+## M7.8 shared command shell and transparent hosts
+
+Apps/Clipboard use one stationary Frost shell, search field, navigation and footer at preferred 680 × 520 logical pixels, clamped to work area. Content scrolls internally; view changes retain session state and use only a 140ms opacity transition (none for reduced motion). `command-shell/chrome.tsx` adapts existing views to the same shared controls; it introduces no palette or alternate theme authority.
+
+Whole-HWND Acrylic is restricted to bounded Settings/command panels. Oversized Notch/Dock/Overlay and display hosts keep native alpha transparency and component-level Frost/solid fallbacks, preserving existing geometry and hit tests. Native composition/desktop/focus acceptance remains separate from synthetic component evidence.
+
 ## M7.6 targeted Clipboard / Launcher polish
 
 M7.5 remains the accepted foundation; native visual acceptance is pending. Reuse its existing primitives. Launcher pins/activity allow readable two-line names, accessible full names and native title hints. Text cards use content-sensitive tracks, images reserve room for metadata/actions, selected cards strengthen the shared accent boundary, and ResizeObserver-triggered reveal keeps selection visible without a continuous loop. Search/navigation semantics remain caller-owned; empty focused search can switch surfaces while nonempty/IME editing stays local. No new visual style or architecture is introduced.

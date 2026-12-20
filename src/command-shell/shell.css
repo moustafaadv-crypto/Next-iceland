@@ -1,0 +1,72 @@
+/* One outer surface/header/footer; inner view layers never own native geometry. */
+.command-shell {
+	height: 100dvh;
+	display: flex;
+	flex-direction: column;
+	min-height: 0;
+	overflow: hidden;
+	padding: var(--ui-space-3) var(--ui-space-4) var(--ui-space-2);
+	color: var(--ui-text);
+	background: var(--ui-surface);
+	border: 1px solid var(--ui-border);
+	border-radius: var(--ui-radius-panel);
+}
+.command-header {
+	display: flex;
+	flex-direction: column;
+	align-items: stretch;
+	gap: var(--ui-space-2);
+	flex-shrink: 0;
+}
+.command-navigation {
+	display: flex;
+	gap: var(--ui-space-2);
+	padding-block: var(--ui-space-2);
+}
+.command-content,
+.command-view {
+	flex: 1;
+	min-height: 0;
+	overflow: hidden;
+}
+.command-view {
+	height: 100%;
+	animation: command-content-in 140ms ease-out;
+}
+.command-view[hidden] {
+	display: none;
+}
+#root .command-shell .command-view :is(.launcher-shell, .clipboard-shell) {
+	height: 100%;
+	padding: 0;
+	border: 0;
+	border-radius: 0;
+	background: transparent;
+	box-shadow: none;
+	backdrop-filter: none;
+}
+.command-shell .launcher-shell > header {
+	display: contents;
+}
+.command-shell .command-footer {
+	flex-shrink: 0;
+	display: flex;
+	justify-content: space-between;
+	gap: var(--ui-space-2);
+	font-size: var(--ui-caption);
+	color: var(--ui-helper);
+	padding-top: var(--ui-space-2);
+}
+@keyframes command-content-in {
+	from {
+		opacity: 0;
+	}
+	to {
+		opacity: 1;
+	}
+}
+@media (prefers-reduced-motion: reduce) {
+	.command-view {
+		animation: none;
+	}
+}

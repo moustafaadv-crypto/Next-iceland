@@ -29,6 +29,10 @@ pub fn reposition(_: &Arc<Coordinator>, _: u64) -> Result<(), String> {
     Ok(())
 }
 #[cfg(test)]
+pub fn activate_existing(_: &Arc<Coordinator>) -> Result<(), String> {
+    Ok(())
+}
+#[cfg(test)]
 pub fn make_inert(_: &AppHandle) {}
 
 #[cfg(not(test))]
@@ -36,7 +40,7 @@ pub use native::*;
 #[cfg(not(test))]
 mod native {
     use super::*;
-    use crate::launcher_lifecycle::{may_focus, may_restore, place_rows, Event, Phase, Rect};
+    use crate::launcher_lifecycle::{may_focus, may_restore, place_command, Event, Phase, Rect};
     use std::time::{Duration, Instant};
     use tauri::{
         Emitter, Manager, PhysicalPosition, PhysicalSize, WebviewWindow, WebviewWindowBuilder,
@@ -126,7 +130,7 @@ mod native {
             x as f64 / 96.0,
         ))
     }
-    fn placement(previous: FocusTarget, rows: u8) -> Result<Rect, String> {
+    fn placement(previous: FocusTarget, _rows: u8) -> Result<Rect, String> {
         let mut monitors = vec![];
         if valid(previous) {
             monitors.push(unsafe { MonitorFromWindow(hwnd(previous), MONITOR_DEFAULTTONEAREST) });
@@ -140,10 +144,10 @@ mod native {
             .into_iter()
             .find_map(monitor_info)
             .ok_or("No usable monitor work area.".to_string())
-            .and_then(|(work, scale)| place_rows(work, scale, rows))
+            .and_then(|(work, scale)| place_command(work, scale))
     }
-    fn position(window: &WebviewWindow, previous: FocusTarget, rows: u8) -> Result<(), String> {
-        let rect = placement(previous, rows)?;
+    fn position(window: &WebviewWindow, previous: FocusTarget, _rows: u8) -> Result<(), String> {
+        let rect = placement(previous, _rows)?;
         if window.inner_size().map_err(|e| e.to_string())?
             != PhysicalSize::new(rect.width, rect.height)
         {
@@ -159,6 +163,37 @@ mod native {
                 .map_err(|e| e.to_string())?;
         }
         Ok(())
+    }
+    pub fn activate_existing(coordinator: &Arc<Coordinator>) -> Result<(), String> {
+        let window = coordinator
+            .app
+            .get_webview_window("launcher")
+            .ok_or("Command window missing.")?;
+        let requested_from = foreground();
+        if requested_from == window_target(&window)? {
+            return Ok(());
+        }
+        let weak = Arc::downgrade(coordinator);
+        window
+            .run_on_main_thread(move || {
+                if let Some(coordinator) = weak.upgrade() {
+                    let model = coordinator.model.lock().unwrap_or_else(|e| e.into_inner());
+                    if model.phase != Phase::Open
+                        || foreground() != requested_from
+                        || !valid(requested_from)
+                    {
+                        return;
+                    }
+                    if let Some(window) = coordinator.app.get_webview_window("launcher") {
+                        if let Ok(own) = window_target(&window) {
+                            unsafe {
+                                let _ = SetForegroundWindow(hwnd(own));
+                            }
+                        }
+                    }
+                }
+            })
+            .map_err(|e| e.to_string())
     }
     pub fn make_inert(app: &AppHandle) {
         if let Some(window) = app.get_webview_window("launcher") {
@@ -206,7 +241,12 @@ mod native {
         window.on_window_event(move |event| {
             if let Some(coordinator) = weak.upgrade() {
                 match event {
-                    WindowEvent::Focused(false) => coordinator.dispatch(Event::Blur(generation)),
+                    WindowEvent::Focused(false) => {
+                        crate::clipboard_paste::invalidate();
+                        if !crate::launcher_window::clipboard_active() {
+                            coordinator.dispatch(Event::Blur(generation));
+                        }
+                    }
                     WindowEvent::CloseRequested { api, .. } => {
                         api.prevent_close();
                         coordinator.dispatch(Event::Dismiss(generation, true));
@@ -219,7 +259,7 @@ mod native {
                                 .fail(generation, "Launcher window was destroyed unexpectedly.");
                         }
                     }
-                    WindowEvent::ScaleFactorChanged { .. } | WindowEvent::Moved(_) => {
+                    WindowEvent::ScaleFactorChanged { .. } => {
                         coordinator.dispatch(Event::DisplayChanged(generation))
                     }
                     _ => {}

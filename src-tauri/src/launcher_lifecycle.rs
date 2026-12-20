@@ -71,10 +71,12 @@ pub struct Rect {
     pub height: u32,
 }
 
+#[cfg(test)]
 pub fn place(work: Rect, scale: f64) -> Result<Rect, String> {
     place_height(work, scale, 252.0)
 }
 
+#[cfg(test)]
 pub fn place_rows(work: Rect, scale: f64, rows: u8) -> Result<Rect, String> {
     if rows == 0 {
         return place(work, scale);
@@ -100,12 +102,30 @@ fn place_height(work: Rect, scale: f64, height_dip: f64) -> Result<Rect, String>
     })
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum CommandView {
+    #[default]
+    Apps,
+    Clipboard,
+}
+/// Fixed session bounds, independent of view, result count and pin rows.
+pub fn place_command(work: Rect, scale: f64) -> Result<Rect, String> {
+    let mut rect = place_height(work, scale, 520.0)?;
+    let margin = (16.0 * scale).round() as u32;
+    rect.width = ((680.0 * scale).round() as u32).min(work.width.saturating_sub(margin * 2).max(1));
+    rect.x = (work.x as i64 + ((work.width - rect.width) / 2) as i64)
+        .clamp(i32::MIN as i64, i32::MAX as i64) as i32;
+    Ok(rect)
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Effect {
     Create(u64),
     Show(u64),
     Destroy(u64),
     Reposition(u64),
+    Navigate(u64, CommandView),
 }
 #[derive(Clone, Copy, Debug)]
 pub enum Event {
@@ -127,6 +147,7 @@ pub enum Event {
 
 #[derive(Default)]
 pub struct Model {
+    pub view: CommandView,
     pub phase: Phase,
     pub generation: u64,
     pub previous: FocusTarget,
@@ -143,6 +164,43 @@ pub struct Model {
     failed: bool,
 }
 impl Model {
+    /// Renderer navigation cannot turn a dismissed/stale session into a new open.
+    /// Called while the coordinator holds the model lock, alongside launch gating.
+    pub fn navigate_view(
+        &mut self,
+        generation: u64,
+        view: CommandView,
+    ) -> Result<Vec<Effect>, String> {
+        if !self.current(generation, Phase::Creating) && !self.current(generation, Phase::Open) {
+            return Err("Stale command session.".into());
+        }
+        Ok(self.request_view(view, self.previous, false))
+    }
+
+    pub fn request_view(
+        &mut self,
+        view: CommandView,
+        previous: FocusTarget,
+        toggle: bool,
+    ) -> Vec<Effect> {
+        if self.stopping {
+            return vec![];
+        }
+        self.enabled = true;
+        if matches!(self.phase, Phase::Creating | Phase::Open) {
+            if !self.launch.destination_available() {
+                return vec![];
+            }
+            if self.view == view && toggle {
+                return self.event(Event::Activate(previous));
+            }
+            self.view = view;
+            return vec![Effect::Navigate(self.generation, view)];
+        }
+        self.view = view;
+        self.event(Event::Activate(previous))
+    }
+
     pub fn waiting_for_input(&self, generation: u64) -> bool {
         self.generation == generation
             && matches!(self.phase, Phase::Creating | Phase::Open)

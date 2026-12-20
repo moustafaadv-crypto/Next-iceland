@@ -49,11 +49,11 @@ test("production home has no concept data or unfinished destinations and keeps s
 		"Configured global shortcut",
 		"launcher_open_clipboard",
 		"Control+2",
-		"launcher_shell_rows",
 		"canFocusSession",
 		"shouldDismiss"
 	])
 		assert.ok(main.includes(s), s);
+	assert.doesNotMatch(main, /invoke\("launcher_shell_rows"/);
 	assert.match(home, /reordered|onReorder/);
 	assert.match(home, /Show all/);
 	assert.match(home, /Unavailable/);

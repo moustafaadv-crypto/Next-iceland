@@ -316,3 +316,9 @@
 	opacity: var(--ui-disabled-opacity);
 	cursor: not-allowed;
 }
+
+/* Shared command search keeps one continuous focus boundary, without a gap ring. */
+#root .bloom-search-field.command-search:focus-within {
+	border-color: var(--ui-accent);
+	outline-offset: calc(-1 * var(--ui-border-width));
+}

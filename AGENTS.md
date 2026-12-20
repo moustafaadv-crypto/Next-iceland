@@ -13,6 +13,13 @@
 - Preserve source safety, privacy, user modifications, existing functionality and established approval rules. Never weaken tests, security checks or release requirements to save resources.
 - If an instruction mandates unnecessary repeated work, identify the conflict and propose a proportionate revision; do not silently bypass safety or approval requirements. The scoped continuity/design checks below replace unconditional repetition for routine tasks.
 
+## M7.8 shared command window and transparency
+
+- Apps and Clipboard share the lazy `launcher` native label, `command-shell/entry.tsx`, one WebView/session generation and fixed preferred 680 × 520 logical bounds, clamped to the monitor work area. Internal navigation emits metadata only; never create/destroy/hide/refocus/reposition/reinitialize Frost on tab changes. Existing same-view hotkey toggles and actual-dismissal cleanup remain. This supersedes historical separate-Clipboard-window and content-row-resizing instructions below.
+- Preserve independent in-session query, selection, filters, preview, scroll and keyboard focus. The shared search/header/footer stay mounted; hidden Clipboard releases full-resolution previews. Do not persist history or change consent, pins, shortcuts or memory limits. Native clipboard reads/actions use the same authorized command generation; Settings alone controls monitoring/preferences. Unknown IPC remains rejected.
+- Capture the external paste destination only on new session creation; internal changes never recapture Bloom or restore external focus. External blur invalidates paste; Clipboard view stays available for Alt+Tab while Apps retains blur dismissal. Preserve Safe/Extended Paste validation and uncertain-delivery safeguards.
+- Whole-HWND Acrylic is eligible only for bounded Settings/command panels. Oversized Notch, Dock, secondary/display and Overlay hosts use transparent native backgrounds and existing component Frost/fallbacks. Preserve all silhouettes, bounds, AppBars and hit tests. Browser proof is separate from native Windows composition/focus/virtual-desktop acceptance.
+
 ## M7.6 Clipboard safety and performance
 
 - M7.6 explicitly authorizes optional Extended Paste and revised image bounds; it supersedes the M7.4 prohibition on synthesized paste for this opt-in path only. Safe Paste remains default. Only Settings may persist `bloom-clipboard-extended-paste` (OFF unless literal true). Keep Launcher/Clipboard shortcuts independent. Standard text controls retain targeted WM_PASTE; Extended Paste may request one Ctrl+V batch after explicit action, released modifiers, process/HWND/focused-child/input-desktop/cloak/integrity/focus revalidation. No elevated helper, input-queue attachment, desktop switch, keyboard polling or retry of uncertain delivery. Partial-batch cleanup releases only injected keys; it does not resend paste. A delivery request never proves content insertion. Clearly disclose the residual foreground race of synthesized input and retain Copy Only/uncertain feedback.
@@ -49,6 +56,8 @@ Read `HANDOFF.md`, then inspect `git status` and relevant diffs before editing. 
 The source upstream is `https://github.com/Atomic-Spheres-US-EG/The-Iseland.git` (`origin`, baseline `main`). Bloom Next's publication repository is `https://github.com/moustafaadv-crypto/Next-iceland.git` (`next-publish`). Current installer development branch is `ci/windows-foundation`; keep origin as the source reference and use an explicit destination/refspec for Next pushes. Do not commit or push without the user's instruction.
 
 ## Commands
+
+For the existing portable toolchain, read ignored `.next-tools.local.json` and set PATH/CARGO_HOME/RUSTUP_HOME in the current process only. Do not reinstall tooling or run the broad `next.ps1 Check` workflow for targeted tasks.
 
 Run from the repo root unless noted. Bun 1.4.0, Rust stable.
 

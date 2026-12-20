@@ -1,24 +1,10 @@
 //! A material capability, not a saved Windows or application preference.
 #[tauri::command]
 pub fn frost_material(window: tauri::WebviewWindow) -> Result<bool, String> {
-    let label = window.label();
-    if ![
-        "main",
-        "dock",
-        "overlay",
-        "settings",
-        "launcher",
-        "clipboard",
-        "dock-secondary",
-        "main-secondary",
-    ]
-    .contains(&label)
-        && !label.starts_with("dock-display-")
-        && !label.starts_with("notch-display-")
-        && !label.starts_with("main-display-")
-        && !label.starts_with("overlay-display-")
-    {
-        return Err("Unknown Frost surface.".into());
+    if !material_eligible(window.label()) {
+        // Acrylic paints the complete HWND, not the DOM silhouette. Oversized
+        // edge/overlay hosts must retain per-pixel alpha and existing hit tests.
+        return Ok(false);
     }
     #[cfg(test)]
     {
@@ -67,5 +53,33 @@ fn native_material_available() -> bool {
             }
         }
         true
+    }
+}
+
+/// Only bounded, full-surface panels may opt into whole-HWND Acrylic.
+fn material_eligible(label: &str) -> bool {
+    matches!(label, "settings" | "launcher")
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn oversized_transparent_hosts_never_receive_native_backdrops() {
+        for label in [
+            "main",
+            "dock",
+            "overlay",
+            "dock-secondary",
+            "main-secondary",
+            "dock-display-2",
+            "notch-display-2",
+            "main-display-2",
+            "overlay-display-2",
+            "unknown",
+        ] {
+            assert!(!material_eligible(label), "{label}");
+        }
+        assert!(material_eligible("settings"));
+        assert!(material_eligible("launcher"));
     }
 }

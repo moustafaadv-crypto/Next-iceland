@@ -4,7 +4,7 @@ import { UsageFixture } from "./usage-fixture-data";
 import type { PinEntry } from "../src/launcher-shell/pins";
 const q = new URLSearchParams(location.search),
 	theme = q.get("theme") || "dark",
-	mode = q.get("mode") || "home";
+	mode = q.get("mode") || (window.__BLOOM_COMMAND_SHELL__ ? "usage" : "home");
 const names = [
 	"Figma",
 	"Visual Studio Code",
@@ -107,6 +107,10 @@ mockIPC(
 		const a = args as Record<string, any>;
 		calls.push({ cmd, args: structuredClone(args) });
 		if (cmd.startsWith("launcher_usage_")) return usage.command(cmd, a);
+		if (cmd === "frost_material") {
+			if (Object.keys(a ?? {}).length) throw Error("Unexpected Frost arguments");
+			return false;
+		}
 		if (cmd === "load_settings") return Object.fromEntries(values);
 		if (cmd === "get_system_accent_color") return "#007aff";
 		if (cmd === "launcher_shell_rows") {
@@ -161,6 +165,7 @@ mockIPC(
 		if (cmd === "launcher_launch_selected")
 			return { status: "accepted", request_id: a.request.requestId, os_request_us: 0 };
 		if (cmd === "launcher_open_clipboard") return;
+		if ((window as any).__commandFixtureIPC) return (window as any).__commandFixtureIPC(cmd, a);
 		throw Error("Unexpected isolated command: " + cmd);
 	},
 	{ shouldMockEvents: true }

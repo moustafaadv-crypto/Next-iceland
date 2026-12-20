@@ -1,11 +1,13 @@
 //! M2 coordinator. Effects are serialized off the Windows UI thread.
-use crate::launcher_lifecycle::{valid_session, ActivationGate, Effect, Event, Model, Phase};
+use crate::launcher_lifecycle::{
+    valid_session, ActivationGate, CommandView, Effect, Event, Model, Phase,
+};
 use std::sync::{
     atomic::{AtomicBool, AtomicU8, Ordering},
     Arc, Mutex,
 };
 use std::time::{Duration, Instant};
-use tauri::{AppHandle, Listener, WebviewWindow};
+use tauri::{AppHandle, Emitter, Listener, Manager, WebviewWindow};
 
 const LABEL: &str = "launcher";
 static COORDINATOR: Mutex<Option<Arc<Coordinator>>> = Mutex::new(None);
@@ -85,6 +87,18 @@ impl Coordinator {
         // Never hold the model lock across WebView2 creation/destruction.
         let _operation = self.operations.lock().unwrap_or_else(|e| e.into_inner());
         match effect {
+            Effect::Navigate(generation, view) => {
+                if (self.current(generation, Phase::Open)
+                    || self.current(generation, Phase::Creating))
+                    && self.model.lock().is_ok_and(|model| model.view == view)
+                {
+                    let _ = self.app.emit_to(
+                        LABEL,
+                        "command-view-changed",
+                        serde_json::json!({"generation": generation, "view": view}),
+                    );
+                }
+            }
             Effect::Create(generation) => {
                 if !self.current(generation, Phase::Creating) {
                     return;
@@ -114,6 +128,12 @@ impl Coordinator {
                         }
                     }
                 });
+                let previous = self
+                    .model
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .previous;
+                crate::clipboard_paste::remember(previous);
                 match crate::launcher_native::create(&self, generation) {
                     Ok(()) => {
                         self.metric(generation, "launcher_created");
@@ -201,10 +221,7 @@ impl Coordinator {
             return;
         }
         drop(last);
-        self.dispatch(Event::Enabled(true));
-        self.dispatch(Event::Activate(crate::launcher_native::invocation_context(
-            self,
-        )));
+        let _ = self.request(CommandView::Apps, true);
     }
 }
 pub(crate) fn reserve_launch(
@@ -270,7 +287,9 @@ pub fn initialize(app: AppHandle) -> Result<(), String> {
         if let Some(coordinator) = weak.upgrade() {
             let enabled = crate::hotkey_service::internal_status()
                 .is_some_and(|status| status.registered && status.running);
-            coordinator.dispatch(Event::Enabled(enabled));
+            if enabled || !clipboard_active() {
+                coordinator.dispatch(Event::Enabled(enabled));
+            }
         }
     });
     coordinator.listeners.lock().unwrap().push(id);
@@ -337,32 +356,74 @@ pub fn authorize_read(window: &WebviewWindow, generation: u64) -> Result<(), Str
     }
 }
 
-/// Explicit destination handoff only; ordinary M2 blur/Escape behavior is unchanged.
-/// Runs on a command worker, never the UI thread, and never races a reserved M4 launch.
-pub fn dismiss_for_clipboard(window: &WebviewWindow, generation: u64) -> Result<(), String> {
-    let coordinator = coordinator(window, generation)?;
-    let effects = {
-        let mut model = coordinator
+impl Coordinator {
+    fn request(self: &Arc<Self>, view: CommandView, toggle: bool) -> Result<(), String> {
+        if self.stopping() {
+            return Err("Bloom is shutting down.".into());
+        }
+        if let Some(window) = self.app.get_webview_window(LABEL) {
+            if crate::clipboard_paste::off_desktop(&window)? {
+                let generation = self.model.lock().map_err(|e| e.to_string())?.generation;
+                self.dispatch(Event::Dismiss(generation, false));
+            }
+        }
+        let previous = crate::launcher_native::invocation_context(self);
+        let effects = self
             .model
             .lock()
-            .map_err(|_| "Launcher unavailable.")?;
-        if coordinator.stopping()
-            || !model.current(generation, Phase::Open)
-            || !model.launch.destination_available()
-        {
-            return Err("Launcher is busy or closed.".into());
+            .map_err(|e| e.to_string())?
+            .request_view(view, previous, toggle);
+        for effect in effects {
+            let owner = self.clone();
+            tauri::async_runtime::spawn_blocking(move || owner.effect(effect));
         }
-        crate::clipboard_paste::remember(model.previous);
-        model.event(Event::Dismiss(generation, false))
-    };
-    for effect in effects {
-        coordinator.clone().effect(effect);
-    }
-    if coordinator.current(generation, Phase::Closed) {
+        if self.model.lock().is_ok_and(|m| m.phase == Phase::Open) {
+            crate::launcher_native::activate_existing(self)?;
+        }
         Ok(())
-    } else {
-        Err("Launcher could not hand off focus safely.".into())
     }
+}
+pub fn open_view(view: CommandView, toggle: bool) -> Result<(), String> {
+    let owner = COORDINATOR
+        .lock()
+        .map_err(|e| e.to_string())?
+        .clone()
+        .ok_or("Command window unavailable.")?;
+    owner.request(view, toggle)
+}
+#[tauri::command(async)]
+pub fn command_view(
+    window: WebviewWindow,
+    generation: u64,
+    view: Option<CommandView>,
+) -> Result<CommandView, String> {
+    authorize_read(&window, generation)?;
+    let owner = coordinator(&window, generation)?;
+    if let Some(view) = view {
+        let effects = {
+            let mut model = owner.model.lock().map_err(|e| e.to_string())?;
+            if !model.launch.destination_available() {
+                return Err("An application launch is pending.".into());
+            }
+            model.navigate_view(generation, view)?
+        };
+        for effect in effects {
+            owner.clone().effect(effect);
+        }
+    }
+    let view = owner.model.lock().map_err(|e| e.to_string())?.view;
+    Ok(view)
+}
+pub fn clipboard_active() -> bool {
+    COORDINATOR
+        .lock()
+        .ok()
+        .and_then(|c| c.clone())
+        .is_some_and(|c| {
+            c.model
+                .lock()
+                .is_ok_and(|m| m.view == CommandView::Clipboard)
+        })
 }
 
 #[tauri::command]
@@ -379,9 +440,7 @@ pub fn launcher_shell_rows(window: WebviewWindow, generation: u64, rows: u8) -> 
         }
         coordinator.visible_rows.swap(rows, Ordering::Relaxed) != rows
     };
-    if changed {
-        coordinator.dispatch(Event::DisplayChanged(generation));
-    }
+    let _ = changed; // Compatibility input only; content never changes shared geometry.
     Ok(())
 }
 #[tauri::command]
@@ -403,19 +462,5 @@ pub fn launcher_shell_input_ready(window: WebviewWindow, generation: u64) -> Res
         coordinator.dispatch(Event::InputReady(generation));
         coordinator.metric(generation, "launcher_input_ready");
     }
-    Ok(())
-}
-
-pub fn open_from_clipboard() -> Result<(), String> {
-    let coordinator = COORDINATOR
-        .lock()
-        .map_err(|_| "Launcher unavailable.")?
-        .clone()
-        .ok_or("Launcher unavailable.")?;
-    if coordinator.stopping() {
-        return Err("Bloom is shutting down.".into());
-    }
-    coordinator.dispatch(Event::Enabled(true));
-    coordinator.dispatch(Event::Activate(crate::launcher_native::foreground()));
     Ok(())
 }

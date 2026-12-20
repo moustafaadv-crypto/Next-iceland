@@ -2,21 +2,21 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 const read = (p) => readFileSync(new URL("../" + p, import.meta.url), "utf8");
-test("Clipboard is lazy, private/incognito and has only metadata event permissions", () => {
+test("Clipboard shares the lazy incognito command window with metadata-only event permissions", () => {
 	const config = JSON.parse(read("src-tauri/tauri.conf.json"));
-	const panel = config.app.windows.filter((w) => w.label === "clipboard");
+	const panel = config.app.windows.filter((w) => w.label === "launcher");
 	assert.equal(panel.length, 1);
 	for (const key of ["create", "visible", "focus", "dragDropEnabled"])
 		assert.equal(panel[0][key], false);
 	assert.equal(panel[0].incognito, true);
-	assert.equal(panel[0].url, "clipboard.html");
-	const cap = JSON.parse(read("src-tauri/capabilities/clipboard.json"));
-	assert.deepEqual(cap.windows, ["clipboard"]);
+	assert.equal(panel[0].url, "launcher.html");
+	const cap = JSON.parse(read("src-tauri/capabilities/launcher.json"));
+	assert.deepEqual(cap.windows, ["launcher"]);
 	assert.deepEqual(cap.permissions, ["core:event:allow-listen", "core:event:allow-unlisten"]);
 	const defaults = JSON.parse(read("src-tauri/capabilities/default.json"));
-	assert.ok(!defaults.windows.includes("clipboard"));
+	assert.ok(!defaults.windows.includes("launcher"));
 	assert.match(
-		read("clipboard.html"),
+		read("launcher.html"),
 		/connect-src ipc: http:\/\/ipc.localhost https:\/\/ipc.localhost/
 	);
 });
@@ -53,7 +53,7 @@ test("history has no disk/network/log or broad content broadcast; lifecycle and 
 		);
 	}
 	const service = read("src-tauri/src/clipboard_service.rs");
-	assert.match(service, /emit_to\(\s*"clipboard",\s*"clipboard-changed",\s*status.clone\(\)\s*\)/);
+	assert.match(service, /emit_to\(\s*"launcher",\s*"clipboard-changed",\s*status.clone\(\)\s*\)/);
 	assert.match(service, /crate::launcher_ipc::handle\(invoke,\s*handler\)/);
 	assert.match(read("src-tauri/src/main.rs"), /clipboard_service::ShutdownGuard/);
 	assert.match(read("src-tauri/src/main.rs"), /clipboard_service::shutdown\(\)/);
@@ -130,12 +130,15 @@ test("M6.1 persisted preference is boolean-only and never enables a new user", (
 	assert.match(service, /CONFIGURED.swap\(true/);
 	assert.match(service, /Action::ClearAndStop/);
 	assert.match(service, /h.clear\(confirmed, revision, false\)/);
-	assert.match(service, /READY_GENERATION/);
+	assert.match(service, /crate::launcher_window::authorize_read\(window, generation\)/);
 	assert.doesNotMatch(service, /always_on_top/);
-	const blur = service.match(
-		/if matches!\(event, tauri::WindowEvent::Focused\(false\)\)([\s\S]*?)if let tauri::WindowEvent::CloseRequested/
-	)[1];
-	assert.match(blur, /generation == GENERATION.load\(Ordering::Acquire\)/);
-	assert.match(blur, /crate::clipboard_paste::invalidate\(\)/);
-	assert.doesNotMatch(blur, /(?:close|destroy|hide|disable|clear)\s*\(/);
+	const native = read("src-tauri/src/launcher_native.rs");
+	const blur = native.slice(
+		native.indexOf("WindowEvent::Focused(false)"),
+		native.indexOf("WindowEvent::CloseRequested")
+	);
+	assert.match(blur, /clipboard_paste::invalidate\(\)/);
+	assert.match(blur, /if !crate::launcher_window::clipboard_active\(\)/);
+	assert.match(blur, /Event::Blur\(generation\)/);
+	assert.doesNotMatch(blur, /(?:destroy|hide|disable|clear)\s*\(/);
 });

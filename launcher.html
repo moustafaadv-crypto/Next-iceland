@@ -1,12 +1,16 @@
 <!doctype html>
-<html lang="ar" dir="rtl">
+<html lang="en" dir="ltr">
 	<head>
 		<meta charset="UTF-8" />
 		<meta name="viewport" content="width=device-width, initial-scale=1.0" />
-		<title>Bloom Next Launcher</title>
+		<meta
+			http-equiv="Content-Security-Policy"
+			content="default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; connect-src ipc: http://ipc.localhost https://ipc.localhost; img-src data:; font-src 'none'; base-uri 'none'; form-action 'none'"
+		/>
+		<title>Bloom Next Command</title>
 	</head>
 	<body>
 		<div id="root"></div>
-		<script type="module" src="/src/launcher-shell/main.tsx"></script>
+		<script type="module" src="/src/command-shell/entry.tsx"></script>
 	</body>
 </html>

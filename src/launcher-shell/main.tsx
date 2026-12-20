@@ -1,9 +1,11 @@
-import { canSwitchSurface } from "../clipboard-shell/keyboard";
 import {
-	BloomSearchField,
-	BloomNavigationItem,
-	BloomShortcutBadge
-} from "../design-system/controls";
+	CommandSearch,
+	CommandSurface,
+	CommandFooter,
+	useCommandChrome
+} from "../command-shell/chrome";
+import { canSwitchSurface } from "../clipboard-shell/keyboard";
+import { BloomNavigationItem, BloomShortcutBadge } from "../design-system/controls";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { invoke } from "@tauri-apps/api/core";
@@ -35,11 +37,13 @@ import "./shell.css";
 declare global {
 	interface Window {
 		readonly __BLOOM_LAUNCHER_GENERATION__?: number;
+		__BLOOM_COMMAND_SHELL__?: boolean;
 	}
 }
 const generation = currentGeneration(window.__BLOOM_LAUNCHER_GENERATION__);
 
 export function LauncherShell() {
+	const chrome = useCommandChrome();
 	const input = useRef<HTMLInputElement>(null);
 	const alive = useRef(false);
 	const closing = useRef(false);
@@ -82,7 +86,8 @@ export function LauncherShell() {
 		destinationPending.current = true;
 		setOpeningClipboard(true);
 		try {
-			await invoke("launcher_open_clipboard", { generation });
+			if (chrome) await chrome.switchView("clipboard");
+			else await invoke("launcher_open_clipboard", { generation });
 		} catch {
 			if (alive.current) setError("Could not open Clipboard. Retry from Launcher or Settings.");
 		} finally {
@@ -105,6 +110,11 @@ export function LauncherShell() {
 	};
 	useEffect(() => {
 		alive.current = true;
+		if (chrome)
+			return () => {
+				alive.current = false;
+				closing.current = true;
+			};
 		const stopTheme = initTheme();
 		let stop: (() => void) | undefined;
 		let frame = 0;
@@ -355,36 +365,6 @@ export function LauncherShell() {
 			]
 		: [];
 	useEffect(() => {
-		if (!generation) return;
-		const frame = requestAnimationFrame(() => {
-			const header = shell.current?.querySelector("header"),
-				footer = shell.current?.querySelector("footer");
-			if (!header || !footer || !content.current) return;
-			const height =
-				header.getBoundingClientRect().height +
-				footer.getBoundingClientRect().height +
-				content.current.scrollHeight +
-				32;
-			const rows = Math.max(0, Math.min(7, Math.ceil((height - 224) / 46)));
-			void invoke("launcher_shell_rows", { generation, rows }).catch(() => {});
-		});
-		return () => cancelAnimationFrame(frame);
-	}, [
-		catalog?.query,
-		catalog?.results.length,
-		catalog?.loading,
-		pins.data?.entries.length,
-		pins.loading,
-		usage.data?.revision,
-		pins.error,
-		columns,
-		expanded,
-		adding,
-		limit,
-		launch?.message,
-		error
-	]);
-	useEffect(() => {
 		if (!searching && !adding) return;
 		const visible = new Set<string>();
 		const observer = new IntersectionObserver(
@@ -420,7 +400,7 @@ export function LauncherShell() {
 		return () => cancelAnimationFrame(frame);
 	}, [catalog?.results]);
 	return (
-		<main
+		<CommandSurface
 			ref={shell}
 			className="launcher-shell bloom-design-system"
 			dir="ltr"
@@ -469,7 +449,7 @@ export function LauncherShell() {
 			}}
 		>
 			<header>
-				<BloomSearchField
+				<CommandSearch
 					className="shell-search"
 					icon={<Search size={21} aria-hidden="true" />}
 					ref={input}
@@ -557,43 +537,45 @@ export function LauncherShell() {
 					>
 						{pins.data?.shortcut ?? "Shortcut unavailable"}
 					</BloomShortcutBadge>
-				</BloomSearchField>
-				<div className="shell-navigation">
-					<nav aria-label="Launcher navigation">
-						<BloomNavigationItem
+				</CommandSearch>
+				{!chrome && (
+					<div className="shell-navigation">
+						<nav aria-label="Launcher navigation">
+							<BloomNavigationItem
+								type="button"
+								aria-current="page"
+								onClick={() => {
+									setAdding(false);
+									catalogController.current?.setQuery("");
+									selectedApp.current = null;
+									input.current?.focus();
+								}}
+							>
+								<Grid2X2 size={14} />
+								Apps
+							</BloomNavigationItem>
+							<BloomNavigationItem
+								type="button"
+								className="clipboard-destination"
+								aria-label="Open Clipboard"
+								aria-keyshortcuts="Control+2"
+								disabled={blocked}
+								onClick={() => void openClipboard()}
+							>
+								<ClipboardList size={14} />
+								Clipboard <BloomShortcutBadge>Ctrl+2</BloomShortcutBadge>
+							</BloomNavigationItem>
+						</nav>
+						<button
 							type="button"
-							aria-current="page"
-							onClick={() => {
-								setAdding(false);
-								catalogController.current?.setQuery("");
-								selectedApp.current = null;
-								input.current?.focus();
-							}}
+							className="shell-close"
+							aria-label="Close Launcher"
+							onClick={() => void dismiss()}
 						>
-							<Grid2X2 size={14} />
-							Apps
-						</BloomNavigationItem>
-						<BloomNavigationItem
-							type="button"
-							className="clipboard-destination"
-							aria-label="Open Clipboard"
-							aria-keyshortcuts="Control+2"
-							disabled={blocked}
-							onClick={() => void openClipboard()}
-						>
-							<ClipboardList size={14} />
-							Clipboard <BloomShortcutBadge>Ctrl+2</BloomShortcutBadge>
-						</BloomNavigationItem>
-					</nav>
-					<button
-						type="button"
-						className="shell-close"
-						aria-label="Close Launcher"
-						onClick={() => void dismiss()}
-					>
-						<X size={17} />
-					</button>
-				</div>
+							<X size={17} />
+						</button>
+					</div>
+				)}
 			</header>
 			<div ref={body} className="launcher-body">
 				<div ref={content} className="launcher-content">
@@ -819,7 +801,7 @@ export function LauncherShell() {
 					)}
 				</div>
 			</div>
-			<footer>
+			<CommandFooter>
 				<span>
 					<BloomShortcutBadge>↑</BloomShortcutBadge>
 					<BloomShortcutBadge>↓</BloomShortcutBadge>
@@ -834,11 +816,12 @@ export function LauncherShell() {
 				<span>
 					<BloomShortcutBadge>Esc</BloomShortcutBadge> Back
 				</span>
-			</footer>
+			</CommandFooter>
 			{menu && (
 				<AppMenu anchor={menu.anchor} title={menu.app.name} actions={actions} close={closeMenu} />
 			)}
-		</main>
+		</CommandSurface>
 	);
 }
-createRoot(document.getElementById("root")!).render(<LauncherShell />);
+if (!window.__BLOOM_COMMAND_SHELL__)
+	createRoot(document.getElementById("root")!).render(<LauncherShell />);

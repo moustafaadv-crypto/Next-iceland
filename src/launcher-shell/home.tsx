@@ -135,7 +135,10 @@ export function LauncherHome({
 								onClick={() => onUsageOpen(entry)}
 							>
 								<AppIcon name={entry.name} icon={icons.get(entry.catalog_id)} />
-								<span className="home-app-name" dir="auto">
+								<span
+									className={`home-app-name${/\s/u.test(entry.name.trim()) ? "" : " single-word"}`}
+									dir="auto"
+								>
 									{entry.name}
 								</span>
 								<span className="sr-only" id={"reason-" + entry.id}>
@@ -216,7 +219,11 @@ export function LauncherHome({
 										name={pin.name}
 										icon={pin.catalog_id ? icons.get(pin.catalog_id) : null}
 									/>
-									<span className="home-app-name" title={pin.name} dir="auto">
+									<span
+										className={`home-app-name${/\s/u.test(pin.name.trim()) ? "" : " single-word"}`}
+										title={pin.name}
+										dir="auto"
+									>
 										{pin.name}
 									</span>
 									{!pin.catalog_id && <small>Unavailable</small>}

@@ -394,7 +394,6 @@ fn run(service: Arc<Service>) {
                     ((message.lParam.0 as u32) >> 16) & 0xffff,
                 )
             {
-                crate::clipboard_paste::capture();
                 let app = service.app.clone();
                 tauri::async_runtime::spawn_blocking(move || {
                     let _ = crate::clipboard_service::open_from_hotkey(&app);

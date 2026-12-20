@@ -2,17 +2,7 @@
 use crate::launcher_lifecycle::FocusTarget;
 use std::sync::Mutex;
 static TARGET: Mutex<FocusTarget> = Mutex::new(FocusTarget { hwnd: 0, pid: 0 });
-static OPENING: Mutex<FocusTarget> = Mutex::new(FocusTarget { hwnd: 0, pid: 0 });
-pub fn may_open() -> bool {
-    let current = crate::launcher_native::foreground();
-    OPENING
-        .lock()
-        .is_ok_and(|opening| current == *opening || current.pid == std::process::id())
-}
 pub fn remember(target: FocusTarget) {
-    if let Ok(mut opening) = OPENING.lock() {
-        *opening = target;
-    }
     if let Ok(mut value) = TARGET.lock() {
         *value = if target.pid != std::process::id() {
             target
@@ -25,9 +15,6 @@ pub fn invalidate() {
     if let Ok(mut target) = TARGET.lock() {
         *target = FocusTarget::default();
     }
-}
-pub fn capture() {
-    remember(crate::launcher_native::foreground());
 }
 pub fn eligible(target: FocusTarget, current: FocusTarget, clipboard: FocusTarget) -> bool {
     target.hwnd != 0
@@ -433,10 +420,6 @@ mod tests {
 }
 
 #[cfg(test)]
-pub fn place(_: &tauri::WebviewWindow) -> Result<(), String> {
-    Ok(())
-}
-#[cfg(test)]
 pub fn off_desktop(_: &tauri::WebviewWindow) -> Result<bool, String> {
     Ok(false)
 }
@@ -449,52 +432,6 @@ pub fn off_desktop(window: &tauri::WebviewWindow) -> Result<bool, String> {
         .map_err(|_| "Could not verify the active desktop.")?;
     Ok(cloaked != 0)
 }
-#[cfg(not(test))]
-pub fn place(window: &tauri::WebviewWindow) -> Result<(), String> {
-    use windows::Win32::{
-        Foundation::{HWND, POINT},
-        Graphics::Gdi::*,
-        UI::WindowsAndMessaging::*,
-    };
-    let target = TARGET.lock().map(|t| *t).unwrap_or_default();
-    let mut cursor = POINT::default();
-    unsafe {
-        let monitor = if target.hwnd != 0 && IsWindow(Some(HWND(target.hwnd as *mut _))).as_bool() {
-            MonitorFromWindow(HWND(target.hwnd as *mut _), MONITOR_DEFAULTTONEAREST)
-        } else {
-            GetCursorPos(&mut cursor).map_err(|_| "Could not locate the active monitor.")?;
-            MonitorFromPoint(cursor, MONITOR_DEFAULTTONEAREST)
-        };
-        let mut info = MONITORINFO {
-            cbSize: std::mem::size_of::<MONITORINFO>() as u32,
-            ..Default::default()
-        };
-        if !GetMonitorInfoW(monitor, &mut info).as_bool() {
-            return Err("Could not read monitor work area.".into());
-        }
-        let work = info.rcWork;
-        let width = work.right - work.left;
-        let height = work.bottom - work.top;
-        if width < 100 || height < 100 {
-            return Err("No usable monitor work area.".into());
-        }
-        let size = window
-            .outer_size()
-            .map_err(|_| "Clipboard size unavailable.")?;
-        let w = size.width.min((width - 16) as u32);
-        let h = size.height.min((height - 16) as u32);
-        window
-            .set_size(tauri::PhysicalSize::new(w, h))
-            .map_err(|_| "Could not fit Clipboard on this monitor.")?;
-        window
-            .set_position(tauri::PhysicalPosition::new(
-                work.left + (width - w as i32) / 2,
-                work.top + (height - h as i32) / 2,
-            ))
-            .map_err(|_| "Could not position Clipboard.".into())
-    }
-}
-
 #[cfg(test)]
 mod extended_tests {
     use super::*;
@@ -649,5 +586,26 @@ mod extended_tests {
         assert_eq!(partial_cleanup(2), (true, true));
         assert_eq!(partial_cleanup(3), (false, true));
         assert_eq!(partial_cleanup(4), (false, false));
+    }
+}
+
+#[cfg(test)]
+mod command_destination_tests {
+    use super::*;
+    #[test]
+    fn session_destination_rejects_bloom_and_blur_invalidates_it() {
+        let external = FocusTarget {
+            hwnd: 987,
+            pid: std::process::id().wrapping_add(1),
+        };
+        remember(external);
+        assert_eq!(*TARGET.lock().unwrap(), external);
+        invalidate();
+        assert_eq!(*TARGET.lock().unwrap(), FocusTarget::default());
+        remember(FocusTarget {
+            hwnd: 123,
+            pid: std::process::id(),
+        });
+        assert_eq!(*TARGET.lock().unwrap(), FocusTarget::default());
     }
 }

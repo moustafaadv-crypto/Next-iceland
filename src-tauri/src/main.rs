@@ -121,6 +121,7 @@ fn main() {
                 invoke,
                 tauri::generate_handler![
                     frost::frost_material,
+                    launcher_window::command_view,
                     clipboard_service::clipboard_status,
                     clipboard_paste::clipboard_paste_status,
                     clipboard_paste::clipboard_paste_configure,

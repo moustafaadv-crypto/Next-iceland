@@ -1,7 +1,12 @@
+import {
+	CommandSearch,
+	CommandSurface,
+	CommandFooter,
+	useCommandChrome
+} from "../command-shell/chrome";
 import { canSwitchSurface, recencyItems } from "../clipboard-shell/keyboard";
 import { BloomContextMenu } from "../design-system/ContextMenu";
 import {
-	BloomSearchField,
 	BloomButton,
 	BloomNavigationItem,
 	BloomShortcutBadge,
@@ -22,8 +27,16 @@ import { initClipboardTheme } from "./theme";
 import "../design-system/foundation.css";
 import "./shell.css";
 
-function ClipboardApp() {
-	const generation = useRef(Number(new URLSearchParams(location.search).get("generation"))).current;
+export function ClipboardApp() {
+	const chrome = useCommandChrome();
+	const active = chrome?.active ?? true;
+	const activeRef = useRef(active);
+	activeRef.current = active;
+	const visibleSize = useRef("");
+	const generation = useRef(
+		window.__BLOOM_LAUNCHER_GENERATION__ ??
+			Number(new URLSearchParams(location.search).get("generation"))
+	).current;
 	const [snapshot, setSnapshot] = useState<Snapshot | null>(null);
 	const [error, setError] = useState("");
 	const [query, setQuery] = useState("");
@@ -52,7 +65,7 @@ function ClipboardApp() {
 	useEffect(() => {
 		let disposed = false;
 		setFullImage("");
-		if (item?.image)
+		if (active && preview && item?.image)
 			void invoke<string>("clipboard_image", { generation, id: item.id })
 				.then((src) => {
 					if (!disposed) setFullImage(src);
@@ -63,14 +76,14 @@ function ClipboardApp() {
 		return () => {
 			disposed = true;
 		};
-	}, [item?.id, generation]);
+	}, [item?.id, generation, active, preview]);
 	const close = () =>
 		invoke("clipboard_close", { generation }).catch(() =>
 			setError("Could not close Clipboard. Use the Windows close button.")
 		);
 	useEffect(() => {
 		alive.current = true;
-		const stopTheme = initClipboardTheme();
+		const stopTheme = chrome ? () => {} : initClipboardTheme();
 		const value = new ClipboardController(
 			{
 				snapshot: () => invoke("clipboard_snapshot", { generation }),
@@ -110,7 +123,7 @@ function ClipboardApp() {
 			if (!alive.current) return;
 			try {
 				await invoke("clipboard_ready", { generation });
-				if (alive.current) input.current?.focus();
+				if (alive.current && !chrome) input.current?.focus();
 			} catch {
 				if (alive.current) setError("Could not prepare Clipboard.");
 			}
@@ -124,9 +137,16 @@ function ClipboardApp() {
 		};
 	}, [generation]);
 	useEffect(() => {
+		if (!active) {
+			pasteOnRelease.current = null;
+			setManagement(null);
+		}
+	}, [active]);
+	useEffect(() => {
 		if (confirmation !== null) cancelClear.current?.focus();
 	}, [confirmation]);
 	useEffect(() => {
+		if (!active) return;
 		if (selected === null) setPreview(false);
 		const selectedButton = document.getElementById(`clip-${selected}`);
 		const row = selectedButton?.closest<HTMLElement>(".clip-row") ?? selectedButton;
@@ -135,8 +155,14 @@ function ClipboardApp() {
 	useEffect(() => {
 		const container = list.current;
 		if (!container) return;
+		if (activeRef.current)
+			visibleSize.current = `${container.clientWidth}:${container.clientHeight}`;
 		let frame = 0;
 		const show = () => {
+			if (!activeRef.current) return;
+			const size = `${container.clientWidth}:${container.clientHeight}`;
+			if (size === visibleSize.current) return;
+			visibleSize.current = size;
 			cancelAnimationFrame(frame);
 			frame = requestAnimationFrame(() => {
 				const row = document.getElementById(`clip-${selected}`)?.closest<HTMLElement>(".clip-row");
@@ -189,15 +215,15 @@ function ClipboardApp() {
 		}
 	};
 	const openApps = () =>
-		invoke("clipboard_open_launcher", { generation }).catch(() =>
-			setError("Could not open Apps. Try the Launcher shortcut.")
+		(chrome ? chrome.switchView("apps") : invoke("clipboard_open_launcher", { generation })).catch(
+			() => setError("Could not open Apps. Try the Launcher shortcut.")
 		);
 	const cancel = () => {
 		setConfirmation(null);
 		input.current?.focus();
 	};
 	return (
-		<main
+		<CommandSurface
 			className="clipboard-shell bloom-design-system"
 			aria-label="Bloom Next Clipboard"
 			onBlur={(event) => {
@@ -360,7 +386,7 @@ function ClipboardApp() {
 				inert={confirmation !== null}
 			>
 				<h1 className="sr-only">Clipboard</h1>
-				<BloomSearchField
+				<CommandSearch
 					className="search"
 					icon={<Search size={19} />}
 					ref={input}
@@ -387,18 +413,24 @@ function ClipboardApp() {
 							<X size={16} />
 						</button>
 					)}
-					<BloomIconButton aria-label="Close Clipboard" onClick={() => void close()}>
-						<X size={17} />
-					</BloomIconButton>
-				</BloomSearchField>
+					{!chrome && (
+						<BloomIconButton aria-label="Close Clipboard" onClick={() => void close()}>
+							<X size={17} />
+						</BloomIconButton>
+					)}
+				</CommandSearch>
 				<nav aria-label="History tools">
-					<BloomNavigationItem onClick={() => void openApps()}>
-						Apps <BloomShortcutBadge>Ctrl+1</BloomShortcutBadge>
-					</BloomNavigationItem>
-					<BloomNavigationItem aria-current="page" onClick={() => input.current?.focus()}>
-						Clipboard <BloomShortcutBadge>Ctrl+2</BloomShortcutBadge>
-					</BloomNavigationItem>
-					<span className="nav-divider" aria-hidden="true" />
+					{!chrome && (
+						<>
+							<BloomNavigationItem onClick={() => void openApps()}>
+								Apps <BloomShortcutBadge>Ctrl+1</BloomShortcutBadge>
+							</BloomNavigationItem>
+							<BloomNavigationItem aria-current="page" onClick={() => input.current?.focus()}>
+								Clipboard <BloomShortcutBadge>Ctrl+2</BloomShortcutBadge>
+							</BloomNavigationItem>
+							<span className="nav-divider" aria-hidden="true" />
+						</>
+					)}
 					{["All", "Text", "Images", "Links"].map((f) => (
 						<BloomNavigationItem
 							key={f}
@@ -421,8 +453,7 @@ function ClipboardApp() {
 					</BloomIconButton>
 				</nav>
 				<p className="privacy">
-					Sensitive history, including passwords. No automatic detection or uploads. Images save
-					only via Save As.
+					May include passwords. No automatic detection or uploads. Images save only with Save As.
 				</p>
 				<div role="status" className="session-status">
 					{snapshot
@@ -614,9 +645,9 @@ function ClipboardApp() {
 						</BloomPreviewPanel>
 					)}
 				</div>
-				<footer>
+				<CommandFooter>
 					Arrows Navigate · Enter Paste · Ctrl+C Copy · Space Image preview · Escape Back
-				</footer>
+				</CommandFooter>
 			</div>
 			{management && confirmation === null && (
 				<BloomContextMenu
@@ -703,7 +734,8 @@ function ClipboardApp() {
 					</div>
 				</section>
 			)}
-		</main>
+		</CommandSurface>
 	);
 }
-createRoot(document.getElementById("root")!).render(<ClipboardApp />);
+if (!window.__BLOOM_COMMAND_SHELL__)
+	createRoot(document.getElementById("root")!).render(<ClipboardApp />);

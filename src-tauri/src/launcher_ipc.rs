@@ -4,7 +4,15 @@ pub fn allowed(label: &str, command: &str) -> bool {
     label != "launcher"
         || matches!(
             command,
-            "launcher_open_clipboard"
+            "command_view"
+                | "clipboard_snapshot"
+                | "clipboard_action"
+                | "clipboard_image"
+                | "clipboard_ready"
+                | "clipboard_close"
+                | "clipboard_open_launcher"
+                | "clipboard_theme"
+                | "launcher_open_clipboard"
                 | "launcher_shell_ready"
                 | "launcher_shell_dismiss"
                 | "launcher_shell_input_ready"

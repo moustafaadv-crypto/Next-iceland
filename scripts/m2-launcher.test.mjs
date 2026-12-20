@@ -12,7 +12,7 @@ test("Launcher has a lazy hidden nonactivating template and a dedicated Vite ent
 	assert.equal(launcher[0].skipTaskbar, true);
 	assert.equal(launcher[0].url, "launcher.html");
 	assert.match(read("vite.config.ts"), /launcher:\s*"launcher.html"/);
-	assert.match(read("launcher.html"), /src\/launcher-shell\/main.tsx/);
+	assert.match(read("launcher.html"), /src\/command-shell\/entry.tsx/);
 });
 
 test("Launcher capabilities grant only its event subscriptions, not native window controls or clipboard", () => {

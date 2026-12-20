@@ -1,18 +1,16 @@
-//! Clipboard owns its window, commands and volatile history; never the Dock/Launcher.
+//! Clipboard owns volatile history/consent; the shared command session owns its renderer.
 use crate::{
     clipboard::{History, Snapshot, Status},
     clipboard_native::{self, Monitor},
 };
 use std::sync::{
-    atomic::{AtomicBool, AtomicU64, Ordering},
+    atomic::{AtomicBool, Ordering},
     Mutex, OnceLock,
 };
 use tauri::{AppHandle, Emitter, Manager, WebviewWindow};
 static HISTORY: OnceLock<Mutex<History>> = OnceLock::new();
 static MONITOR: Mutex<Option<Monitor>> = Mutex::new(None);
 static PANEL: Mutex<()> = Mutex::new(());
-static READY_GENERATION: AtomicU64 = AtomicU64::new(0);
-static GENERATION: AtomicU64 = AtomicU64::new(0);
 static CONFIGURED: AtomicBool = AtomicBool::new(false);
 static STOPPING: AtomicBool = AtomicBool::new(false);
 static SAVE_PENDING: AtomicBool = AtomicBool::new(false);
@@ -38,16 +36,15 @@ fn authorize(window: &WebviewWindow, label: &str) -> Result<(), String> {
     }
 }
 fn session(window: &WebviewWindow, generation: u64) -> Result<(), String> {
-    authorize(window, "clipboard")?;
-    if generation == 0 || generation != GENERATION.load(Ordering::Acquire) {
-        return Err("Clipboard window closed.".into());
+    if stopping() {
+        return Err("Clipboard unavailable.".into());
     }
-    Ok(())
+    crate::launcher_window::authorize_read(window, generation)
 }
 fn publish(app: &AppHandle) {
     let status = history().lock().unwrap_or_else(|e| e.into_inner()).status();
     // Notifications carry metadata only, never copied text, to explicit windows.
-    let _ = app.emit_to("clipboard", "clipboard-changed", status.clone());
+    let _ = app.emit_to("launcher", "clipboard-changed", status.clone());
     let _ = app.emit_to("settings", "clipboard-status", status);
 }
 // One coalescing metadata slot: no image bytes or unbounded tasks in the listener.
@@ -304,7 +301,6 @@ pub fn shutdown() {
         h.lock().unwrap_or_else(|e| e.into_inner()).disable();
     }
     MONITOR.lock().unwrap_or_else(|e| e.into_inner()).take();
-    GENERATION.fetch_add(1, Ordering::AcqRel);
 }
 pub struct ShutdownGuard;
 impl Drop for ShutdownGuard {
@@ -507,171 +503,35 @@ pub fn clipboard_open(app: AppHandle, window: WebviewWindow) -> Result<(), Strin
     if !can_open_panel(window.label()) || stopping() {
         return Err("Clipboard operation unavailable.".into());
     }
-    crate::clipboard_paste::capture();
-    open_panel(&app)
+    let _ = app;
+    crate::launcher_window::open_view(crate::launcher_lifecycle::CommandView::Clipboard, false)
 }
 fn can_open_panel(label: &str) -> bool {
     matches!(label, "settings" | "main")
 }
-// The existing PANEL gate also serializes close/ready. Keep discovery and creation
-// inside it: concurrent Settings/Launcher/Notch requests must reuse one window.
-fn open_panel_serialized<T>(
-    gate: &Mutex<()>,
-    stopped: impl FnOnce() -> bool,
-    existing: impl FnOnce() -> Option<(T, bool)>,
-    focus: impl FnOnce(T) -> Result<(), String>,
-    create: impl FnOnce() -> Result<(), String>,
-) -> Result<(), String> {
-    let _panel = gate.lock().map_err(|_| "Clipboard window unavailable.")?;
-    if stopped() {
-        return Err("Bloom is shutting down.".into());
-    }
-    match existing() {
-        Some((panel, true)) => focus(panel),
-        Some((_, false)) => Ok(()), // The hidden renderer will show/focus on ready.
-        None => create(),
-    }
-}
-fn open_panel(app: &AppHandle) -> Result<(), String> {
-    if READY_GENERATION.load(Ordering::Acquire) != 0 {
-        if let Some(panel) = app.get_webview_window("clipboard") {
-            if crate::clipboard_paste::off_desktop(&panel)? {
-                close(app, GENERATION.load(Ordering::Acquire))?;
-            }
-        }
-    }
-    open_panel_serialized(
-        &PANEL,
-        stopping,
-        || {
-            app.get_webview_window("clipboard").map(|panel| {
-                (
-                    panel,
-                    READY_GENERATION.load(Ordering::Acquire) == GENERATION.load(Ordering::Acquire),
-                )
-            })
-        },
-        |panel| {
-            if !crate::clipboard_paste::may_open() {
-                return Err("Foreground context changed. Open Clipboard again.".into());
-            }
-            crate::clipboard_paste::place(&panel)?;
-            let _ = panel.emit("clipboard-opened", GENERATION.load(Ordering::Acquire));
-            panel.show().map_err(|_| "Could not show Clipboard.")?;
-            panel
-                .set_focus()
-                .map_err(|_| "Could not focus Clipboard.".into())
-        },
-        || {
-            let generation = GENERATION.fetch_add(1, Ordering::AcqRel) + 1;
-            let mut config = app
-                .config()
-                .app
-                .windows
-                .iter()
-                .find(|w| w.label == "clipboard")
-                .ok_or("Clipboard template missing.")?
-                .clone();
-            config.url =
-                tauri::WebviewUrl::App(format!("clipboard.html?generation={generation}").into());
-            let panel = tauri::WebviewWindowBuilder::from_config(app, &config)
-                .map_err(|_| "Clipboard configuration invalid.")?
-                .on_navigation(|url| {
-                    url.path() == "/clipboard.html"
-                        && [
-                            "tauri://localhost",
-                            "http://tauri.localhost",
-                            "https://tauri.localhost",
-                            "http://localhost:1430",
-                            "http://127.0.0.1:1430",
-                        ]
-                        .contains(&url.origin().ascii_serialization().as_str())
-                })
-                .build()
-                .map_err(|_| "Could not create Clipboard window.")?;
-            let owner = app.clone();
-            panel.on_window_event(move |event| {
-                if matches!(event, tauri::WindowEvent::Focused(false))
-                    && generation == GENERATION.load(Ordering::Acquire)
-                {
-                    crate::clipboard_paste::invalidate();
-                }
-                if let tauri::WindowEvent::CloseRequested { api, .. } = event {
-                    api.prevent_close();
-                    let owner = owner.clone();
-                    tauri::async_runtime::spawn_blocking(move || {
-                        let _ = close(&owner, generation);
-                    });
-                }
-            });
-            if stopping() || generation != GENERATION.load(Ordering::Acquire) {
-                let _ = panel.destroy();
-                return Err("Bloom is shutting down.".into());
-            }
-            Ok(()) // The hidden renderer calls ready after wiring its subscriptions.
-        },
-    )
-}
-fn close(app: &AppHandle, generation: u64) -> Result<(), String> {
-    let _panel = PANEL.lock().map_err(|_| "Clipboard window unavailable.")?;
-    if generation != GENERATION.load(Ordering::Acquire) {
-        return Ok(());
-    }
-    READY_GENERATION.store(0, Ordering::Release);
-    GENERATION.fetch_add(1, Ordering::AcqRel);
-    if let Some(window) = app.get_webview_window("clipboard") {
-        let _ = window.hide();
-        window.destroy().map_err(|_| "Could not close Clipboard.")?;
-        let began = std::time::Instant::now();
-        while app.get_webview_window("clipboard").is_some() {
-            if began.elapsed() > std::time::Duration::from_secs(5) {
-                return Err("Clipboard is still closing. Try again shortly.".into());
-            }
-            std::thread::sleep(std::time::Duration::from_millis(10));
-        }
-    }
-    Ok(())
-}
 #[tauri::command(async)]
-pub fn clipboard_close(
-    app: AppHandle,
-    window: WebviewWindow,
-    generation: u64,
-) -> Result<(), String> {
-    authorize(&window, "clipboard")?;
-    close(&app, generation)
+pub fn clipboard_close(window: WebviewWindow, generation: u64) -> Result<(), String> {
+    session(&window, generation)?;
+    crate::launcher_window::launcher_shell_dismiss(window, generation)
 }
 #[tauri::command(async)]
 pub fn clipboard_ready(window: WebviewWindow, generation: u64) -> Result<(), String> {
-    let _panel = PANEL.lock().map_err(|_| "Clipboard window unavailable.")?;
-    session(&window, generation)?;
-    if !crate::clipboard_paste::may_open() {
-        READY_GENERATION.store(0, Ordering::Release);
-        GENERATION.fetch_add(1, Ordering::AcqRel);
-        let _ = window.destroy();
-        return Err("Foreground context changed. Open Clipboard again.".into());
-    }
-    crate::clipboard_paste::place(&window)?;
-    READY_GENERATION.store(generation, Ordering::Release);
-    window.show().map_err(|_| "Could not show Clipboard.")?;
-    window
-        .set_focus()
-        .map_err(|_| "Could not focus Clipboard.".into())
+    session(&window, generation)
 }
 #[tauri::command(async)]
-pub fn launcher_open_clipboard(
-    app: AppHandle,
-    window: WebviewWindow,
-    generation: u64,
-) -> Result<(), String> {
-    crate::launcher_window::dismiss_for_clipboard(&window, generation)?;
-    open_panel(&app)
+pub fn launcher_open_clipboard(window: WebviewWindow, generation: u64) -> Result<(), String> {
+    crate::launcher_window::command_view(
+        window,
+        generation,
+        Some(crate::launcher_lifecycle::CommandView::Clipboard),
+    )
+    .map(|_| ())
 }
 #[tauri::command(async)]
 pub fn clipboard_theme(
     window: WebviewWindow,
 ) -> Result<std::collections::HashMap<String, String>, String> {
-    authorize(&window, "clipboard")?;
+    authorize(&window, "launcher")?;
     let app = window.app_handle();
     Ok([
         "bloom-theme-mode",
@@ -686,6 +546,9 @@ pub fn clipboard_theme(
 }
 pub fn allowed(label: &str, command: &str) -> bool {
     if label == "clipboard" {
+        return false;
+    }
+    if label == "launcher" && command.starts_with("clipboard_") {
         return matches!(
             command,
             "clipboard_theme"
@@ -740,113 +603,8 @@ pub fn handle<R: tauri::Runtime>(
 mod tests {
     use super::*;
     #[test]
-    fn concurrent_open_requests_create_one_panel_then_focus_without_mutating_session() {
-        use std::sync::{Arc, Barrier};
-        let gate = Arc::new(Mutex::new(()));
-        // Synthetic window operations only; no WebView, monitor or host clipboard.
-        let state = Arc::new(Mutex::new((false, 0, 0, "synthetic search", true)));
-        let start = Arc::new(Barrier::new(16));
-        std::thread::scope(|scope| {
-            for _ in 0..16 {
-                let (gate, state, start) = (gate.clone(), state.clone(), start.clone());
-                scope.spawn(move || {
-                    start.wait();
-                    open_panel_serialized(
-                        &gate,
-                        || false,
-                        || state.lock().unwrap().0.then_some(((), true)),
-                        |()| {
-                            state.lock().unwrap().2 += 1;
-                            Ok(())
-                        },
-                        || {
-                            let mut s = state.lock().unwrap();
-                            s.0 = true;
-                            s.1 += 1;
-                            Ok(())
-                        },
-                    )
-                    .unwrap();
-                });
-            }
-        });
-        assert_eq!(
-            *state.lock().unwrap(),
-            (true, 1, 15, "synthetic search", true)
-        );
-    }
-    #[test]
-    fn pending_panel_shutdown_and_focus_failure_never_create_a_replacement() {
-        let gate = Mutex::new(());
-        assert!(open_panel_serialized(
-            &gate,
-            || false,
-            || Some(((), false)),
-            |()| panic!("Pending renderer owns its ready/focus transition"),
-            || panic!("Existing panel must not be duplicated"),
-        )
-        .is_ok());
-        assert!(open_panel_serialized(
-            &gate,
-            || true,
-            || -> Option<((), bool)> { panic!("Shutdown") },
-            |()| panic!("Shutdown"),
-            || panic!("Shutdown"),
-        )
-        .is_err());
-        assert_eq!(
-            open_panel_serialized(
-                &gate,
-                || false,
-                || Some(((), true)),
-                |()| Err("Focus unavailable".into()),
-                || panic!("Focus errors must not create another panel"),
-            ),
-            Err("Focus unavailable".into())
-        );
-        // An unsuccessful creation releases the same gate for a later retry.
-        assert!(open_panel_serialized(
-            &gate,
-            || false,
-            || None::<((), bool)>,
-            |()| unreachable!(),
-            || Err("Create unavailable".into()),
-        )
-        .is_err());
-        assert!(open_panel_serialized(
-            &gate,
-            || false,
-            || None::<((), bool)>,
-            |()| unreachable!(),
-            || Ok(()),
-        )
-        .is_ok());
-    }
-    #[test]
-    fn explicit_destination_dismissal_preserves_normal_m2_state_machine() {
-        use crate::launcher_lifecycle::{Effect, Event, FocusTarget, Model, Phase};
-        let mut model = Model::default();
-        model.event(Event::Enabled(true));
-        model.event(Event::Activate(FocusTarget::default()));
-        let generation = model.generation;
-        model.event(Event::Created(generation));
-        model.event(Event::Ready(generation));
-        model.event(Event::Shown(generation));
-        assert!(model.launch.destination_available());
-        assert_eq!(
-            model.event(Event::Dismiss(generation, false)),
-            [Effect::Destroy(generation)]
-        );
-        assert!(!model.restore);
-        assert_eq!(model.phase, Phase::Closing);
-        assert!(model.event(Event::Dismiss(generation, false)).is_empty());
-        model.event(Event::Destroyed(generation));
-        assert_eq!(model.phase, Phase::Closed);
-        assert!(model.event(Event::Dismiss(generation, false)).is_empty());
-    }
-    #[test]
     fn clipboard_is_private_to_its_window_and_enable_only_settings() {
-        for label in ["main", "dock", "launcher", "overlay", "other"] {
+        for label in ["main", "dock", "overlay", "other"] {
             for command in [
                 "clipboard_configure",
                 "clipboard_status",
@@ -883,8 +641,8 @@ mod tests {
         ] {
             assert!(!allowed("clipboard", command));
         }
-        assert!(allowed("clipboard", "clipboard_action"));
-        assert!(allowed("clipboard", "clipboard_theme"));
+        assert!(allowed("launcher", "clipboard_action"));
+        assert!(allowed("launcher", "clipboard_theme"));
         assert!(!allowed("clipboard", "load_settings"));
         assert!(crate::launcher_ipc::allowed(
             "launcher",
@@ -894,7 +652,7 @@ mod tests {
         for label in ["main", "settings", "clipboard", "dock", "other"] {
             assert!(!allowed(label, "launcher_open_clipboard"));
         }
-        assert!(allowed("clipboard", "plugin:event|listen"));
+        assert!(!allowed("clipboard", "plugin:event|listen"));
         assert!(allowed("dock", "open_app"));
     }
     #[test]
@@ -950,17 +708,17 @@ pub fn clipboard_image(window: WebviewWindow, generation: u64, id: u64) -> Resul
     Ok(format!("data:image/png;base64,{encoded}"))
 }
 
-pub fn open_from_hotkey(app: &AppHandle) -> Result<(), String> {
-    open_panel(app)
+pub fn open_from_hotkey(_app: &AppHandle) -> Result<(), String> {
+    crate::launcher_window::open_view(crate::launcher_lifecycle::CommandView::Clipboard, true)
 }
 
 #[tauri::command(async)]
-pub fn clipboard_open_launcher(
-    app: AppHandle,
-    window: WebviewWindow,
-    generation: u64,
-) -> Result<(), String> {
+pub fn clipboard_open_launcher(window: WebviewWindow, generation: u64) -> Result<(), String> {
     session(&window, generation)?;
-    close(&app, generation)?;
-    crate::launcher_window::open_from_clipboard()
+    crate::launcher_window::command_view(
+        window,
+        generation,
+        Some(crate::launcher_lifecycle::CommandView::Apps),
+    )
+    .map(|_| ())
 }

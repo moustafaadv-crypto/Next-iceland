@@ -448,3 +448,98 @@ fn blur_or_escape_after_os_commit_does_not_restore_over_the_target() {
         assert!(!model.restore);
     }
 }
+
+#[test]
+fn command_switches_keep_one_generation_original_destination_and_bounds() {
+    let mut model = Model::default();
+    let external = FocusTarget {
+        hwnd: 1234,
+        pid: 42,
+    };
+    assert_eq!(
+        model.request_view(CommandView::Apps, external, false),
+        [Effect::Create(1)]
+    );
+    for event in [
+        Event::Created(1),
+        Event::Ready(1),
+        Event::Shown(1),
+        Event::InputReady(1),
+    ] {
+        model.event(event);
+    }
+    let work = Rect {
+        x: -1920,
+        y: -80,
+        width: 1920,
+        height: 1080,
+    };
+    let bounds = place_command(work, 1.0).unwrap();
+    assert_eq!((bounds.width, bounds.height), (680, 520));
+    for n in 0..60 {
+        let view = if n % 2 == 0 {
+            CommandView::Clipboard
+        } else {
+            CommandView::Apps
+        };
+        assert_eq!(
+            model.request_view(
+                view,
+                FocusTarget {
+                    hwnd: 999,
+                    pid: 999
+                },
+                false
+            ),
+            [Effect::Navigate(1, view)]
+        );
+        assert_eq!(model.previous, external);
+        assert_eq!(model.phase, Phase::Open);
+        assert_eq!(model.generation, 1);
+        assert_eq!(place_command(work, 1.0).unwrap(), bounds);
+    }
+    assert_eq!(
+        model.request_view(CommandView::Apps, external, true),
+        [Effect::Destroy(1)]
+    );
+    model.event(Event::Destroyed(1));
+    assert_eq!(model.phase, Phase::Closed);
+}
+#[test]
+fn command_bounds_fit_small_mixed_dpi_and_negative_monitors() {
+    for scale in [0.75, 1.0, 1.25, 1.5, 2.0, 3.0] {
+        let work = Rect {
+            x: -1400,
+            y: -600,
+            width: 600,
+            height: 430,
+        };
+        let rect = place_command(work, scale).unwrap();
+        assert!(rect.x >= work.x && rect.y >= work.y);
+        assert!(rect.x as i64 + rect.width as i64 <= work.x as i64 + work.width as i64);
+        assert!(rect.y as i64 + rect.height as i64 <= work.y as i64 + work.height as i64);
+    }
+}
+
+#[test]
+fn renderer_navigation_after_dismissal_never_queues_a_reopen() {
+    let mut model = enabled();
+    let generation = open(&mut model);
+    assert_eq!(
+        model
+            .navigate_view(generation, CommandView::Clipboard)
+            .unwrap(),
+        [Effect::Navigate(generation, CommandView::Clipboard)]
+    );
+    model.event(Event::Dismiss(generation, false));
+    assert!(model.navigate_view(generation, CommandView::Apps).is_err());
+    assert!(model.event(Event::Destroyed(generation)).is_empty());
+    assert_eq!(model.phase, Phase::Closed);
+    assert!(model.navigate_view(generation, CommandView::Apps).is_err());
+    model.request_view(CommandView::Apps, target(7), false);
+    assert!(model
+        .navigate_view(generation, CommandView::Clipboard)
+        .is_err());
+    assert_eq!(model.view, CommandView::Apps);
+    assert_eq!(model.previous, target(7));
+}

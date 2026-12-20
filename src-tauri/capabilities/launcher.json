@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "launcher-shell",
-  "description": "M2 shell receives its own focus notification; native lifecycle stays in Rust.",
+  "description": "Shared Apps/Clipboard session: metadata event subscriptions only; generation-qualified native lifecycle and actions remain in Rust.",
   "windows": ["launcher"],
   "permissions": ["core:event:allow-listen", "core:event:allow-unlisten"]
 }
