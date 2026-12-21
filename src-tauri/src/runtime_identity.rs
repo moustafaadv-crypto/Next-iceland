@@ -121,6 +121,18 @@ pub fn acquire() -> Result<Option<OwnershipGuard>, String> {
     Ok(ownership.as_ref().map(|_| OwnershipGuard))
 }
 
+// A preparation worker retains the reservation until its bounded work ends.
+pub fn duplicate_desktop_reservation() -> Result<OwnedHandle, String> {
+    OWNERSHIP
+        .lock()
+        .map_err(|_| "Desktop reservation unavailable")?
+        .as_ref()
+        .and_then(|owner| owner.desktop.as_ref())
+        .ok_or("Desktop reservation unavailable")?
+        .try_clone()
+        .map_err(|_| "Desktop reservation duplication failed".into())
+}
+
 pub fn settings_event() -> Result<OwnedHandle, String> {
     let ownership = OWNERSHIP.lock().map_err(|error| error.to_string())?;
     ownership
@@ -138,6 +150,12 @@ pub fn release() {
         .lock()
         .unwrap_or_else(|error| error.into_inner())
         .take();
+}
+
+/// Reserve the same existence gate as every legitimate Bloom desktop owner.
+/// Recovery never runs concurrently with a new owner; no thread-owned wait.
+pub fn recovery_reservation() -> Result<OwnedHandle, String> {
+    claim_named_mutex(DESKTOP_MUTEX)
 }
 
 #[cfg(test)]
@@ -317,6 +335,35 @@ mod tests {
                 .len(),
             0
         );
+    }
+
+    #[test]
+    fn preparing_worker_keeps_reservation_until_its_cleanup_finishes() {
+        let names = names();
+        let owner = acquire(&names).unwrap().unwrap();
+        let worker = owner.desktop.as_ref().unwrap().try_clone().unwrap();
+        drop(owner);
+        assert!(claim_named_mutex(&names[2]).is_err());
+        drop(worker);
+        assert_available(&names);
+    }
+
+    #[test]
+    fn recovery_and_replacement_owner_cannot_overlap() {
+        let names = names();
+        let recovery = claim_named_mutex(&names[2]).unwrap();
+        assert!(
+            acquire(&names).is_err(),
+            "replacement must not start during recovery"
+        );
+        drop(recovery);
+        let replacement = acquire(&names).unwrap().unwrap();
+        assert!(
+            claim_named_mutex(&names[2]).is_err(),
+            "recovery must not alter a live owner's desktop"
+        );
+        drop(replacement);
+        assert_available(&names);
     }
 
     #[test]

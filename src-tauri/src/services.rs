@@ -3949,6 +3949,9 @@ pub fn sync_overlays(app: &AppHandle) {
 }
 
 pub fn register_appbar(window: tauri::WebviewWindow) {
+    if !crate::utils::prepare_taskbar_takeover() {
+        return;
+    }
     if let Ok(Some(monitor)) = window.app_handle().primary_monitor() {
         let m_size = monitor.size();
         let m_pos = monitor.position();
@@ -4065,14 +4068,7 @@ pub fn register_appbar(window: tauri::WebviewWindow) {
 /// display/power events can otherwise interleave between reading the notch mode
 /// and applying it, leaving the reservation in the wrong state until the next
 /// reconcile.
-static MAIN_APPBAR_LOCK: Mutex<()> = Mutex::new(());
-
-fn lock_main_appbar() -> std::sync::MutexGuard<'static, ()> {
-    MAIN_APPBAR_LOCK.lock().unwrap_or_else(|e| e.into_inner())
-}
-
-/// Apply a reservation decision to the main window. Callers must hold
-/// `MAIN_APPBAR_LOCK`.
+/// Apply a reservation decision on the serialized UI reconciliation lane.
 fn set_main_appbar_reservation(main_win: tauri::WebviewWindow, reserve: bool) {
     if reserve {
         register_appbar(main_win);
@@ -4100,7 +4096,12 @@ fn notch_mode_reserves_work_area(mode: Option<&str>) -> bool {
 /// smart/peek mode until restart (issue #109). Deciding from the mode makes
 /// every re-registration path self-healing.
 pub fn reconcile_main_appbar(app: &AppHandle) {
-    let _guard = lock_main_appbar();
+    let owner = app.clone();
+    crate::ui_reconcile::schedule(app, "main-appbar", move || {
+        reconcile_main_appbar_on_ui(&owner)
+    });
+}
+fn reconcile_main_appbar_on_ui(app: &AppHandle) {
     let mode = get_setting_str(app, "bloom-notch-mode");
     if let Some(main_win) = app.get_webview_window("main") {
         set_main_appbar_reservation(main_win, notch_mode_reserves_work_area(mode.as_deref()));
@@ -4111,20 +4112,22 @@ pub fn reconcile_main_appbar(app: &AppHandle) {
 /// target mode even when the settings cache has not caught up yet, so it cannot
 /// rely on a reconcile read.
 pub fn apply_main_appbar_mode(app: &AppHandle, reserve: bool) {
-    let _guard = lock_main_appbar();
+    let owner = app.clone();
+    crate::ui_reconcile::schedule(app, "main-appbar", move || {
+        apply_main_appbar_mode_on_ui(&owner, reserve)
+    });
+}
+fn apply_main_appbar_mode_on_ui(app: &AppHandle, reserve: bool) {
     if let Some(main_win) = app.get_webview_window("main") {
         set_main_appbar_reservation(main_win, reserve);
     }
 }
 
 pub fn register_dock_appbar(window: tauri::WebviewWindow) {
-    register_dock_appbar_inner(window, 0);
-}
-
-static DOCK_APPBAR_LOCK: Mutex<()> = Mutex::new(());
-
-fn lock_dock_appbar() -> std::sync::MutexGuard<'static, ()> {
-    DOCK_APPBAR_LOCK.lock().unwrap_or_else(|e| e.into_inner())
+    let app = window.app_handle().clone();
+    crate::ui_reconcile::schedule(&app, "dock-appbar", move || {
+        register_dock_appbar_inner(window, 0)
+    });
 }
 
 pub fn disable_dock_appbar(window: tauri::WebviewWindow) {
@@ -4134,7 +4137,12 @@ pub fn disable_dock_appbar(window: tauri::WebviewWindow) {
 
 /// Give the bottom work area back without hiding the Smart/Peek dock.
 pub fn release_dock_appbar(window: &tauri::WebviewWindow) {
-    let _guard = lock_dock_appbar();
+    let owner = window.clone();
+    crate::ui_reconcile::schedule(window.app_handle(), "dock-appbar", move || {
+        release_dock_appbar_on_ui(&owner)
+    });
+}
+fn release_dock_appbar_on_ui(window: &tauri::WebviewWindow) {
     if let Ok(hwnd) = window.hwnd() {
         unregister_appbar_native(hwnd);
     }
@@ -4142,11 +4150,17 @@ pub fn release_dock_appbar(window: &tauri::WebviewWindow) {
 }
 
 fn register_dock_appbar_inner(window: tauri::WebviewWindow, attempt: i32) {
+    if SHUTTING_DOWN.load(Ordering::Relaxed) {
+        return;
+    }
     // Registration retries may outlive a settings change that disabled the dock.
     if !crate::utils::dock_enabled()
         || get_setting_str(window.app_handle(), "bloom-dock-mode").as_deref() != Some("fixed")
         || !crate::multi_monitor::selected(window.app_handle(), "dock", 1)
     {
+        return;
+    }
+    if !crate::utils::prepare_taskbar_takeover() {
         return;
     }
     if let Ok(Some(monitor)) = window.app_handle().primary_monitor() {
@@ -4166,7 +4180,10 @@ fn register_dock_appbar_inner(window: tauri::WebviewWindow, attempt: i32) {
                 let w = window.clone();
                 tauri::async_runtime::spawn(async move {
                     tokio::time::sleep(std::time::Duration::from_millis(200)).await;
-                    register_dock_appbar_inner(w, attempt + 1);
+                    let app = w.app_handle().clone();
+                    crate::ui_reconcile::schedule(&app, "dock-appbar", move || {
+                        register_dock_appbar_inner(w, attempt + 1)
+                    });
                 });
             }
             return;
@@ -4174,9 +4191,8 @@ fn register_dock_appbar_inner(window: tauri::WebviewWindow, attempt: i32) {
 
         let pr = ((56.0 * bloom_scale) * scale) as i32;
 
-        // Serialize with disable_dock_appbar, then check the setting again.
+        // The UI lane serializes reservation changes; check the setting again.
         // A pending registration must not outlive a dock-disable request.
-        let _guard = lock_dock_appbar();
         if !crate::utils::dock_enabled()
             || get_setting_str(window.app_handle(), "bloom-dock-mode").as_deref() != Some("fixed")
             || !crate::multi_monitor::selected(window.app_handle(), "dock", 1)

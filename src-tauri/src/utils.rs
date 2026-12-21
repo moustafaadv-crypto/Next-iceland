@@ -62,7 +62,6 @@ static TASKBAR_OWNER_PID: std::sync::atomic::AtomicU32 = std::sync::atomic::Atom
 static TASKBAR_OWNER_HWND: std::sync::atomic::AtomicIsize = std::sync::atomic::AtomicIsize::new(0);
 
 static TASKBAR_MARKER: OnceLock<PathBuf> = OnceLock::new();
-static TASKBAR_WATCHDOG_STARTED: std::sync::Mutex<bool> = std::sync::Mutex::new(false);
 
 /// Point the crash-recovery marker at this user's app config dir (called from setup).
 pub fn init_taskbar_marker(app: &tauri::AppHandle) {
@@ -71,50 +70,95 @@ pub fn init_taskbar_marker(app: &tauri::AppHandle) {
     }
 }
 
-/// A separate Bloom process restores Explorer's taskbar when this process is
-/// terminated without running Tauri's exit handlers.
-pub fn start_taskbar_watchdog() -> std::io::Result<()> {
-    let mut started = TASKBAR_WATCHDOG_STARTED
-        .lock()
-        .map_err(|_| std::io::Error::other("taskbar watchdog lock poisoned"))?;
-    if *started {
-        return Ok(());
+// Inspect only Windows' hang flag for this Bloom PID; no titles or content.
+fn parent_has_hung_window(pid: u32) -> bool {
+    use windows::Win32::{
+        Foundation::{HWND, LPARAM},
+        UI::WindowsAndMessaging::{EnumWindows, GetWindowThreadProcessId, IsHungAppWindow},
+    };
+    struct Probe {
+        pid: u32,
+        hung: bool,
     }
-    let marker = TASKBAR_MARKER.get().ok_or_else(|| {
-        std::io::Error::new(
-            std::io::ErrorKind::NotFound,
-            "taskbar marker path unavailable",
-        )
-    })?;
-    if let Some(dir) = marker.parent() {
-        std::fs::create_dir_all(dir)?;
+    unsafe extern "system" fn probe(hwnd: HWND, data: LPARAM) -> windows::core::BOOL {
+        let probe = &mut *(data.0 as *mut Probe);
+        let mut owner = 0;
+        GetWindowThreadProcessId(hwnd, Some(&mut owner));
+        if owner == probe.pid && IsHungAppWindow(hwnd).as_bool() {
+            probe.hung = true;
+            return windows::core::BOOL(0);
+        }
+        windows::core::BOOL(1)
     }
-    std::process::Command::new(std::env::current_exe()?)
-        .arg("--taskbar-watchdog")
-        .arg(std::process::id().to_string())
-        .arg(marker)
-        .spawn()?;
-    *started = true;
-    Ok(())
+    let mut status = Probe { pid, hung: false };
+    unsafe {
+        let _ = EnumWindows(Some(probe), LPARAM(&mut status as *mut Probe as isize));
+    }
+    status.hung
 }
 
-pub fn run_taskbar_watchdog(parent_pid: u32, marker: PathBuf) {
+pub fn run_taskbar_watchdog(parent_pid: u32, marker: PathBuf, ready: &str) {
+    crate::diagnostics::initialize();
+    crate::diagnostics::record("watchdog_started", &format!("target_pid={parent_pid}"));
     use windows::Win32::Foundation::{
-        CloseHandle, GetLastError, ERROR_INVALID_PARAMETER, WAIT_OBJECT_0,
+        CloseHandle, GetLastError, ERROR_INVALID_PARAMETER, WAIT_OBJECT_0, WAIT_TIMEOUT,
     };
     use windows::Win32::System::Threading::{
-        OpenProcess, WaitForSingleObject, INFINITE, PROCESS_SYNCHRONIZE,
+        OpenProcess, WaitForSingleObject, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE,
     };
     // Only treat a missing PID as an already-exited parent. Access denied or
     // another wait failure must not restore the taskbar over a live Bloom.
     unsafe {
-        match OpenProcess(PROCESS_SYNCHRONIZE, false, parent_pid) {
+        match OpenProcess(
+            PROCESS_SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION,
+            false,
+            parent_pid,
+        ) {
             Ok(parent) => {
-                let result = WaitForSingleObject(parent, INFINITE);
-                let _ = CloseHandle(parent);
-                if result != WAIT_OBJECT_0 {
+                let acknowledgement = read_recovery_journal(&marker).and_then(|journal| {
+                    crate::desktop_recovery::acknowledge(ready, parent, &journal, parent_pid)
+                });
+                if acknowledgement.is_err() {
+                    let _ = CloseHandle(parent);
+                    crate::diagnostics::record(
+                        "watchdog_initialization_failed",
+                        "journal/owner/readiness verification failed",
+                    );
                     return;
                 }
+                crate::diagnostics::record(
+                    "watchdog_ready",
+                    "journal and parent identity validated",
+                );
+                let mut was_hung = false;
+                loop {
+                    match WaitForSingleObject(parent, 1_000) {
+                        WAIT_OBJECT_0 => break,
+                        WAIT_TIMEOUT => {
+                            let hung = parent_has_hung_window(parent_pid);
+                            if hung != was_hung {
+                                crate::diagnostics::record(
+                                    if hung {
+                                        "watchdog_parent_hung"
+                                    } else {
+                                        "watchdog_parent_responsive"
+                                    },
+                                    "Windows window hang flag changed; no recovery over live owner",
+                                );
+                                was_hung = hung;
+                            }
+                        }
+                        _ => {
+                            let _ = CloseHandle(parent);
+                            crate::diagnostics::record(
+                                "watchdog_wait_failed",
+                                "recovery cancelled",
+                            );
+                            return;
+                        }
+                    }
+                }
+                let _ = CloseHandle(parent);
             }
             Err(_) if GetLastError() == ERROR_INVALID_PARAMETER => {}
             Err(_) => {
@@ -122,28 +166,111 @@ pub fn run_taskbar_watchdog(parent_pid: u32, marker: PathBuf) {
             }
         }
     }
-    let _ = TASKBAR_MARKER.set(marker.clone());
-    // Explorer can be restarting at the same time. Retry briefly, but never
-    // act on a marker owned by a replacement Bloom process.
-    for _ in 0..120 {
-        if std::fs::read_to_string(&marker)
-            .ok()
-            .and_then(|contents| parse_marker_pid(&contents))
-            != Some(parent_pid)
-        {
-            return;
-        }
-        restore_taskbar_after_crash();
-        if !marker.exists() {
-            return;
-        }
-        std::thread::sleep(std::time::Duration::from_millis(250));
+    if let Err(error) = crate::desktop_recovery::recover(marker, parent_pid) {
+        crate::diagnostics::record("watchdog_recovery_deferred", &error);
     }
+}
+
+// Never truncate the last recoverable state while a monitor update is written.
+pub(crate) fn write_recovery_marker(
+    path: &std::path::Path,
+    contents: &[u8],
+) -> std::io::Result<()> {
+    use std::io::Write;
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static NEXT: AtomicU64 = AtomicU64::new(0);
+    let temporary = path.with_extension(format!(
+        "recovery-{}-{}",
+        std::process::id(),
+        NEXT.fetch_add(1, Ordering::Relaxed)
+    ));
+    let result = (|| {
+        let mut file = std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&temporary)?;
+        file.write_all(contents)?;
+        file.sync_all()?;
+        drop(file);
+        std::fs::rename(&temporary, path)
+    })();
+    if result.is_err() {
+        let _ = std::fs::remove_file(&temporary);
+    }
+    result
+}
+
+pub fn read_recovery_journal(path: &std::path::Path) -> Result<String, String> {
+    use std::io::Read;
+    let file = std::fs::File::open(path).map_err(|_| "Recovery journal unavailable")?;
+    let mut bytes = Vec::new();
+    file.take(64 * 1024 + 1)
+        .read_to_end(&mut bytes)
+        .map_err(|_| "Recovery journal unreadable")?;
+    if bytes.len() > 64 * 1024 {
+        return Err("Recovery journal exceeds limit".into());
+    }
+    String::from_utf8(bytes).map_err(|_| "Recovery journal is not valid UTF-8".into())
+}
+
+pub fn set_recovery_marker(marker: PathBuf) -> Result<(), String> {
+    TASKBAR_MARKER
+        .set(marker)
+        .map_err(|_| "Recovery already initialized".into())
+}
+pub fn recovery_journal_pid(contents: &str) -> Option<u32> {
+    parse_marker_pid(contents)
+}
+pub fn validate_recovery_journal(contents: &str, pid: u32) -> Result<u64, String> {
+    if contents.len() > 64 * 1024
+        || pid == 0
+        || parse_marker_pid(contents) != Some(pid)
+        || !matches!(parse_marker_state(contents), Some(0..=3))
+        || !parse_marker_rect(contents, "primary=").is_some_and(|r| is_placed_rect(&r))
+    {
+        return Err("Invalid recovery journal".into());
+    }
+    for prefix in ["abstate=", "pid=", "primary=", "owner_start="] {
+        if contents
+            .lines()
+            .filter(|line| line.starts_with(prefix))
+            .count()
+            != 1
+        {
+            return Err("Ambiguous recovery journal".into());
+        }
+    }
+    for line in contents
+        .lines()
+        .filter(|line| line.starts_with("secondary="))
+    {
+        let mut parts = line.trim_start_matches("secondary=").split(',');
+        if parts.next().and_then(|s| s.parse::<isize>().ok()).is_none()
+            || !parse_rect(parts).is_some_and(|r| is_placed_rect(&r))
+        {
+            return Err("Invalid secondary recovery record".into());
+        }
+    }
+    contents
+        .lines()
+        .find_map(|line| line.strip_prefix("owner_start=")?.parse::<u64>().ok())
+        .filter(|stamp| *stamp != 0)
+        .ok_or("Missing owner identity".into())
 }
 
 /// True if a previous Bloom session died without restoring the native taskbar.
 pub fn taskbar_marker_exists() -> bool {
     TASKBAR_MARKER.get().is_some_and(|p| p.exists())
+}
+
+/// Includes a handoff interrupted between journal commit and the hidden flag.
+pub fn taskbar_marker_owned_by_current_process() -> bool {
+    TASKBAR_MARKER
+        .get()
+        .and_then(|path| read_recovery_journal(path).ok())
+        .as_deref()
+        .and_then(parse_marker_pid)
+        == Some(std::process::id())
 }
 
 /// The marker records the user's own taskbar state (`ABM_GETSTATE`) from
@@ -231,8 +358,15 @@ fn parse_marker_secondaries(
 pub fn restore_taskbar_after_crash() {
     let saved = TASKBAR_MARKER
         .get()
-        .and_then(|p| std::fs::read_to_string(p).ok());
+        .and_then(|p| read_recovery_journal(p).ok());
     if let Some(contents) = saved {
+        if !matches!(parse_marker_state(&contents), Some(0..=3)) {
+            crate::diagnostics::record(
+                "recovery_refused",
+                "original Taskbar preference unavailable",
+            );
+            return;
+        }
         if let Some(state) = parse_marker_state(&contents) {
             ORIGINAL_TASKBAR_STATE.store(state, std::sync::atomic::Ordering::Relaxed);
         }
@@ -372,10 +506,17 @@ fn secondary_dock_selected(hwnd: windows::Win32::Foundation::HWND) -> bool {
         .is_some_and(|index| crate::multi_monitor::selected(app, "dock", index))
 }
 
+pub fn prepare_taskbar_takeover() -> bool {
+    set_taskbar_visibility_inner(false, false, true)
+}
 pub fn set_taskbar_visibility(visible: bool, always_on_top: bool) -> bool {
+    set_taskbar_visibility_inner(visible, always_on_top, false)
+}
+fn set_taskbar_visibility_inner(visible: bool, always_on_top: bool, prepare_only: bool) -> bool {
     // Delayed AppBar and tray callbacks cannot hide Windows' taskbar after the
     // dock has been disabled or while its tray is in use.
     if !visible
+        && !prepare_only
         && (!dock_enabled()
             || crate::state::TRAY_INTERACTION_ACTIVE.load(std::sync::atomic::Ordering::Relaxed))
     {
@@ -410,35 +551,40 @@ pub fn set_taskbar_visibility(visible: bool, always_on_top: bool) -> bool {
         // Legacy crash markers did not save the original window rectangle.
         // Explorer's AppBar position can still recover it after Bloom moved the
         // taskbar window off-screen.
-        if visible {
-            if let Ok(mut guard) = ORIGINAL_TRAY_RECT.lock() {
-                if guard.is_none() {
-                    let mut position = APPBARDATA {
-                        cbSize: std::mem::size_of::<APPBARDATA>() as u32,
-                        hWnd: tray_hwnd,
-                        ..Default::default()
-                    };
-                    if SHAppBarMessage(ABM_GETTASKBARPOS, &mut position) != 0
-                        && is_placed_rect(&position.rc)
-                    {
-                        *guard = Some(position.rc);
-                    }
+        if visible
+            && ORIGINAL_TRAY_RECT
+                .lock()
+                .ok()
+                .is_some_and(|guard| guard.is_none())
+        {
+            let mut position = APPBARDATA {
+                cbSize: std::mem::size_of::<APPBARDATA>() as u32,
+                hWnd: tray_hwnd,
+                ..Default::default()
+            };
+            if SHAppBarMessage(ABM_GETTASKBARPOS, &mut position) != 0
+                && is_placed_rect(&position.rc)
+            {
+                if let Ok(mut guard) = ORIGINAL_TRAY_RECT.lock() {
+                    guard.get_or_insert(position.rc);
                 }
             }
         }
-
         if !visible {
+            let primary = placed_taskbar_rect(tray_hwnd);
+            let secondary: Vec<_> = secondary_trays
+                .iter()
+                .filter_map(|hwnd| placed_taskbar_rect(*hwnd).map(|rect| (hwnd.0 as isize, rect)))
+                .collect();
             if let Ok(mut guard) = ORIGINAL_TRAY_RECT.lock() {
                 if guard.is_none() {
-                    *guard = placed_taskbar_rect(tray_hwnd);
+                    *guard = primary;
                 }
             }
             if let Ok(mut guard) = ORIGINAL_SEC_TRAY_RECTS.lock() {
                 let rects = guard.get_or_insert_with(std::collections::HashMap::new);
-                for hwnd in &secondary_trays {
-                    if let Some(rect) = placed_taskbar_rect(*hwnd) {
-                        rects.entry(hwnd.0 as isize).or_insert(rect);
-                    }
+                for (hwnd, rect) in secondary {
+                    rects.entry(hwnd).or_insert(rect);
                 }
             }
         }
@@ -459,9 +605,6 @@ pub fn set_taskbar_visibility(visible: bool, always_on_top: bool) -> bool {
         // restores it if this process is force-killed, and startup is a fallback.
         // Written after the original state is known, so the marker can carry it.
         if !visible {
-            if start_taskbar_watchdog().is_err() {
-                return false;
-            }
             let Some(p) = TASKBAR_MARKER.get() else {
                 return false;
             };
@@ -472,28 +615,21 @@ pub fn set_taskbar_visibility(visible: bool, always_on_top: bool) -> bool {
                 .ok()
                 .and_then(|guard| guard.clone())
                 .unwrap_or_default();
-            let contents = marker_contents(original, std::process::id(), primary, &secondaries);
-            let existing = std::fs::read_to_string(p).ok();
-            // Never take over a marker that another Bloom process owns.
-            if (existing.is_some() || p.exists())
-                && existing.as_deref().and_then(parse_marker_pid) != Some(std::process::id())
-            {
+            let Ok(start) = crate::desktop_recovery::current_creation_time() else {
                 return false;
-            }
-            // Rewritten when a monitor added since the last hide brings another
-            // taskbar, so the watchdog can restore it as well.
-            if existing.as_deref() != Some(contents.as_str()) {
-                use std::io::Write;
-                let written = std::fs::File::create(p).and_then(|mut file| {
-                    file.write_all(contents.as_bytes())?;
-                    file.sync_all()
-                });
-                if written.is_err() {
-                    return false;
-                }
+            };
+            let contents = format!(
+                "{}owner_start={start}\n",
+                marker_contents(original, std::process::id(), primary, &secondaries)
+            );
+            if !crate::desktop_recovery::request(p.clone(), contents) {
+                return false;
             }
         }
 
+        if prepare_only {
+            return true;
+        }
         let state_val = if show_primary {
             let orig = ORIGINAL_TASKBAR_STATE.load(std::sync::atomic::Ordering::Relaxed);
             if orig != -1 {
@@ -540,27 +676,21 @@ pub fn set_taskbar_visibility(visible: bool, always_on_top: bool) -> bool {
                         LWA_ALPHA,
                     );
                 }
-                if let Ok(guard) = ORIGINAL_TRAY_RECT.lock() {
-                    if let Some(rect) = *guard {
-                        primary_positioned = SetWindowPos(
-                            tray_hwnd,
-                            None,
-                            rect.left,
-                            rect.top,
-                            0,
-                            0,
-                            SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE,
-                        )
-                        .is_ok();
-                    }
+                let saved = ORIGINAL_TRAY_RECT.lock().ok().and_then(|guard| *guard);
+                if let Some(rect) = saved {
+                    primary_positioned = SetWindowPos(
+                        tray_hwnd,
+                        None,
+                        rect.left,
+                        rect.top,
+                        0,
+                        0,
+                        SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE,
+                    )
+                    .is_ok();
                 }
                 let _ = ShowWindow(tray_hwnd, SW_SHOW);
             } else {
-                if let Ok(mut guard) = ORIGINAL_TRAY_RECT.lock() {
-                    if guard.is_none() {
-                        *guard = placed_taskbar_rect(tray_hwnd);
-                    }
-                }
                 let _ = ShowWindow(tray_hwnd, SW_HIDE);
                 // Move it far off-screen to prevent any "thin line" artifacts or flashes
                 let _ = SetWindowPos(
@@ -627,7 +757,10 @@ pub fn set_taskbar_visibility(visible: bool, always_on_top: bool) -> bool {
                 IsWindowVisible(hwnd).as_bool() == show_secondary
                     && (!show_secondary || on_screen(hwnd))
             });
-        if visible && primary_matches && secondary_matches {
+        // ABM_SETSTATE has no useful success return. Read back before clearing
+        // the recovery journal; a visible edge alone does not prove restoration.
+        let state_matches = SHAppBarMessage(ABM_GETSTATE, &mut abd) as isize == state_val;
+        if visible && primary_matches && secondary_matches && state_matches {
             if let Some(p) = TASKBAR_MARKER.get() {
                 if p.exists() && std::fs::remove_file(p).is_err() {
                     return false;
@@ -642,7 +775,7 @@ pub fn set_taskbar_visibility(visible: bool, always_on_top: bool) -> bool {
                 }
             }
         }
-        primary_matches && secondary_matches
+        primary_matches && secondary_matches && state_matches
     }
 }
 
@@ -1702,6 +1835,72 @@ mod tests {
         let settings = super::read_settings_file(&path).unwrap();
         assert_eq!(settings["bloom-existing"], "true");
         assert_eq!(settings["bloom-new"], "false");
+        std::fs::remove_file(&path).unwrap();
+        std::fs::remove_dir(path.parent().unwrap()).unwrap();
+    }
+
+    #[test]
+    fn strict_recovery_journals_preserve_both_autohide_states_and_all_monitors() {
+        let rect = windows::Win32::Foundation::RECT {
+            left: 0,
+            top: 1032,
+            right: 1920,
+            bottom: 1080,
+        };
+        let secondary = windows::Win32::Foundation::RECT {
+            left: 0,
+            top: 2112,
+            right: 1920,
+            bottom: 2160,
+        };
+        for state in [0, 1, 2, 3] {
+            let journal = format!(
+                "{}owner_start=987654\n",
+                marker_contents(state, 7, Some(rect), &HashMap::from([(99, secondary)]))
+            );
+            assert_eq!(super::validate_recovery_journal(&journal, 7), Ok(987654));
+            assert_eq!(parse_marker_state(&journal), Some(state));
+            assert_eq!(parse_marker_secondaries(&journal)[&99], secondary);
+            assert!(super::validate_recovery_journal(&journal, 8).is_err());
+            assert!(
+                super::validate_recovery_journal(&(journal.clone() + "abstate=0\n"), 7).is_err()
+            );
+            assert!(
+                super::validate_recovery_journal(&(journal + "secondary=damaged\n"), 7).is_err()
+            );
+        }
+        for journal in [
+            "1",
+            "abstate=1\npid=7\n",
+            "abstate=9\npid=7\nowner_start=1\n",
+        ] {
+            assert!(super::validate_recovery_journal(journal, 7).is_err());
+        }
+    }
+
+    #[test]
+    fn recovery_journal_replacement_failure_preserves_previous_state() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let path = test_settings_path();
+        let original = marker_contents(2, 7, None, &HashMap::new());
+        super::write_recovery_marker(&path, original.as_bytes()).unwrap();
+        let held = std::fs::OpenOptions::new()
+            .read(true)
+            .share_mode(1)
+            .open(&path)
+            .unwrap();
+        assert!(super::write_recovery_marker(&path, b"abstate=1\npid=7\n").is_err());
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), original);
+        assert_eq!(
+            std::fs::read_dir(path.parent().unwrap()).unwrap().count(),
+            1
+        );
+        drop(held);
+        super::write_recovery_marker(&path, b"abstate=1\npid=7\n").unwrap();
+        assert_eq!(
+            parse_marker_state(&std::fs::read_to_string(&path).unwrap()),
+            Some(1)
+        );
         std::fs::remove_file(&path).unwrap();
         std::fs::remove_dir(path.parent().unwrap()).unwrap();
     }

@@ -60,6 +60,7 @@ pub static CURRENT_FOREGROUND_FULLSCREEN: AtomicBool = AtomicBool::new(false);
 pub static CURRENT_FOREGROUND_MAXIMIZED: AtomicBool = AtomicBool::new(false);
 
 pub fn close_single_instance_handles() {
+    let _cleanup = crate::diagnostics::stage("worker_cleanup");
     crate::launcher_window::shutdown();
     // Complete owner-thread hotkey cleanup before the desktop restart handoff.
     crate::hotkey_service::shutdown();

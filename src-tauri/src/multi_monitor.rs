@@ -10,7 +10,6 @@ use std::{
 };
 use tauri::{AppHandle, Emitter, Manager, WebviewWindow, WebviewWindowBuilder};
 
-static SYNC_LOCK: Mutex<()> = Mutex::new(());
 static APPBARS: LazyLock<Mutex<HashSet<isize>>> = LazyLock::new(|| Mutex::new(HashSet::new()));
 static SECONDARY_BOUNDS: Mutex<Option<(i32, i32, i32, i32)>> = Mutex::new(None);
 static SECONDARY_FULLSCREEN: AtomicBool = AtomicBool::new(false);
@@ -612,6 +611,9 @@ fn ensure_window(
     label: &str,
     monitor: &tauri::Monitor,
 ) -> Result<WebviewWindow, String> {
+    if crate::state::SHUTTING_DOWN.load(Ordering::Relaxed) {
+        return Err("Shutdown cancelled display reconciliation".into());
+    }
     if let Some(window) = app.get_webview_window(label) {
         return Ok(window);
     }
@@ -628,10 +630,15 @@ fn ensure_window(
     config.x = Some(monitor.position().x as f64);
     config.y = Some(monitor.position().y as f64);
     config.width = monitor.size().width as f64 / monitor.scale_factor();
+    let _initialization = crate::diagnostics::stage("secondary_window_initialization");
     let window = WebviewWindowBuilder::from_config(app, &config)
         .map_err(|error| error.to_string())?
         .build()
         .map_err(|error| error.to_string())?;
+    if crate::state::SHUTTING_DOWN.load(Ordering::Relaxed) {
+        let _ = window.destroy();
+        return Err("Shutdown cancelled display creation".into());
+    }
     crate::activation::watch(&window);
     // Window regions keep transparent areas click-through; painted controls on
     // the secondary display must remain interactive without the primary hook.
@@ -658,17 +665,20 @@ fn ensure_window(
 fn unregister(window: &WebviewWindow) {
     if let Ok(hwnd) = window.hwnd() {
         let handle = hwnd.0 as isize;
-        if APPBARS
+        let registered = APPBARS
             .lock()
             .unwrap_or_else(|error| error.into_inner())
-            .remove(&handle)
-        {
+            .remove(&handle);
+        if registered {
             crate::services::unregister_appbar_native(hwnd);
         }
     }
 }
 
 fn reserve_edge(window: &WebviewWindow, monitor: &tauri::Monitor, top: bool, pixels: i32) {
+    if !crate::utils::prepare_taskbar_takeover() {
+        return;
+    }
     let Ok(hwnd) = window.hwnd() else { return };
     unsafe {
         use windows::Win32::Foundation::RECT;
@@ -684,14 +694,23 @@ fn reserve_edge(window: &WebviewWindow, monitor: &tauri::Monitor, top: bool, pix
             uCallbackMessage: RegisterWindowMessageW(windows::core::w!("BloomNextSecondaryAppBar")),
             ..Default::default()
         };
-        let mut registered = APPBARS.lock().unwrap_or_else(|error| error.into_inner());
-        if !registered.contains(&(hwnd.0 as isize)) {
+        let registered = APPBARS
+            .lock()
+            .unwrap_or_else(|error| error.into_inner())
+            .contains(&(hwnd.0 as isize));
+        if !registered {
             if SHAppBarMessage(ABM_NEW, &mut data) == 0 {
                 return;
             }
-            registered.insert(hwnd.0 as isize);
+            APPBARS
+                .lock()
+                .unwrap_or_else(|error| error.into_inner())
+                .insert(hwnd.0 as isize);
         }
-        drop(registered);
+        if crate::state::SHUTTING_DOWN.load(Ordering::Relaxed) {
+            unregister(window);
+            return;
+        }
         data.uEdge = if top { ABE_TOP } else { ABE_BOTTOM };
         data.rc = if top {
             RECT {
@@ -781,7 +800,14 @@ pub fn needs_recovery(app: &AppHandle) -> bool {
 
 /// Reconcile after a setting, mode, scale or display-topology change.
 pub fn sync(app: &AppHandle) {
-    let _guard = SYNC_LOCK.lock().unwrap_or_else(|error| error.into_inner());
+    let owner = app.clone();
+    crate::ui_reconcile::schedule_displays(move || sync_serialized(&owner));
+}
+fn sync_serialized(app: &AppHandle) {
+    let _stage = crate::diagnostics::stage("display_reconciliation");
+    if crate::state::SHUTTING_DOWN.load(Ordering::Relaxed) {
+        return;
+    }
     let all = monitors(app);
     *MONITOR_BOUNDS
         .lock()
@@ -828,6 +854,9 @@ pub fn sync(app: &AppHandle) {
     });
     let scale = crate::utils::get_bloom_scale(app);
     for (offset, monitor) in all.iter().enumerate().skip(1) {
+        if crate::state::SHUTTING_DOWN.load(Ordering::Relaxed) {
+            return;
+        }
         let index = offset + 1;
         let notch_label = label("main", index);
         if selected(app, "notch", index) {

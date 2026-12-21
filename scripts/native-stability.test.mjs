@@ -1,0 +1,86 @@
+import assert from "node:assert/strict";
+import {readFileSync} from "node:fs";
+import {test} from "node:test";
+const read = name => readFileSync(new URL(`../src-tauri/src/${name}.rs`, import.meta.url), "utf8");
+
+test("display reconciliation never creates a WebView in a synchronous caller", () => {
+ const source=read("multi_monitor");
+ const entry=source.slice(source.indexOf("pub fn sync("),source.indexOf("fn sync_serialized("));
+ assert.match(entry,/schedule_displays/);
+ assert.doesNotMatch(entry,/\.build\(|\.lock\(|\.join\(/);
+ assert.doesNotMatch(source,/SYNC_LOCK/);
+ const dispatcher=read("ui_reconcile");
+ assert.match(dispatcher,/spawn_blocking\(move \|\|/);
+ assert.match(dispatcher,/drain\(&DISPLAY_QUEUE, running\)/);
+ assert.match(dispatcher,/run_on_main_thread\(\|\| drain\(&QUEUE/);
+});
+
+test("AppBar entry points enqueue instead of waiting on a UI-dispatch lock", () => {
+ const source=read("services");
+ for(const name of ["reconcile_main_appbar","apply_main_appbar_mode","register_dock_appbar","release_dock_appbar"]){
+  const start=source.indexOf(`pub fn ${name}(`);
+  const body=source.slice(start,source.indexOf("\n}",start));
+  assert.match(body,/ui_reconcile::schedule/,name);
+  assert.doesNotMatch(body,/\.lock\(|\.join\(/,name);
+ }
+ assert.doesNotMatch(source,/MAIN_APPBAR_LOCK|DOCK_APPBAR_LOCK/);
+});
+
+test("watchdog recovery holds the shared desktop reservation after parent exit", () => {
+ const source=read("utils");
+ const watchdog=source.slice(source.indexOf("pub fn run_taskbar_watchdog"),source.indexOf("fn write_recovery_marker"));
+ assert.ok(watchdog.indexOf("WaitForSingleObject") < watchdog.indexOf("desktop_recovery::recover"));
+ const recovery=read("desktop_recovery").split("pub fn recover(")[1];
+ assert.ok(recovery.indexOf("recovery_reservation()") < recovery.indexOf("restore_taskbar_after_crash()"));
+ assert.match(recovery,/validate_recovery_journal\(&journal, pid\)/);
+ assert.match(recovery,/verify_owner_exit\(pid, started\)/);
+ assert.match(read("desktop_recovery"),/Previous owner is still running/);
+ assert.match(watchdog,/watchdog_parent_hung/);
+ assert.doesNotMatch(watchdog,/restart\(|Command::new/);
+ assert.match(read("runtime_identity"),/pub fn recovery_reservation[\s\S]*?claim_named_mutex\(DESKTOP_MUTEX\)/);
+});
+
+test("recovery journal is replaced durably and cleared only after state readback", () => {
+ const source=read("utils");
+ const writer=source.slice(source.indexOf("fn write_recovery_marker"),source.indexOf("/// True if a previous Bloom session"));
+ assert.match(writer,/create_new\(true\)/);
+ assert.ok(writer.indexOf("sync_all()") < writer.indexOf("std::fs::rename"));
+ const visibility=source.slice(source.indexOf("pub fn set_taskbar_visibility"),source.indexOf("/// Extracts the icon"));
+ assert.ok(visibility.indexOf("desktop_recovery::request") < visibility.indexOf("SHAppBarMessage(ABM_SETSTATE"));
+ const recovery=read("desktop_recovery");
+ assert.match(recovery,/commit_then_ready/);
+ assert.match(recovery,/wait_ready/);
+ assert.match(visibility,/state_matches = SHAppBarMessage\(ABM_GETSTATE/);
+ assert.match(visibility,/if visible && primary_matches && secondary_matches && state_matches/);
+});
+
+test("partial setup rolls back AppBars before Tauri destroys the setup handle", () => {
+ const source=read("main");
+ const rollback=source.slice(source.indexOf("impl Drop for SetupRollback"),source.indexOf("fn main()"));
+ assert.match(rollback,/SHUTTING_DOWN.store\(true/);
+ assert.match(rollback,/commands::release_appbars/);
+ assert.match(rollback,/restore_taskbar_after_crash/);
+ assert.match(rollback,/taskbar_marker_owned_by_current_process/);
+ const setup=source.slice(source.indexOf(".setup(|app|"),source.indexOf(".build(tauri::generate_context!())"));
+ assert.ok(setup.indexOf("SetupRollback") < setup.indexOf("setup_mouse_hook"));
+ assert.ok(setup.indexOf("rollback.armed = false") > setup.indexOf("clipboard_service::initialize"));
+});
+
+
+test("readiness waits stay on a worker and emergency recovery precedes Tauri",()=>{
+ const recovery=read("desktop_recovery");
+ assert.ok(recovery.indexOf("spawn_blocking") < recovery.indexOf("fn start_watchdog"));
+ assert.match(recovery,/READY_MS: u32 = 2_000/);
+ assert.match(recovery,/duplicate_desktop_reservation/);
+ assert.match(recovery,/create.*|CreateEventW/);
+ assert.match(recovery,/Owner PID was reused/);
+ const main=read("main");
+ assert.ok(main.indexOf('Some("--recover-desktop")') < main.indexOf('runtime_identity::acquire()'));
+ assert.ok(main.indexOf('desktop_recovery::emergency()') < main.indexOf('tauri::Builder::default()'));
+ const utils=read("utils");
+ assert.match(utils,/original Taskbar preference unavailable/);
+ for(const name of ["register_appbar","register_dock_appbar_inner"]){
+  const services=read("services"); const body=services.slice(services.indexOf(`fn ${name}(`));
+  assert.ok(body.indexOf("prepare_taskbar_takeover") < body.indexOf("SHAppBarMessage"));
+ }
+});

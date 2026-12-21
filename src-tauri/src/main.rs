@@ -15,6 +15,7 @@ mod clipboard_paste;
 mod clipboard_preferences;
 mod clipboard_service;
 mod commands;
+mod desktop_recovery;
 mod diagnostics;
 mod dock_extras;
 mod frost;
@@ -38,6 +39,7 @@ mod shelf_preview;
 mod state;
 mod tray;
 mod types;
+mod ui_reconcile;
 mod updater;
 mod usb;
 mod utils;
@@ -64,15 +66,54 @@ unsafe extern "system" fn ctrl_handler(ctrl_type: u32) -> BOOL {
     BOOL(0)
 }
 
-fn main() {
-    let mut args = std::env::args_os();
-    if args.nth(1).as_deref() == Some(std::ffi::OsStr::new("--taskbar-watchdog")) {
-        if let (Some(pid), Some(marker)) = (args.next(), args.next()) {
-            if let Ok(pid) = pid.to_string_lossy().parse::<u32>() {
-                utils::run_taskbar_watchdog(pid, marker.into());
-            }
+// Runs while the setup handle is still usable, before Tauri tears it down.
+struct SetupRollback {
+    handle: tauri::AppHandle,
+    armed: bool,
+}
+impl Drop for SetupRollback {
+    fn drop(&mut self) {
+        if !self.armed {
+            return;
         }
-        return;
+        SHUTTING_DOWN.store(true, Ordering::Relaxed);
+        commands::release_appbars(&self.handle);
+        if NATIVE_TASKBAR_HIDDEN.load(Ordering::Relaxed)
+            || taskbar_marker_owned_by_current_process()
+        {
+            restore_taskbar_after_crash();
+            NATIVE_TASKBAR_HIDDEN.store(false, Ordering::Relaxed);
+        }
+        diagnostics::record(
+            "startup_rollback",
+            "partial desktop handoff rolled back; recovery journal retained if incomplete",
+        );
+    }
+}
+
+fn main() {
+    let mut args = std::env::args_os().skip(1);
+    match args.next().as_deref().and_then(|arg| arg.to_str()) {
+        Some("--recover-desktop") => {
+            if let Err(error) = desktop_recovery::emergency() {
+                diagnostics::record("emergency_recovery_refused", &error);
+                eprintln!("{error}");
+                std::process::exit(2);
+            }
+            return;
+        }
+        Some("--taskbar-watchdog") => {
+            if let (Some(pid), Some(marker), Some(ready)) = (args.next(), args.next(), args.next())
+            {
+                if let (Ok(pid), Some(ready)) =
+                    (pid.to_string_lossy().parse::<u32>(), ready.to_str())
+                {
+                    utils::run_taskbar_watchdog(pid, marker.into(), ready);
+                }
+            }
+            return;
+        }
+        _ => {}
     }
     // Acquire every ownership handle before any console handler, Tauri window,
     // worker or taskbar service. Partial acquisitions drop on failure.
@@ -269,9 +310,14 @@ fn main() {
             )
         })
         .setup(|app| {
+            let _startup = diagnostics::stage("startup_setup");
             // Duplicate before any services: allocation failure is still inert.
             let settings_event =
                 runtime_identity::settings_event().map_err(std::io::Error::other)?;
+            let mut rollback = SetupRollback {
+                handle: app.handle().clone(),
+                armed: true,
+            };
             init_taskbar_marker(app.handle());
             // Populate the settings cache before anything else: a webview can
             // invoke save_setting as soon as it loads, which happens before the
@@ -511,6 +557,8 @@ fn main() {
                 diagnostics::record("hotkey_initialization_failed", &error);
             }
             clipboard_service::initialize(app.handle().clone());
+            rollback.armed = false;
+            diagnostics::record("startup_complete", "all setup stages completed");
             Ok(())
         })
         .build(tauri::generate_context!());
@@ -521,7 +569,9 @@ fn main() {
             // running or enter a restart loop. Only undo a taskbar handoff this
             // process actually performed; a pre-setup failure touches no shell.
             SHUTTING_DOWN.store(true, Ordering::Relaxed);
-            if NATIVE_TASKBAR_HIDDEN.load(Ordering::Relaxed) {
+            if NATIVE_TASKBAR_HIDDEN.load(Ordering::Relaxed)
+                || taskbar_marker_owned_by_current_process()
+            {
                 restore_taskbar_after_crash();
                 NATIVE_TASKBAR_HIDDEN.store(false, Ordering::Relaxed);
             }

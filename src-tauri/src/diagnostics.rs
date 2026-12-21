@@ -7,6 +7,30 @@ use std::time::{SystemTime, UNIX_EPOCH};
 const MAX_LOG_BYTES: u64 = 1024 * 1024;
 static LOG_PATH: OnceLock<Mutex<PathBuf>> = OnceLock::new();
 
+pub struct Stage {
+    name: &'static str,
+    begin: std::time::Instant,
+}
+pub fn stage(name: &'static str) -> Stage {
+    record("stage_begin", name);
+    Stage {
+        name,
+        begin: std::time::Instant::now(),
+    }
+}
+impl Drop for Stage {
+    fn drop(&mut self) {
+        record(
+            "stage_end",
+            &format!(
+                "{} elapsed_ms={}",
+                self.name,
+                self.begin.elapsed().as_millis()
+            ),
+        );
+    }
+}
+
 pub fn initialize() {
     let Some(local_data) = std::env::var_os("LOCALAPPDATA") else {
         return;
@@ -23,13 +47,10 @@ pub fn initialize() {
             .location()
             .map(|location| format!("{}:{}", location.file(), location.line()))
             .unwrap_or_else(|| "unknown".into());
-        let message = info
-            .payload()
-            .downcast_ref::<&str>()
-            .map(|value| (*value).to_string())
-            .or_else(|| info.payload().downcast_ref::<String>().cloned())
-            .unwrap_or_else(|| "unknown panic".into());
-        record("panic", &format!("at={location} message={message}"));
+        record(
+            "panic",
+            &format!("at={location}; payload omitted for privacy"),
+        );
         previous_hook(info);
     }));
     record("startup", concat!("version=", env!("CARGO_PKG_VERSION")));
