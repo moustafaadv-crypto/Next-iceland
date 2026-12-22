@@ -84,3 +84,49 @@ test("readiness waits stay on a worker and emergency recovery precedes Tauri",()
   assert.ok(body.indexOf("prepare_taskbar_takeover") < body.indexOf("SHAppBarMessage"));
  }
 });
+
+
+test("interaction sampling cannot wait for UI dispatch under its dwell mutex",()=>{
+ const displays=read("multi_monitor");
+ const sampler=displays.slice(displays.indexOf("fn sample_dwell("),displays.indexOf("fn dock_edge_hover("));
+ assert.ok(sampler.indexOf("sample()") < sampler.indexOf(".lock()"));
+ const activation=read("activation");
+ const contains=activation.slice(activation.indexOf("pub fn contains("),activation.indexOf("pub fn watch("));
+ assert.match(contains,/current_frame\(label\)/);
+ assert.doesNotMatch(contains,/get_webview_window|inner_position|inner_size|scale_factor/);
+ const hud=activation.slice(activation.indexOf("pub fn hud_scale("),activation.indexOf("fn hud_frame_matches("));
+ assert.match(hud,/current_frame\(label\)/);
+ assert.doesNotMatch(hud,/get_webview_window|inner_position|inner_size|scale_factor/);
+ const native=read("native_frame").split("#[cfg(test)]")[0];
+ assert.doesNotMatch(native,/use tauri|run_on_main_thread|SendMessage|ShowWindow|SetWindowPos/);
+ assert.match(native,/GetClientRect/);
+ assert.match(native,/GetWindowThreadProcessId/);
+});
+
+test("recovery fails closed on missing journal and rolls back when a ready watchdog dies",()=>{
+ const utils=read("utils");
+ const restore=utils.slice(utils.indexOf("pub fn restore_taskbar_after_crash"),utils.indexOf("pub fn secondary_taskbar_windows"));
+ assert.match(restore,/journal_original_state/);
+ assert.ok(restore.indexOf("return false") < restore.indexOf("set_taskbar_visibility(true"));
+ const recovery=read("desktop_recovery");
+ const lost=recovery.slice(recovery.indexOf("if watchdog_lost("),recovery.indexOf("if may_take_over("));
+ assert.match(lost,/drop\(state\)/);
+ assert.match(lost,/queue_rollback\(\)/);
+});
+
+
+test("registered HWNDs reject lifetime reuse and shutdown cancels pending activation",()=>{
+ const native=read("native_frame");
+ assert.match(native,/SetPropW/);
+ assert.match(native,/RemovePropW/);
+ assert.match(native,/owner != std::process::id\(\)/);
+ assert.match(native,/registration.matches\(\)/);
+ const activation=read("activation");
+ assert.match(activation,/SHUTTING_DOWN.load/);
+ assert.match(activation,/run_on_main_thread\(move \|\| watch_on_ui/);
+ assert.match(activation,/Some\(&registration\)/);
+ const displays=read("multi_monitor");
+ const sampler=displays.slice(displays.indexOf("fn sample_dwell("),displays.indexOf("fn dock_edge_hover("));
+ assert.match(sampler,/state.generation == ticket/);
+ assert.match(sampler,/cancelled.load/);
+});

@@ -31,6 +31,7 @@ mod launcher_pins;
 mod launcher_usage;
 mod launcher_window;
 mod multi_monitor;
+mod native_frame;
 mod runtime_identity;
 mod services;
 mod settings_window;
@@ -81,8 +82,9 @@ impl Drop for SetupRollback {
         if NATIVE_TASKBAR_HIDDEN.load(Ordering::Relaxed)
             || taskbar_marker_owned_by_current_process()
         {
-            restore_taskbar_after_crash();
-            NATIVE_TASKBAR_HIDDEN.store(false, Ordering::Relaxed);
+            if restore_taskbar_after_crash() {
+                NATIVE_TASKBAR_HIDDEN.store(false, Ordering::Relaxed);
+            }
         }
         diagnostics::record(
             "startup_rollback",
@@ -327,8 +329,9 @@ fn main() {
             // taskbar was hidden, restore it now. Runs before the frontend re-hides it
             // (init_dock fires after a delay), so the flag must be removed first.
             if taskbar_marker_exists() {
-                restore_taskbar_after_crash();
-                NATIVE_TASKBAR_HIDDEN.store(false, Ordering::Relaxed);
+                if restore_taskbar_after_crash() {
+                    NATIVE_TASKBAR_HIDDEN.store(false, Ordering::Relaxed);
+                }
             }
 
             let window = app.get_webview_window("main").unwrap();
@@ -572,8 +575,9 @@ fn main() {
             if NATIVE_TASKBAR_HIDDEN.load(Ordering::Relaxed)
                 || taskbar_marker_owned_by_current_process()
             {
-                restore_taskbar_after_crash();
-                NATIVE_TASKBAR_HIDDEN.store(false, Ordering::Relaxed);
+                if restore_taskbar_after_crash() {
+                    NATIVE_TASKBAR_HIDDEN.store(false, Ordering::Relaxed);
+                }
             }
             eprintln!("Bloom Next startup failed: {error}");
             return;

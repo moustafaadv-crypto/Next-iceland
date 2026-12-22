@@ -1,4 +1,4 @@
-# next.5 P0 supervised QA and emergency recovery
+# next.6 targeted deadlock QA and emergency recovery
 
 Both incidents remain open. This test build does not establish native stability. Preserve settings/data and Bloom Custom.
 
@@ -10,7 +10,7 @@ Manual QA: verify installer/hash receipt, install only under operator approval, 
 
 ## Explicit emergency command — not executed by this task
 
-Use only the verified next.5 executable after the previous owner exits and with no legitimate Bloom owner active. Require the unmodified next.5 `%APPDATA%\com.bloomcustom.next\taskbar_hidden.flag`, containing original state, monitor rectangles and owner identity.
+Use only the verified next.6 executable after the previous owner exits and with no legitimate Bloom owner active. Require the unmodified PID/creation-time journal from next.5 or later at `%APPDATA%\com.bloomcustom.next\taskbar_hidden.flag`, containing original state, monitor rectangles and owner identity.
 
 ```powershell
 (Start-Process -FilePath "$env:LOCALAPPDATA\Bloom Next\bloom-next.exe" -ArgumentList '--recover-desktop' -Wait -PassThru -WindowStyle Hidden).ExitCode
@@ -19,3 +19,9 @@ Use only the verified next.5 executable after the previous owner exits and with 
 This entry precedes Tauri/normal startup. It takes the exclusive shared recovery reservation; rejects live/uncertain/reused owners or invalid/legacy/absent journals; restores recorded state across present Taskbars; verifies state/visibility/placement before clearing the journal. Exit 0 = verified completion, 2 = refused/incomplete. Preserve the journal and inspect diagnostics on failure; never fabricate original preferences or retry blindly. Explorer/topology changes can prevent verification; no guessed work-area override is applied.
 
 The watchdog cannot recover over a hung-but-live owner. Whole-tree termination can kill it too; explicit recovery then requires a surviving valid journal. No service, scheduled task or persistent recovery agent is installed.
+
+## If another hang occurs — metadata only
+
+During separately authorized native QA, leave the hung process in place long enough to inspect its wait chain. In Task Manager Details, identify the main and watchdog PIDs from diagnostics; use **Analyze wait chain** if available (Resource Monitor provides the equivalent inspection). Record UTC time, numeric process/thread IDs, wait relationships and any reported cycle. Take a second sample after a few seconds to distinguish a persistent cycle from a transient wait. Correlate these IDs/times with the bounded Bloom stage/hang diagnostics and note display count/DPI only.
+
+Do not end processes from the wait-chain dialog, create a dump, collect window titles/Clipboard contents, or capture private-screen screenshots. If wait-chain inspection is unavailable or access is denied, record that limitation; do not install tools, elevate the application or change Windows configuration. No wait-chain capture was performed by this build task.

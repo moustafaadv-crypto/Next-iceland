@@ -62,6 +62,31 @@ pub fn current_creation_time() -> Result<u64, String> {
 fn may_take_over(phase: Phase, journal_matches: bool, alive: bool, cancelled: bool) -> bool {
     phase == Phase::Ready && journal_matches && alive && !cancelled
 }
+fn queue_rollback() {
+    let Some(app) = crate::state::DISPLAY_MONITOR_HANDLE
+        .get()
+        .filter(|_| running())
+    else {
+        return;
+    };
+    let app = app.clone();
+    let dispatcher = app.clone();
+    crate::ui_reconcile::schedule(&dispatcher, "takeover-rollback", move || {
+        crate::commands::release_appbars(&app);
+        if crate::state::NATIVE_TASKBAR_HIDDEN.load(std::sync::atomic::Ordering::Relaxed)
+            && crate::utils::restore_taskbar_after_crash()
+        {
+            crate::state::NATIVE_TASKBAR_HIDDEN.store(false, std::sync::atomic::Ordering::Relaxed);
+        }
+        crate::diagnostics::record(
+            "takeover_rollback",
+            "AppBars released; hidden flag cleared only after verified restoration",
+        );
+    });
+}
+fn watchdog_lost(phase: Phase, alive: bool) -> bool {
+    phase == Phase::Ready && !alive
+}
 pub fn request(marker: PathBuf, journal: String) -> bool {
     let journal_matches =
         crate::utils::read_recovery_journal(&marker).ok().as_deref() == Some(journal.as_str());
@@ -75,12 +100,15 @@ pub fn request(marker: PathBuf, journal: String) -> bool {
         .child
         .as_mut()
         .is_some_and(|c| matches!(c.try_wait(), Ok(None)));
-    if state.phase == Phase::Ready && !alive {
+    if watchdog_lost(state.phase, alive) {
         state.phase = Phase::Failed;
+        drop(state);
         crate::diagnostics::record(
             "watchdog_unavailable",
-            "takeover refused; no automatic restart",
+            "takeover refused; scheduling owned rollback, no restart",
         );
+        queue_rollback();
+        return false;
     }
     if may_take_over(
         state.phase,
@@ -134,19 +162,7 @@ pub fn request(marker: PathBuf, journal: String) -> bool {
                 }
                 crate::multi_monitor::sync(app);
             } else if running() {
-                let app = app.clone();
-                let dispatcher = app.clone();
-                crate::ui_reconcile::schedule(&dispatcher, "takeover-rollback", move || {
-                    crate::commands::release_appbars(&app);
-                    // A journal-update failure may follow an earlier successful hide.
-                    if crate::state::NATIVE_TASKBAR_HIDDEN
-                        .load(std::sync::atomic::Ordering::Relaxed)
-                    {
-                        crate::utils::restore_taskbar_after_crash();
-                    }
-                    crate::state::NATIVE_TASKBAR_HIDDEN
-                        .store(false, std::sync::atomic::Ordering::Relaxed);
-                });
+                queue_rollback();
             }
         }
     });
@@ -328,6 +344,13 @@ pub fn emergency() -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn losing_a_ready_watchdog_requires_owned_rollback() {
+        assert!(watchdog_lost(Phase::Ready, false));
+        assert!(!watchdog_lost(Phase::Ready, true));
+        assert!(!watchdog_lost(Phase::Preparing, false));
+        assert!(!watchdog_lost(Phase::Failed, false));
+    }
     #[test]
     fn readiness_requires_acknowledgement_and_live_child() {
         assert!(readiness_result(true, true, false).is_ok());

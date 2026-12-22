@@ -22,31 +22,36 @@ pub struct Report {
     pub layout: String,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq)]
-struct Frame {
-    handle: isize,
-    origin: (i32, i32),
-    size: (u32, u32),
-    dpi: f64,
-    monitor: (i32, i32, i32, i32),
+use crate::native_frame::{Frame, Registration};
+// HWNDs are registered at window initialization; worker reads never ask Tauri
+// for a handle/geometry while a UI callback may need an interaction mutex.
+static HANDLES: LazyLock<Mutex<HashMap<String, Registration>>> =
+    LazyLock::new(|| Mutex::new(HashMap::new()));
+fn current_frame(label: &str) -> Option<Frame> {
+    if crate::state::SHUTTING_DOWN.load(std::sync::atomic::Ordering::Acquire) {
+        return None;
+    }
+    let registration = HANDLES
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .get(label)
+        .copied()?;
+    registration.read()
 }
-
+pub fn dpi(label: &str) -> Option<f64> {
+    current_frame(label).map(|frame| frame.dpi)
+}
 impl Frame {
     fn read(window: &Window) -> Option<Self> {
-        let hwnd = window.hwnd().ok()?;
-        let position = window.inner_position().ok()?;
-        let size = window.inner_size().ok()?;
-        let dpi = window.scale_factor().ok()?;
-        let monitor = window.current_monitor().ok()??;
-        let p = monitor.position();
-        let s = monitor.size();
-        Some(Self {
-            handle: hwnd.0 as isize,
-            origin: (position.x, position.y),
-            size: (size.width, size.height),
-            dpi,
-            monitor: (p.x, p.y, s.width as i32, s.height as i32),
-        })
+        let registration = HANDLES
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .get(window.label())
+            .copied()?;
+        if registration.handle != window.hwnd().ok()?.0 as isize {
+            return None;
+        }
+        registration.read()
     }
 }
 
@@ -159,14 +164,7 @@ pub fn record(window: &Window, report: Option<Report>) {
 }
 
 pub fn contains(app: &AppHandle, label: &str, x: i32, y: i32) -> bool {
-    let Some(webview) = app.get_webview_window(label) else {
-        return false;
-    };
-    let window = webview.as_ref().window();
-    if !window.is_visible().unwrap_or(false) {
-        return false;
-    }
-    let Some(frame) = Frame::read(&window) else {
+    let Some(frame) = current_frame(label).filter(|frame| frame.visible()) else {
         return false;
     };
     let mut geometry = GEOMETRY.lock().unwrap_or_else(|e| e.into_inner());
@@ -185,11 +183,50 @@ pub fn contains(app: &AppHandle, label: &str, x: i32, y: i32) -> bool {
 /// Window movement/DPI changes invalidate intent immediately, even without mouse movement.
 /// Uses native window events; no worker or polling is added.
 pub fn watch(window: &tauri::WebviewWindow) {
+    let owned = window.clone();
+    // Install the native lifetime token/observer on the window owner thread;
+    // secondary creation workers post this operation without waiting for it.
+    if window
+        .run_on_main_thread(move || watch_on_ui(&owned))
+        .is_err()
+    {
+        crate::diagnostics::record("activation_watch_failed", "owner-thread dispatch rejected");
+    }
+}
+fn watch_on_ui(window: &tauri::WebviewWindow) {
+    if crate::state::SHUTTING_DOWN.load(std::sync::atomic::Ordering::Acquire) {
+        return;
+    }
     let app = window.app_handle().clone();
     let label = window.label().to_owned();
-    let previous = Mutex::new(Frame::read(&window.as_ref().window()));
+    let Some(handle) = window.hwnd().ok().map(|hwnd| hwnd.0 as isize) else {
+        return;
+    };
+    let Some(registration) = Registration::register(handle) else {
+        return;
+    };
+    HANDLES
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .insert(label.clone(), registration);
+    let previous = Mutex::new(registration.read());
     window.on_window_event(move |event| {
+        if HANDLES
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .get(&label)
+            != Some(&registration)
+        {
+            return;
+        }
         if matches!(event, tauri::WindowEvent::Destroyed) {
+            let mut handles = HANDLES.lock().unwrap_or_else(|e| e.into_inner());
+            if handles.get(&label) != Some(&registration) {
+                return;
+            }
+            handles.remove(&label);
+            drop(handles);
+            registration.retire();
             forget(&app, &label);
         } else if matches!(
             event,
@@ -197,9 +234,7 @@ pub fn watch(window: &tauri::WebviewWindow) {
                 | tauri::WindowEvent::Resized(_)
                 | tauri::WindowEvent::ScaleFactorChanged { .. }
         ) {
-            let frame = app
-                .get_webview_window(&label)
-                .and_then(|w| Frame::read(&w.as_ref().window()));
+            let frame = registration.read();
             let mut old = previous.lock().unwrap_or_else(|e| e.into_inner());
             if *old == frame {
                 return;
@@ -217,10 +252,7 @@ pub fn watch(window: &tauri::WebviewWindow) {
 /// Hidden HUD windows still own their intended anchored geometry. Visibility of
 /// the native window is not a reveal gate: the renderer hides it in idle mode.
 pub fn hud_scale(app: &AppHandle, label: &str, bounds: (i32, i32, i32, i32)) -> f64 {
-    let Some(window) = app.get_webview_window(label) else {
-        return 0.0;
-    };
-    let Some(frame) = Frame::read(&window.as_ref().window()) else {
+    let Some(frame) = current_frame(label) else {
         return 0.0;
     };
     if !hud_frame_matches(frame, bounds) {
@@ -363,6 +395,7 @@ mod tests {
     fn frame() -> Frame {
         Frame {
             handle: 1,
+            generation: 1,
             origin: (-1920, -200),
             size: (1920, 1080),
             dpi: 1.5,

@@ -355,21 +355,22 @@ fn parse_marker_secondaries(
 /// The state saved in the marker becomes the original to restore; without it,
 /// the current state would be captured instead, and that is Bloom's own
 /// auto-hide.
-pub fn restore_taskbar_after_crash() {
+fn journal_original_state(contents: Option<&str>) -> Option<i32> {
+    parse_marker_state(contents?).filter(|state| (0..=3).contains(state))
+}
+pub fn restore_taskbar_after_crash() -> bool {
     let saved = TASKBAR_MARKER
         .get()
         .and_then(|p| read_recovery_journal(p).ok());
+    let Some(state) = journal_original_state(saved.as_deref()) else {
+        crate::diagnostics::record(
+            "recovery_refused",
+            "original Taskbar preference unavailable; journal missing or invalid; no state inferred",
+        );
+        return false;
+    };
     if let Some(contents) = saved {
-        if !matches!(parse_marker_state(&contents), Some(0..=3)) {
-            crate::diagnostics::record(
-                "recovery_refused",
-                "original Taskbar preference unavailable",
-            );
-            return;
-        }
-        if let Some(state) = parse_marker_state(&contents) {
-            ORIGINAL_TASKBAR_STATE.store(state, std::sync::atomic::Ordering::Relaxed);
-        }
+        ORIGINAL_TASKBAR_STATE.store(state, std::sync::atomic::Ordering::Relaxed);
         // An unplaced rectangle would park the taskbar in the screen's corner.
         if let Some(rect) = parse_marker_rect(&contents, "primary=").filter(is_placed_rect) {
             if let Ok(mut guard) = ORIGINAL_TRAY_RECT.lock() {
@@ -386,7 +387,7 @@ pub fn restore_taskbar_after_crash() {
             }
         }
     }
-    set_taskbar_visibility(true, true);
+    set_taskbar_visibility(true, true)
 }
 
 pub fn secondary_taskbar_windows() -> Vec<windows::Win32::Foundation::HWND> {
@@ -1837,6 +1838,22 @@ mod tests {
         assert_eq!(settings["bloom-new"], "false");
         std::fs::remove_file(&path).unwrap();
         std::fs::remove_dir(path.parent().unwrap()).unwrap();
+    }
+
+    #[test]
+    fn recovery_does_not_infer_state_from_an_absent_or_unreadable_journal() {
+        assert_eq!(super::journal_original_state(None), None);
+        for contents in ["", "1", "abstate=x", "abstate=9"] {
+            assert_eq!(super::journal_original_state(Some(contents)), None);
+        }
+        assert_eq!(
+            super::journal_original_state(Some("abstate=0\npid=7\n")),
+            Some(0)
+        );
+        assert_eq!(
+            super::journal_original_state(Some("abstate=1\npid=7\n")),
+            Some(1)
+        );
     }
 
     #[test]

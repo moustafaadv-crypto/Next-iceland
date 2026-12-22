@@ -27,11 +27,22 @@ static OTHER_BOUNDS: LazyLock<Mutex<HashMap<usize, (i32, i32, i32, i32)>>> =
     LazyLock::new(|| Mutex::new(HashMap::new()));
 static OTHER_HOVERS: LazyLock<Mutex<HashMap<usize, (bool, bool)>>> =
     LazyLock::new(|| Mutex::new(HashMap::new()));
-#[derive(Default)]
 struct DockEdgeDwell {
+    generation: u64,
     entered_ms: i64,
     last_contact_ms: i64,
     armed: bool,
+}
+impl Default for DockEdgeDwell {
+    fn default() -> Self {
+        static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+        Self {
+            generation: NEXT.fetch_add(1, Ordering::Relaxed),
+            entered_ms: 0,
+            last_contact_ms: 0,
+            armed: false,
+        }
+    }
 }
 impl DockEdgeDwell {
     fn update(&mut self, in_band: bool, in_release: bool, now: i64, delay: i64) -> bool {
@@ -98,10 +109,7 @@ fn notch_edge_hover(
     let name = label("main", index);
     let inside = !crate::services::capture_ui_active()
         && crate::activation::contains(app, &name, cursor.x, cursor.y);
-    let dpi = app
-        .get_webview_window(&name)
-        .and_then(|w| w.scale_factor().ok())
-        .unwrap_or(1.0);
+    let dpi = crate::activation::dpi(&name).unwrap_or(1.0);
     let within = inside && cursor.y >= bounds.1 && cursor.y < bounds.1 + (8.0 * dpi).ceil() as i32;
     let delay = crate::utils::get_setting_str(app, "bloom-notch-edge-delay")
         .and_then(|s| s.parse::<i64>().ok())
@@ -158,10 +166,7 @@ pub fn update_cursor(app: &AppHandle, cursor: windows::Win32::Foundation::POINT,
         cursor,
         (x, y, width, height),
         within && secondary_dock.is_some(),
-        secondary_dock
-            .as_ref()
-            .and_then(|window| window.scale_factor().ok())
-            .unwrap_or(1.0),
+        crate::activation::dpi("dock-secondary").unwrap_or(1.0),
         now,
     );
     if SECONDARY_TOP_HOVER.swap(top, Ordering::Relaxed) != top {
@@ -199,6 +204,41 @@ pub fn dock_edge_pending() -> bool {
         || DOCK_EDGE_DWELLS.lock().is_ok_and(|states| pending(&states))
 }
 
+// Input sampling can synchronously reenter a window callback. Only the final
+// plain-state update holds the dwell mutex; never wrap the sampler in it.
+fn sample_ticket(states: &Mutex<HashMap<usize, DockEdgeDwell>>, index: usize) -> u64 {
+    states
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .entry(index)
+        .or_default()
+        .generation
+}
+fn sample_dwell(
+    states: &Mutex<HashMap<usize, DockEdgeDwell>>,
+    index: usize,
+    now: i64,
+    cancelled: &AtomicBool,
+    sample: impl FnOnce() -> (bool, bool, i64),
+) -> bool {
+    if cancelled.load(Ordering::Acquire) {
+        return false;
+    }
+    let ticket = sample_ticket(states, index);
+    let (band, release, delay) = sample();
+    let mut states = states.lock().unwrap_or_else(|e| e.into_inner());
+    if cancelled.load(Ordering::Acquire) {
+        return false;
+    }
+    let Some(state) = states
+        .get_mut(&index)
+        .filter(|state| state.generation == ticket)
+    else {
+        return false;
+    };
+    state.update(band, release, now, delay)
+}
+
 fn dock_edge_hover(
     app: &AppHandle,
     index: usize,
@@ -208,31 +248,36 @@ fn dock_edge_hover(
     scale: f64,
     now: i64,
 ) -> bool {
-    let mut states = DOCK_EDGE_DWELLS
-        .lock()
-        .unwrap_or_else(|error| error.into_inner());
     if !enabled {
-        states.remove(&index);
+        DOCK_EDGE_DWELLS
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .remove(&index);
         return false;
     }
-    let (x, y, width, height) = bounds;
-    let within_x = cursor.x >= x
-        && cursor.x < x + width
-        && !crate::services::capture_ui_active()
-        && crate::activation::contains(app, &label("dock", index), cursor.x, cursor.y);
-    let distance = y + height - 1 - cursor.y;
-    let band = (16.0 * scale).round() as i32;
-    let release = (24.0 * scale).round() as i32;
-    let in_band = within_x && (0..band).contains(&distance);
-    let in_release = within_x && (0..release).contains(&distance);
-    let delay = crate::utils::get_setting_str(app, "bloom-dock-edge-delay")
-        .and_then(|value| value.parse::<i64>().ok())
-        .unwrap_or(100)
-        .clamp(0, 2000);
-    states
-        .entry(index)
-        .or_default()
-        .update(in_band, in_release, now, delay)
+    sample_dwell(
+        &DOCK_EDGE_DWELLS,
+        index,
+        now,
+        &crate::state::SHUTTING_DOWN,
+        || {
+            let (x, y, width, height) = bounds;
+            let within_x = cursor.x >= x
+                && cursor.x < x + width
+                && !crate::services::capture_ui_active()
+                && crate::activation::contains(app, &label("dock", index), cursor.x, cursor.y);
+            let distance = y + height - 1 - cursor.y;
+            let band = (16.0 * scale).round() as i32;
+            let release = (24.0 * scale).round() as i32;
+            let in_band = within_x && (0..band).contains(&distance);
+            let in_release = within_x && (0..release).contains(&distance);
+            let delay = crate::utils::get_setting_str(app, "bloom-dock-edge-delay")
+                .and_then(|value| value.parse::<i64>().ok())
+                .unwrap_or(100)
+                .clamp(0, 2000);
+            (in_band, in_release, delay)
+        },
+    )
 }
 
 fn update_other_display_cursor(
@@ -244,12 +289,6 @@ fn update_other_display_cursor(
         .lock()
         .unwrap_or_else(|error| error.into_inner())
         .clone();
-    let mut hovers = OTHER_HOVERS
-        .lock()
-        .unwrap_or_else(|error| error.into_inner());
-    let mut overlay_hovers = OTHER_OVERLAY_HOVERS
-        .lock()
-        .unwrap_or_else(|error| error.into_inner());
     let volume_on_right =
         crate::utils::get_setting_str(app, "bloom-volume-side").as_deref() == Some("right");
     for (index, (x, y, width, height)) in bounds {
@@ -262,13 +301,12 @@ fn update_other_display_cursor(
             cursor,
             (x, y, width, height),
             within && dock_window.is_some(),
-            dock_window
-                .as_ref()
-                .and_then(|window| window.scale_factor().ok())
-                .unwrap_or(1.0),
+            crate::activation::dpi(&label("dock", index)).unwrap_or(1.0),
             now,
         );
-        let old = hovers
+        let old = OTHER_HOVERS
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
             .insert(index, (top, bottom))
             .unwrap_or((false, false));
         if old.0 != top {
@@ -299,7 +337,9 @@ fn update_other_display_cursor(
         }
         let overlay_enabled = app.get_webview_window(&label("overlay", index)).is_some()
             && !crate::services::capture_ui_active();
-        let previous = overlay_hovers
+        let previous = OTHER_OVERLAY_HOVERS
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
             .get(&index)
             .copied()
             .unwrap_or((false, false));
@@ -348,7 +388,10 @@ fn update_other_display_cursor(
         );
         let left = overlay_enabled && (left_edge || left_retained);
         let right = overlay_enabled && (right_edge || right_retained);
-        overlay_hovers.insert(index, (left, right));
+        OTHER_OVERLAY_HOVERS
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .insert(index, (left, right));
         if left != previous.0 {
             if left {
                 if let Some(hwnd) = app
@@ -404,10 +447,7 @@ fn update_overlay_cursor(app: &AppHandle, cursor: windows::Win32::Foundation::PO
         && cursor.x < left + width
         && cursor.y >= top
         && cursor.y < top + height;
-    let dpi = app
-        .get_webview_window("overlay-secondary")
-        .and_then(|window| window.scale_factor().ok())
-        .unwrap_or(1.0);
+    let dpi = crate::activation::dpi("overlay-secondary").unwrap_or(1.0);
     let scale = crate::utils::get_bloom_scale(app) * dpi;
     let card_width = (42.0 * scale) as i32;
     let card_height = (196.0 * scale) as i32;
@@ -994,6 +1034,47 @@ pub fn forget_appbars_after_explorer_restart() {
 #[cfg(test)]
 mod tests {
     use super::{display_index_in_bounds, selected_from_setting, DockEdgeDwell};
+
+    #[test]
+    fn geometry_sampling_allows_reentrant_layout_cancellation() {
+        let states = std::sync::Mutex::new(std::collections::HashMap::new());
+        let cancelled = std::sync::atomic::AtomicBool::new(false);
+        assert!(!super::sample_dwell(&states, 2, 1000, &cancelled, || {
+            let mut callback = states
+                .try_lock()
+                .expect("UI callback must not wait for the sampling worker");
+            callback.clear();
+            // A replacement layout cannot inherit a pending old sample.
+            callback
+                .entry(2)
+                .or_insert_with(super::DockEdgeDwell::default);
+            (true, true, 0)
+        }));
+        assert_eq!(states.lock().unwrap()[&2].entered_ms, 0);
+        assert!(!super::sample_dwell(&states, 2, 1100, &cancelled, || (
+            true, true, 100
+        )));
+        assert!(super::sample_dwell(&states, 2, 1200, &cancelled, || (
+            true, true, 100
+        )));
+    }
+    #[test]
+    fn shutdown_discards_an_inflight_dwell_sample() {
+        let states = std::sync::Mutex::new(std::collections::HashMap::new());
+        let cancelled = std::sync::atomic::AtomicBool::new(false);
+        assert!(!super::sample_dwell(&states, 2, 1000, &cancelled, || {
+            cancelled.store(true, std::sync::atomic::Ordering::Release);
+            (true, true, 0)
+        }));
+        assert_eq!(states.lock().unwrap()[&2].entered_ms, 0);
+        assert!(!super::sample_dwell(
+            &states,
+            2,
+            1100,
+            &cancelled,
+            || panic!("no sampling after shutdown")
+        ));
+    }
 
     #[test]
     fn pending_exit_cancels_but_confirmed_dock_retains_release_grace() {
