@@ -156,7 +156,7 @@ pub fn paste(window: &tauri::WebviewWindow, image: bool) -> PasteOutcome {
     };
     let delivered = deliver(&mut host, mode);
     if delivered != PasteOutcome::Requested {
-        let _ = window.show();
+        let _ = crate::startup_gate::show(&window);
     }
     delivered
 }

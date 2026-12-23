@@ -4,7 +4,7 @@ on:
   # Bootstrap on an explicitly approved test-branch push. workflow_dispatch
   # alone cannot bootstrap a workflow absent from the default branch.
   push:
-    branches: [ci/windows-foundation]
+    branches: [ci/windows-foundation, investigation/p0-recovery]
   workflow_dispatch:
     inputs:
       confirm_test_run:
@@ -42,7 +42,7 @@ jobs:
           CONFIRM_TEST_RUN: ${{ inputs.confirm_test_run }}
         run: |
           if ($env:GITHUB_REPOSITORY -cne 'moustafaadv-crypto/Next-iceland') { throw 'Wrong repository.' }
-          if ($env:GITHUB_REF -cne 'refs/heads/ci/windows-foundation') { throw 'Select ci/windows-foundation.' }
+          if ($env:GITHUB_REF -cnotin @('refs/heads/ci/windows-foundation', 'refs/heads/investigation/p0-recovery')) { throw 'Select an approved isolated test branch.' }
           if ($env:GITHUB_EVENT_NAME -eq 'workflow_dispatch' -and $env:CONFIRM_TEST_RUN -ne 'true') { throw 'Explicit test-run confirmation required.' }
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

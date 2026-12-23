@@ -5,7 +5,7 @@ const read = (path: string) => readFileSync(new URL(`../${path}`, import.meta.ur
 
 test("installer waits for validation on the approved branch with read-only permissions", () => {
   const workflow = Bun.YAML.parse(read(".github/workflows/bloom-next-windows-ci.yml")) as any;
-  expect(workflow.on.push.branches).toEqual(["ci/windows-foundation"]);
+  expect(workflow.on.push.branches).toEqual(["ci/windows-foundation", "investigation/p0-recovery"]);
   expect(Object.keys(workflow.on).sort()).toEqual(["push", "workflow_dispatch"]);
   expect(workflow.permissions).toEqual({ contents: "read" });
   expect(workflow.jobs.build.needs).toBe("validate");

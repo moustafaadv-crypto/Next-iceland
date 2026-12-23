@@ -235,7 +235,7 @@ pub async fn init_dock(app: AppHandle, mode: String) {
 
     if let Some(dock_win) = app.get_webview_window("dock") {
         // 1. Always show first — idempotent, required before any positioning
-        if dock_win.show().is_err() {
+        if crate::startup_gate::show(&dock_win).is_err() {
             return;
         }
         if let Ok(hwnd) = dock_win.hwnd() {
@@ -319,7 +319,7 @@ pub async fn init_dock(app: AppHandle, mode: String) {
                             }
                             // Ensure visible after positioning
                             if dock_enabled()
-                                && dock_clone.show().is_ok()
+                                && crate::startup_gate::show(&dock_clone).is_ok()
                                 && dock_clone.is_visible().unwrap_or(false)
                                 && set_taskbar_visibility(false, false)
                             {
@@ -415,7 +415,7 @@ pub async fn change_dock_mode(app: AppHandle, mode: String) {
         if mode == "fixed" {
             register_dock_appbar(dock_win.clone());
         } else {
-            let _ = dock_win.show();
+            let _ = crate::startup_gate::show(&dock_win);
             release_dock_appbar(&dock_win);
             if dock_win.hwnd().is_ok() {
                 // Retry primary_monitor() — can fail on autostart before shell initializes
@@ -482,7 +482,7 @@ pub async fn change_dock_mode(app: AppHandle, mode: String) {
                                     re_assert_topmost(hwnd);
                                 }
                                 if dock_enabled()
-                                    && dock_clone.show().is_ok()
+                                    && crate::startup_gate::show(&dock_clone).is_ok()
                                     && dock_clone.is_visible().unwrap_or(false)
                                     && set_taskbar_visibility(false, false)
                                 {
@@ -531,7 +531,7 @@ pub async fn change_notch_mode(app: AppHandle, mode: String) {
         if mode == "fixed" {
             crate::services::apply_main_appbar_mode(&app, true);
         } else {
-            let _ = main_win.show();
+            let _ = crate::startup_gate::show(&main_win);
             // Locked helper so a concurrent display/power event cannot
             // interleave between the mode decision and the AppBar call.
             crate::services::apply_main_appbar_mode(&app, false);
@@ -2231,6 +2231,9 @@ pub fn hide_native_osd() {
 
 #[tauri::command]
 pub fn open_settings_window(app: AppHandle) {
+    if !crate::desktop_recovery::emergency_ready() {
+        return;
+    }
     // WebView2 creation must run off the Windows UI thread, including tray callbacks.
     tauri::async_runtime::spawn_blocking(move || {
         let result = crate::settings_window::with_window(&app, |win, created| {
@@ -2241,7 +2244,9 @@ pub fn open_settings_window(app: AppHandle) {
                 // The shared Frost capability resolver applies native material after renderer setup.
                 crate::services::watch_webview_process(&app, win);
             }
-            let _ = win.show();
+            if crate::startup_gate::show(&win).is_err() {
+                return;
+            }
             let _ = win.unminimize();
             let _ = win.set_focus();
             if let Ok(hwnd) = win.hwnd() {
@@ -2287,7 +2292,7 @@ pub fn set_splash_fullscreen(app: AppHandle, fullscreen: bool) {
                 let _ = win.set_position(tauri::PhysicalPosition::new(pos.x, pos.y));
                 let _ = win.set_size(tauri::PhysicalSize::new(size.width, size.height));
             }
-            let _ = win.show();
+            let _ = crate::startup_gate::show(&win);
         } else {
             let _ = win.hide();
             crate::services::sync_overlays(&app);

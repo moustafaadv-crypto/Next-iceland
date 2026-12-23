@@ -721,7 +721,7 @@ fn ensure_window(
     }
     if template == "overlay" {
         // A hidden WebView2 window does not always accept its first move.
-        let _ = window.show();
+        let _ = crate::startup_gate::show(&window);
         let _ = window.hide();
     }
     Ok(window)
@@ -815,7 +815,7 @@ fn position(window: &WebviewWindow, monitor: &tauri::Monitor, notch: bool, mode:
     };
     let _ = window.set_position(tauri::PhysicalPosition::new(origin.x, y));
     let _ = window.set_size(tauri::PhysicalSize::new(display.width, height));
-    let _ = window.show();
+    let _ = crate::startup_gate::show(&window);
     if let Ok(hwnd) = window.hwnd() {
         crate::utils::re_assert_topmost(hwnd);
     }
@@ -965,7 +965,7 @@ fn sync_serialized(app: &AppHandle) {
                     let size = monitor.size();
                     let _ = window.set_position(tauri::PhysicalPosition::new(origin.x, origin.y));
                     let _ = window.set_size(tauri::PhysicalSize::new(size.width, size.height));
-                    let _ = window.show();
+                    let _ = crate::startup_gate::show(&window);
                     if let Ok(hwnd) = window.hwnd() {
                         crate::utils::re_assert_topmost(hwnd);
                     }
@@ -1008,7 +1008,7 @@ fn sync_serialized(app: &AppHandle) {
     if let Some(main) = app.get_webview_window("main") {
         if selected(app, "notch", 1) {
             if PRIMARY_NOTCH_HIDDEN.swap(false, Ordering::Relaxed) {
-                let _ = main.show();
+                let _ = crate::startup_gate::show(&main);
                 crate::services::reconcile_main_appbar(app);
             }
         } else {
@@ -1026,7 +1026,7 @@ fn sync_serialized(app: &AppHandle) {
                 {
                     crate::services::register_dock_appbar(dock);
                 } else {
-                    let _ = dock.show();
+                    let _ = crate::startup_gate::show(&dock);
                 }
             }
         } else if !PRIMARY_DOCK_HIDDEN.swap(true, Ordering::Relaxed) {

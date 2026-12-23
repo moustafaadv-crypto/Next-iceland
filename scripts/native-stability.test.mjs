@@ -32,13 +32,15 @@ test("AppBar entry points enqueue instead of waiting on a UI-dispatch lock", () 
 test("watchdog recovery holds the shared desktop reservation after parent exit", () => {
  const source=read("utils");
  const watchdog=source.slice(source.indexOf("pub fn run_taskbar_watchdog"),source.indexOf("fn write_recovery_marker"));
- assert.ok(watchdog.indexOf("WaitForSingleObject") < watchdog.indexOf("desktop_recovery::recover"));
+ assert.match(watchdog,/if !crate::emergency_exit::wait\(parent, authority\)/);
+ assert.ok(watchdog.indexOf("emergency_exit::wait") < watchdog.indexOf("desktop_recovery::recover"));
+ assert.match(read("emergency_exit"),/result == WAIT_OBJECT_0/);
  const recovery=read("desktop_recovery").split("pub fn recover(")[1];
  assert.ok(recovery.indexOf("recovery_reservation()") < recovery.indexOf("restore_taskbar_after_crash()"));
  assert.match(recovery,/validate_recovery_journal\(&journal, pid\)/);
  assert.match(recovery,/verify_owner_exit\(pid, started\)/);
  assert.match(read("desktop_recovery"),/Previous owner is still running/);
- assert.match(watchdog,/watchdog_parent_hung/);
+ assert.match(read("emergency_exit"),/watchdog_parent_hung/);
  assert.doesNotMatch(watchdog,/restart\(|Command::new/);
  assert.match(read("runtime_identity"),/pub fn recovery_reservation[\s\S]*?claim_named_mutex\(DESKTOP_MUTEX\)/);
 });

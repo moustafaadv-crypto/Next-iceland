@@ -347,7 +347,7 @@ mod native {
                         window
                             .set_ignore_cursor_events(false)
                             .map_err(|e| e.to_string())?;
-                        window.show().map_err(|e| e.to_string())?;
+                        crate::startup_gate::show(&window).map_err(|e| e.to_string())?;
                         if !coordinator.current(generation, Phase::Creating)
                             || !may_focus(previous, foreground(), launcher, valid(previous))
                         {

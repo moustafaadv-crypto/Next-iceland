@@ -136,7 +136,7 @@ pub fn initialize() {
 pub fn metadata(event: &str, detail: &str) {
     let name = match event {
         "stage_begin" | "stage_end" => "operations.log",
-        "hang_capture" | "hang_wct" => "hang-wct.log",
+        "hang_capture" | "hang_wct" | "emergency_exit" => "hang-wct.log",
         _ => return,
     };
     let Some(directory) = METADATA_DIR.get() else {

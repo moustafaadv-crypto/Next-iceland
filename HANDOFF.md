@@ -1,5 +1,11 @@
 # Bloom Next — handoff
 
+## P0-A isolated hosted validation — experimental next.9-p0a.1
+
+- Investigation worktree `../bloom-next-p0-recovery`, branch `investigation/p0-recovery`, base `8eb17d8`. Original checkout and eight M7.0 files untouched. Emergency containment only; hover/preview and P0-B unchanged; owner now authorizes this isolated branch checkpoint/push and hosted tests/package only. Distribution version is `3.10.1-next.9-p0a.1`; no install/runtime QA, main/test-branch merge or Release.
+- Watchdog independently registers Ctrl+Alt+Shift+F11 before readiness acknowledgement. Deliberate two-press confirmation arms one worker: initial journal-bound immutable owner capability, pinned process revalidation, process-specific graceful event, 500ms grace, revalidation before same-process termination. Existing watchdog alone performs exclusive verified recovery after observed exit. Startup reveals pass one backend gate; direct renderer show denied. Routine shell restoration no longer revokes emergency coverage; readiness-event collisions are rejected. Full details/limitations and isolated QA gates: `P0_RECOVERY.md`.
+- Added pure confirmation/identity tests and `scripts/p0-emergency.test.mjs` source contracts. They have NOT been compiled/run. Local validation remains formatting/static inspection only; GitHub-hosted CI is authorized for the complete existing suites and artifact packaging, including P0-A contracts. Windows API/type integration, registration/failure/recovery behavior and native UX remain unverified. No stability claim; review before further steps.
+
 ## Current summary — next.8 experimental P0.2 diagnostic build
 
 - Owner authorized exact P0.2 review, one checkpoint and one push-triggered Windows test workflow. Reviewed WCT callback/session lifetime, pinned parent/thread identity, detached single-slot cancellation, fixed numeric/operation allowlists and separate bounded log IO. Distribution metadata alone advances to `3.10.1-next.8`; package/Cargo base, identity, preferences and existing CI gates remain unchanged. Remote verified at `fc183e0`; no next.8 tag/release found. Nine lightweight Node source-contract checks passed; previous 18 focused Rust passes and locked offline Cargo check reused without compilation. This is diagnostic only, with no claim of native stability, causation or performance parity.

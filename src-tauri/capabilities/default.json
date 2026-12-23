@@ -6,7 +6,7 @@
 	"permissions": [
 		"core:default",
 		"core:window:default",
-		"core:window:allow-show",
+		"core:window:deny-show",
 		"core:window:allow-hide",
 		"core:window:allow-set-focus",
 		"core:window:allow-start-dragging",

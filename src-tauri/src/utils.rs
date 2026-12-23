@@ -73,27 +73,37 @@ pub fn init_taskbar_marker(app: &tauri::AppHandle) {
 pub fn run_taskbar_watchdog(parent_pid: u32, marker: PathBuf, ready: &str) {
     crate::diagnostics::initialize();
     crate::diagnostics::record("watchdog_started", &format!("target_pid={parent_pid}"));
-    use windows::Win32::Foundation::{
-        CloseHandle, GetLastError, ERROR_INVALID_PARAMETER, WAIT_OBJECT_0, WAIT_TIMEOUT,
-    };
+    use windows::Win32::Foundation::{CloseHandle, GetLastError, ERROR_INVALID_PARAMETER};
     use windows::Win32::System::Threading::{
-        OpenProcess, WaitForSingleObject, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE,
+        OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE, PROCESS_TERMINATE,
     };
     // Only treat a missing PID as an already-exited parent. Access denied or
     // another wait failure must not restore the taskbar over a live Bloom.
     unsafe {
         match OpenProcess(
-            PROCESS_SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION,
+            PROCESS_SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_TERMINATE,
             false,
             parent_pid,
         ) {
             Ok(parent) => {
+                // Emergency registration must precede the existing readiness acknowledgement.
+                let Ok(_emergency_key) = crate::emergency_exit::Hotkey::register() else {
+                    let _ = CloseHandle(parent);
+                    crate::diagnostics::record(
+                        "watchdog_initialization_failed",
+                        "emergency chord unavailable",
+                    );
+                    return;
+                };
                 let acknowledgement = read_recovery_journal(&marker).and_then(|journal| {
                     let started = validate_recovery_journal(&journal, parent_pid)?;
+                    let authority = crate::emergency_exit::Authority::open(
+                        parent, parent_pid, started, &journal,
+                    )?;
                     crate::desktop_recovery::acknowledge(ready, parent, &journal, parent_pid)?;
-                    Ok::<u64, String>(started)
+                    Ok::<_, String>(authority)
                 });
-                let Ok(owner_start) = acknowledgement else {
+                let Ok(authority) = acknowledgement else {
                     let _ = CloseHandle(parent);
                     crate::diagnostics::record(
                         "watchdog_initialization_failed",
@@ -105,37 +115,10 @@ pub fn run_taskbar_watchdog(parent_pid: u32, marker: PathBuf, ready: &str) {
                     "watchdog_ready",
                     "journal and parent identity validated",
                 );
-                let mut was_hung = false;
-                loop {
-                    match WaitForSingleObject(parent, 1_000) {
-                        WAIT_OBJECT_0 => break,
-                        WAIT_TIMEOUT => {
-                            let windows = crate::hang_capture::hung_windows(parent_pid);
-                            let hung = windows.any();
-                            if hung != was_hung {
-                                crate::diagnostics::record(
-                                    if hung {
-                                        "watchdog_parent_hung"
-                                    } else {
-                                        "watchdog_parent_responsive"
-                                    },
-                                    "Windows window hang flag changed; no recovery over live owner",
-                                );
-                                if hung {
-                                    crate::hang_capture::request(parent_pid, owner_start, windows);
-                                }
-                                was_hung = hung;
-                            }
-                        }
-                        _ => {
-                            let _ = CloseHandle(parent);
-                            crate::diagnostics::record(
-                                "watchdog_wait_failed",
-                                "recovery cancelled",
-                            );
-                            return;
-                        }
-                    }
+                if !crate::emergency_exit::wait(parent, authority) {
+                    let _ = CloseHandle(parent);
+                    crate::diagnostics::record("watchdog_wait_failed", "recovery cancelled");
+                    return;
                 }
                 let _ = CloseHandle(parent);
             }

@@ -18,6 +18,7 @@ mod commands;
 mod desktop_recovery;
 mod diagnostics;
 mod dock_extras;
+mod emergency_exit;
 mod frost;
 mod hang_capture;
 mod hotkey;
@@ -38,6 +39,7 @@ mod services;
 mod settings_window;
 mod shelf;
 mod shelf_preview;
+mod startup_gate;
 mod state;
 mod tray;
 mod types;
@@ -165,6 +167,7 @@ fn main() {
                 invoke,
                 tauri::generate_handler![
                     frost::frost_material,
+                    startup_gate::startup_show,
                     launcher_window::command_view,
                     clipboard_service::clipboard_status,
                     clipboard_paste::clipboard_paste_status,
@@ -317,6 +320,7 @@ fn main() {
             // Duplicate before any services: allocation failure is still inert.
             let settings_event =
                 runtime_identity::settings_event().map_err(std::io::Error::other)?;
+            let quit_event = emergency_exit::create_quit_event()?;
             let mut rollback = SetupRollback {
                 handle: app.handle().clone(),
                 armed: true,
@@ -437,7 +441,7 @@ fn main() {
                 // Layered from the start, like the notch and dock (see
                 // set_click_through): the overlay has a window region too.
                 let _ = ov_win.set_ignore_cursor_events(true);
-                let _ = ov_win.show();
+                let _ = crate::startup_gate::show(&ov_win);
                 let _ = ov_win.hide();
                 activation::watch(&ov_win);
                 let overlay_handle = app.handle().clone();
@@ -452,6 +456,8 @@ fn main() {
             watch_webview_processes(app.handle());
             setup_mouse_hook(app.handle().clone());
             setup_display_change_monitor(app.handle().clone());
+            // Only captures/persists original state and prepares the guardian; no takeover.
+            let _ = prepare_taskbar_takeover();
             setup_window_change_hook(app.handle().clone());
             {
                 let _ = crate::state::THUMBNAIL_CACHE
@@ -479,15 +485,22 @@ fn main() {
             {
                 use std::os::windows::io::AsRawHandle;
                 // The waiter owns a duplicate; restart must not close a handle
-                // that WaitForSingleObject is still using.
+                // that the settings/emergency waiter is still using.
                 let event = settings_event;
                 let app_handle = app.handle().clone();
                 std::thread::spawn(move || {
                     use windows::Win32::Foundation::{HANDLE, WAIT_OBJECT_0};
-                    use windows::Win32::System::Threading::{WaitForSingleObject, INFINITE};
+                    use windows::Win32::System::Threading::{WaitForMultipleObjects, INFINITE};
                     let h_event = HANDLE(event.as_raw_handle());
                     while !SHUTTING_DOWN.load(Ordering::Relaxed) {
-                        let result = unsafe { WaitForSingleObject(h_event, INFINITE) };
+                        let h_quit = HANDLE(quit_event.as_raw_handle());
+                        let result =
+                            unsafe { WaitForMultipleObjects(&[h_event, h_quit], false, INFINITE) };
+                        if result.0 == WAIT_OBJECT_0.0 + 1 {
+                            SHUTTING_DOWN.store(true, Ordering::Release);
+                            app_handle.exit(0);
+                            break;
+                        }
                         if result == WAIT_OBJECT_0 {
                             if !SHUTTING_DOWN.load(Ordering::Relaxed) {
                                 crate::commands::open_settings_window(app_handle.clone());

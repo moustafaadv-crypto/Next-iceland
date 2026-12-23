@@ -84,10 +84,27 @@ fn queue_rollback() {
         );
     });
 }
+pub fn emergency_ready() -> bool {
+    if !crate::emergency_exit::configuration_available() {
+        return false;
+    }
+    let Ok(mut state) = READINESS.try_lock() else {
+        return false;
+    };
+    running()
+        && state.phase == Phase::Ready
+        && state
+            .child
+            .as_mut()
+            .is_some_and(|child| matches!(child.try_wait(), Ok(None)))
+}
 fn watchdog_lost(phase: Phase, alive: bool) -> bool {
     phase == Phase::Ready && !alive
 }
 pub fn request(marker: PathBuf, journal: String) -> bool {
+    if !crate::emergency_exit::configuration_available() {
+        return false;
+    }
     let journal_matches =
         crate::utils::read_recovery_journal(&marker).ok().as_deref() == Some(journal.as_str());
     let Ok(mut state) = READINESS.try_lock() else {
@@ -156,6 +173,7 @@ pub fn request(marker: PathBuf, journal: String) -> bool {
         );
         if let Some(app) = crate::state::DISPLAY_MONITOR_HANDLE.get() {
             if ready {
+                crate::services::sync_overlays(app);
                 crate::services::reconcile_main_appbar(app);
                 if let Some(dock) = tauri::Manager::get_webview_window(app, "dock") {
                     crate::services::register_dock_appbar(dock);
@@ -227,10 +245,18 @@ fn start_watchdog(
         std::process::id(),
         current_creation_time().map_err(|_| "Owner identity unavailable")?
     );
-    let event = owned(
-        unsafe { CreateEventW(None, true, false, PCWSTR(wide(&name).as_ptr())) }
-            .map_err(|_| "Readiness event creation failed")?,
-    );
+    let (created, collision) = unsafe {
+        let created = CreateEventW(None, true, false, PCWSTR(wide(&name).as_ptr()));
+        (
+            created,
+            windows::Win32::Foundation::GetLastError()
+                == windows::Win32::Foundation::ERROR_ALREADY_EXISTS,
+        )
+    };
+    let event = owned(created.map_err(|_| "Readiness event creation failed")?);
+    if collision {
+        return Err("Readiness event already exists; takeover refused");
+    }
     let mut child =
         std::process::Command::new(std::env::current_exe().map_err(|_| "Executable unavailable")?)
             .arg("--taskbar-watchdog")

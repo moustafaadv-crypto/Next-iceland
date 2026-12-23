@@ -1084,7 +1084,7 @@ pub fn setup_system_worker(app_handle: AppHandle) -> Sender<SystemCommand> {
                             let _ = handle_system.emit("visibility-change", visible);
                             if let Some(w) = handle_system.get_webview_window("bottom-corners") {
                                 if visible {
-                                    let _ = w.show();
+                                    let _ = crate::startup_gate::show(&w);
                                 } else {
                                     let _ = w.hide();
                                 }
@@ -2545,7 +2545,7 @@ fn apply_capture_ui_state(app: &AppHandle, active: bool) {
             }
             let _ = main_win.hide();
         } else {
-            let _ = main_win.show();
+            let _ = crate::startup_gate::show(&main_win);
             reconcile_main_appbar(app);
         }
     }
@@ -3946,7 +3946,7 @@ pub fn sync_overlays(app: &AppHandle) {
         if let Ok(hwnd) = ov_win.hwnd() {
             re_assert_topmost(hwnd);
         }
-        let _ = ov_win.show();
+        let _ = crate::startup_gate::show(&ov_win);
     }
 }
 
@@ -4047,7 +4047,7 @@ pub fn register_appbar(window: tauri::WebviewWindow) {
             re_assert_topmost(hwnd);
 
             if !window.is_visible().unwrap_or(false) {
-                let _ = window.show();
+                let _ = crate::startup_gate::show(&window);
             }
         }
     } else {
@@ -4305,7 +4305,8 @@ fn register_dock_appbar_inner(window: tauri::WebviewWindow, attempt: i32) {
             re_assert_topmost(hwnd);
 
             // Always ensure the window is visible — show() is idempotent
-            if !window.is_visible().unwrap_or(false) && window.show().is_err() {
+            if !window.is_visible().unwrap_or(false) && crate::startup_gate::show(&window).is_err()
+            {
                 return;
             }
             if window.is_visible().unwrap_or(false) && set_taskbar_visibility(false, false) {
@@ -4739,7 +4740,7 @@ fn reposition_autohide_dock(app_handle: &AppHandle, dock_win: tauri::WebviewWind
                     re_assert_topmost(hwnd);
                 }
                 if crate::utils::dock_enabled() {
-                    let _ = dock_clone.show();
+                    let _ = crate::startup_gate::show(&dock_clone);
                 }
                 break;
             }

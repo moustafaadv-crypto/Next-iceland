@@ -1215,7 +1215,7 @@ function OverlayApp() {
 				} else {
 					// Position the window first, then show
 					await invoke("sync_overlay_position");
-					await appWindow.show();
+					await invoke("startup_show");
 				}
 			} catch (e) {
 				console.error("Window management error:", e);
