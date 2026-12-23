@@ -1,5 +1,6 @@
 // Source-backed React fixture. All IPC, events and settings are in-memory.
 import { mockIPC, mockWindows } from "@tauri-apps/api/mocks";
+import { getCurrentWindow } from "@tauri-apps/api/window";
 import { emit } from "@tauri-apps/api/event";
 import { createRoot, type Root } from "react-dom/client";
 const calls: { cmd: string; args: any }[] = [],
@@ -35,6 +36,14 @@ window.open = () => null;
 mockIPC(
 	async (cmd, args: any) => {
 		calls.push({ cmd, args });
+        if (cmd === "startup_show") {
+            const label = getCurrentWindow().label;
+            if ((args && Object.keys(args).length !== 0) || !/^overlay(?:-secondary|-display-\d+)?$/.test(label)) {
+                errors.push("Unexpected gated reveal contract");
+                throw Error("Unexpected gated reveal contract");
+            }
+            return; // Synthetic ready guardian; never show a native host window.
+        }
 		if (cmd === "frost_material") {
 			if (args && Object.keys(args).length !== 0) {
 				errors.push("Unexpected Frost material arguments: " + JSON.stringify(args));
@@ -341,6 +350,7 @@ const apps = Array.from({ length: 6 }, (_, i) => ({
 		calls.some((c) => c.cmd === "frost_material"),
 		"Frost capability is requested with no renderer-supplied target"
 	);
+	check(calls.some((c) => c.cmd === "startup_show"), "Overlay uses the target-free backend readiness gate");
 	check(
 		errors.length === 0,
 		"no browser runtime or rejected IPC errors: " + JSON.stringify(errors)
