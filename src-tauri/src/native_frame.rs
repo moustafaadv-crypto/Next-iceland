@@ -56,6 +56,13 @@ impl Registration {
             }
         }
     }
+    pub fn dpi(self) -> Option<f64> {
+        if !self.matches() {
+            return None;
+        }
+        let dpi = unsafe { GetDpiForWindow(HWND(self.handle as *mut _)) };
+        (dpi != 0 && self.matches()).then_some(f64::from(dpi) / 96.0)
+    }
     pub fn read(self) -> Option<Frame> {
         Frame::read_registration(self)
     }
@@ -70,8 +77,12 @@ pub(crate) struct Frame {
     pub dpi: f64,
     pub monitor: (i32, i32, i32, i32),
 }
+#[cfg(test)]
+thread_local! {static FULL_READS:std::cell::Cell<usize>=const{std::cell::Cell::new(0)};}
 impl Frame {
     fn read_registration(registration: Registration) -> Option<Self> {
+        #[cfg(test)]
+        FULL_READS.with(|count| count.set(count.get() + 1));
         let handle = registration.handle;
         if handle == 0 || !registration.matches() {
             return None;
@@ -199,6 +210,13 @@ mod tests {
         assert_eq!(frame.size, (320, 180));
         assert!(!frame.visible());
         assert!(frame.dpi > 0.0);
+        let before = FULL_READS.with(|count| count.get());
+        assert!(registration.dpi().unwrap() > 0.0);
+        assert_eq!(
+            FULL_READS.with(|count| count.get()),
+            before,
+            "DPI lookup must not read full geometry"
+        );
         // Rebinding even the same HWND invalidates old snapshots/callbacks.
         let replacement = Registration::register(handle).unwrap();
         assert_ne!(registration.generation, replacement.generation);

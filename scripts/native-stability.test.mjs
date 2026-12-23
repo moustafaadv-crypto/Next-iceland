@@ -12,7 +12,10 @@ test("display reconciliation never creates a WebView in a synchronous caller", (
  const dispatcher=read("ui_reconcile");
  assert.match(dispatcher,/spawn_blocking\(move \|\|/);
  assert.match(dispatcher,/drain\(&DISPLAY_QUEUE, running\)/);
- assert.match(dispatcher,/run_on_main_thread\(\|\| drain\(&QUEUE/);
+ assert.match(dispatcher,/run_on_main_thread\(move \|\|/);
+ assert.match(dispatcher,/if drain\(&QUEUE, running\)/);
+ assert.match(dispatcher,/const BATCH: usize = 4/);
+ assert.match(dispatcher,/defer\(move \|\|/);
 });
 
 test("AppBar entry points enqueue instead of waiting on a UI-dispatch lock", () => {

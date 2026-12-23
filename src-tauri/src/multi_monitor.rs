@@ -99,6 +99,14 @@ pub fn reset_edge_dwell(window_label: &str) {
     }
 }
 
+fn point_in_bounds(bounds: (i32, i32, i32, i32), point: windows::Win32::Foundation::POINT) -> bool {
+    bounds.2 > 0
+        && bounds.3 > 0
+        && point.x >= bounds.0
+        && point.x < bounds.0.saturating_add(bounds.2)
+        && point.y >= bounds.1
+        && point.y < bounds.1.saturating_add(bounds.3)
+}
 fn notch_edge_hover(
     app: &AppHandle,
     index: usize,
@@ -106,10 +114,15 @@ fn notch_edge_hover(
     bounds: MonitorBounds,
     now: i64,
 ) -> bool {
+    if !point_in_bounds(bounds, cursor) || crate::services::capture_ui_active() {
+        NOTCH_EDGE_DWELLS
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .remove(&index);
+        return false;
+    }
     let name = label("main", index);
-    let inside = !crate::services::capture_ui_active()
-        && crate::activation::contains(app, &name, cursor.x, cursor.y);
-    let dpi = crate::activation::dpi(&name).unwrap_or(1.0);
+    let (inside, dpi) = crate::activation::contains_with_dpi(app, &name, cursor.x, cursor.y);
     let within = inside && cursor.y >= bounds.1 && cursor.y < bounds.1 + (8.0 * dpi).ceil() as i32;
     let delay = crate::utils::get_setting_str(app, "bloom-notch-edge-delay")
         .and_then(|s| s.parse::<i64>().ok())
@@ -157,7 +170,6 @@ pub fn update_cursor(app: &AppHandle, cursor: windows::Win32::Foundation::POINT,
     let Some((x, y, width, height)) = bounds else {
         return;
     };
-    let within = cursor.x >= x && cursor.x < x + width;
     let top = notch_edge_hover(app, 2, cursor, (x, y, width, height), now);
     let secondary_dock = app.get_webview_window("dock-secondary");
     let bottom = dock_edge_hover(
@@ -165,8 +177,7 @@ pub fn update_cursor(app: &AppHandle, cursor: windows::Win32::Foundation::POINT,
         2,
         cursor,
         (x, y, width, height),
-        within && secondary_dock.is_some(),
-        crate::activation::dpi("dock-secondary").unwrap_or(1.0),
+        point_in_bounds((x, y, width, height), cursor) && secondary_dock.is_some(),
         now,
     );
     if SECONDARY_TOP_HOVER.swap(top, Ordering::Relaxed) != top {
@@ -245,7 +256,6 @@ fn dock_edge_hover(
     cursor: windows::Win32::Foundation::POINT,
     bounds: MonitorBounds,
     enabled: bool,
-    scale: f64,
     now: i64,
 ) -> bool {
     if !enabled {
@@ -262,10 +272,14 @@ fn dock_edge_hover(
         &crate::state::SHUTTING_DOWN,
         || {
             let (x, y, width, height) = bounds;
-            let within_x = cursor.x >= x
-                && cursor.x < x + width
+            let (in_span, scale) = if point_in_bounds(bounds, cursor)
                 && !crate::services::capture_ui_active()
-                && crate::activation::contains(app, &label("dock", index), cursor.x, cursor.y);
+            {
+                crate::activation::contains_with_dpi(app, &label("dock", index), cursor.x, cursor.y)
+            } else {
+                (false, 1.0)
+            };
+            let within_x = cursor.x >= x && cursor.x < x + width && in_span;
             let distance = y + height - 1 - cursor.y;
             let band = (16.0 * scale).round() as i32;
             let release = (24.0 * scale).round() as i32;
@@ -292,7 +306,6 @@ fn update_other_display_cursor(
     let volume_on_right =
         crate::utils::get_setting_str(app, "bloom-volume-side").as_deref() == Some("right");
     for (index, (x, y, width, height)) in bounds {
-        let within = cursor.x >= x && cursor.x < x + width;
         let top = notch_edge_hover(app, index, cursor, (x, y, width, height), now);
         let dock_window = app.get_webview_window(&label("dock", index));
         let bottom = dock_edge_hover(
@@ -300,8 +313,7 @@ fn update_other_display_cursor(
             index,
             cursor,
             (x, y, width, height),
-            within && dock_window.is_some(),
-            crate::activation::dpi(&label("dock", index)).unwrap_or(1.0),
+            point_in_bounds((x, y, width, height), cursor) && dock_window.is_some(),
             now,
         );
         let old = OTHER_HOVERS
@@ -344,7 +356,12 @@ fn update_other_display_cursor(
             .copied()
             .unwrap_or((false, false));
         let overlay_label = label("overlay", index);
-        let scale = crate::activation::hud_scale(app, &overlay_label, (x, y, width, height));
+        let scale = crate::activation::hud_scale_when(
+            app,
+            &overlay_label,
+            (x, y, width, height),
+            overlay_enabled && point_in_bounds((x, y, width, height), cursor),
+        );
         let card_height = (196.0 * scale) as i32;
         let card_width = (42.0 * scale) as i32;
         let card_top = y + (height - card_height) / 2;
@@ -447,7 +464,11 @@ fn update_overlay_cursor(app: &AppHandle, cursor: windows::Win32::Foundation::PO
         && cursor.x < left + width
         && cursor.y >= top
         && cursor.y < top + height;
-    let dpi = crate::activation::dpi("overlay-secondary").unwrap_or(1.0);
+    let dpi = if inside {
+        crate::activation::dpi("overlay-secondary").unwrap_or(1.0)
+    } else {
+        1.0
+    };
     let scale = crate::utils::get_bloom_scale(app) * dpi;
     let card_width = (42.0 * scale) as i32;
     let card_height = (196.0 * scale) as i32;
@@ -457,8 +478,12 @@ fn update_overlay_cursor(app: &AppHandle, cursor: windows::Win32::Foundation::PO
         .is_some_and(|(x, y, w, h)| {
             cursor.x >= x && cursor.x < x + w && cursor.y >= y && cursor.y < y + h
         });
-    let activation_scale =
-        crate::activation::hud_scale(app, "overlay-secondary", (left, top, width, height));
+    let activation_scale = crate::activation::hud_scale_when(
+        app,
+        "overlay-secondary",
+        (left, top, width, height),
+        inside,
+    );
     let left_edge = enabled
         && crate::activation::hud_edge(
             (left, top, width, height),
@@ -1035,6 +1060,22 @@ pub fn forget_appbars_after_explorer_restart() {
 mod tests {
     use super::{display_index_in_bounds, selected_from_setting, DockEdgeDwell};
 
+    #[test]
+    fn monitor_eligibility_is_half_open_and_resets_at_exit() {
+        use windows::Win32::Foundation::POINT;
+        assert!(super::point_in_bounds(
+            (-1920, 0, 1920, 1080),
+            POINT { x: -1, y: 1079 }
+        ));
+        assert!(!super::point_in_bounds(
+            (-1920, 0, 1920, 1080),
+            POINT { x: 0, y: 0 }
+        ));
+        assert!(!super::point_in_bounds(
+            (0, 0, 1920, 1080),
+            POINT { x: 1, y: 1080 }
+        ));
+    }
     #[test]
     fn geometry_sampling_allows_reentrant_layout_cancellation() {
         let states = std::sync::Mutex::new(std::collections::HashMap::new());

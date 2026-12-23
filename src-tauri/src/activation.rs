@@ -39,7 +39,15 @@ fn current_frame(label: &str) -> Option<Frame> {
     registration.read()
 }
 pub fn dpi(label: &str) -> Option<f64> {
-    current_frame(label).map(|frame| frame.dpi)
+    if crate::state::SHUTTING_DOWN.load(std::sync::atomic::Ordering::Acquire) {
+        return None;
+    }
+    let registration = HANDLES
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .get(label)
+        .copied()?;
+    registration.dpi()
 }
 impl Frame {
     fn read(window: &Window) -> Option<Self> {
@@ -164,8 +172,11 @@ pub fn record(window: &Window, report: Option<Report>) {
 }
 
 pub fn contains(app: &AppHandle, label: &str, x: i32, y: i32) -> bool {
+    contains_with_dpi(app, label, x, y).0
+}
+pub fn contains_with_dpi(app: &AppHandle, label: &str, x: i32, y: i32) -> (bool, f64) {
     let Some(frame) = current_frame(label).filter(|frame| frame.visible()) else {
-        return false;
+        return (false, 1.0);
     };
     let mut geometry = GEOMETRY.lock().unwrap_or_else(|e| e.into_inner());
     let stale = geometry
@@ -177,7 +188,7 @@ pub fn contains(app: &AppHandle, label: &str, x: i32, y: i32) -> bool {
     if stale {
         let _ = app.emit_to(label, "activation-geometry-invalidated", ());
     }
-    inside
+    (inside, frame.dpi)
 }
 
 /// Window movement/DPI changes invalidate intent immediately, even without mouse movement.
@@ -251,8 +262,23 @@ fn watch_on_ui(window: &tauri::WebviewWindow) {
 
 /// Hidden HUD windows still own their intended anchored geometry. Visibility of
 /// the native window is not a reveal gate: the renderer hides it in idle mode.
+fn sample_if<T>(eligible: bool, read: impl FnOnce() -> Option<T>) -> Option<T> {
+    if eligible {
+        read()
+    } else {
+        None
+    }
+}
 pub fn hud_scale(app: &AppHandle, label: &str, bounds: (i32, i32, i32, i32)) -> f64 {
-    let Some(frame) = current_frame(label) else {
+    hud_scale_when(app, label, bounds, true)
+}
+pub fn hud_scale_when(
+    app: &AppHandle,
+    label: &str,
+    bounds: (i32, i32, i32, i32),
+    eligible: bool,
+) -> f64 {
+    let Some(frame) = sample_if(eligible, || current_frame(label)) else {
         return 0.0;
     };
     if !hud_frame_matches(frame, bounds) {
@@ -419,6 +445,26 @@ mod tests {
             ],
             layout: "resting".into(),
         }
+    }
+    #[test]
+    fn ineligible_monitor_performs_zero_snapshot_reads() {
+        let reads = std::cell::Cell::new(0);
+        assert_eq!(
+            sample_if(false, || {
+                reads.set(reads.get() + 1);
+                Some(7)
+            }),
+            None
+        );
+        assert_eq!(reads.get(), 0);
+        assert_eq!(
+            sample_if(true, || {
+                reads.set(reads.get() + 1);
+                Some(7)
+            }),
+            Some(7)
+        );
+        assert_eq!(reads.get(), 1);
     }
     #[test]
     fn missing_startup_and_full_edge_are_rejected() {
