@@ -1,0 +1,20 @@
+name: P0 isolated emergency runtime smoke
+on:
+  push:
+    branches: [investigation/p0-runtime-smoke]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  smoke:
+    runs-on: windows-2022
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Verify guest and exact package; bounded owned emergency smoke only
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: ./scripts/p0-guest-preflight.ps1

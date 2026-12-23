@@ -1,0 +1,116 @@
+// Disposable GitHub guest fixture/controller only. Never linked into Bloom.
+using System;
+using System.Text;
+using System.Collections.Generic;
+using System.Runtime.InteropServices;
+using System.Threading;
+using System.Diagnostics;
+public static class P0Guest {
+ [DllImport("kernel32.dll")] static extern IntPtr GetModuleHandleW(string name);
+ [DllImport("kernel32.dll")] public static extern IntPtr OpenThread(uint access,bool inherit,uint tid);
+ [DllImport("kernel32.dll")] public static extern uint GetProcessIdOfThread(IntPtr thread);
+ [DllImport("kernel32.dll")] static extern uint SuspendThread(IntPtr thread);
+ [DllImport("kernel32.dll")] static extern uint ResumeThread(IntPtr thread);
+ [DllImport("kernel32.dll")] public static extern bool CloseHandle(IntPtr handle);
+ [DllImport("kernel32.dll")] static extern IntPtr OpenProcess(uint access,bool inherit,int pid);
+ [DllImport("kernel32.dll")] static extern bool TerminateProcess(IntPtr process,uint code);
+ [DllImport("kernel32.dll")] static extern bool GetProcessTimes(IntPtr p,out long created,out long exited,out long kernel,out long user);
+ [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr hwnd);
+ [DllImport("user32.dll",CharSet=CharSet.Unicode)] public static extern IntPtr FindWindowW(string cls,string title);
+ [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr hwnd,out uint pid);
+ [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr hwnd);
+ [DllImport("user32.dll")] public static extern bool IsHungAppWindow(IntPtr hwnd);
+ [DllImport("user32.dll",CharSet=CharSet.Unicode)] static extern int GetClassNameW(IntPtr hwnd,StringBuilder cls,int size);
+ [DllImport("user32.dll",SetLastError=true)] public static extern IntPtr SendMessageTimeoutW(IntPtr h,uint m,IntPtr w,IntPtr l,uint flags,uint timeout,out UIntPtr result);
+ [DllImport("user32.dll")] static extern bool EnumWindows(EnumProc proc,IntPtr data);
+ delegate bool EnumProc(IntPtr hwnd,IntPtr data);
+ [StructLayout(LayoutKind.Sequential)] public struct Rect {public int left,top,right,bottom;}
+ [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr hwnd,out Rect rect);
+ [StructLayout(LayoutKind.Sequential)] struct Appbar {public uint size;public IntPtr hwnd;public uint callback,edge;public Rect rect;public IntPtr param;}
+ [DllImport("shell32.dll")] static extern UIntPtr SHAppBarMessage(uint message,ref Appbar data);
+ public sealed class Shell {public Rect rect; public bool visible;public ulong flags;}
+ public static Shell ShellState() {
+   var hwnd=FindWindowW("Shell_TrayWnd",null); if(hwnd==IntPtr.Zero) throw new Exception("Taskbar unavailable");
+   Rect rect;if(!GetWindowRect(hwnd,out rect))throw new Exception("Taskbar rectangle unavailable");
+   var data=new Appbar();data.size=(uint)Marshal.SizeOf<Appbar>();data.hwnd=hwnd;
+   return new Shell {rect=rect,visible=IsWindowVisible(hwnd),flags=SHAppBarMessage(4,ref data).ToUInt64()};
+ }
+ public sealed class Window { public long hwnd;public uint tid;public bool visible,hung;public string cls;}
+ public static Window[] OwnedWindows(uint owner) {
+   var list=new List<Window>();
+   EnumWindows((h,d)=>{uint pid;uint tid=GetWindowThreadProcessId(h,out pid);
+     if(pid==owner && list.Count<16){var c=new StringBuilder(128);GetClassNameW(h,c,128);
+       if(c.ToString().IndexOf("Tauri",StringComparison.OrdinalIgnoreCase)>=0)
+         list.Add(new Window{hwnd=h.ToInt64(),tid=tid,visible=IsWindowVisible(h),hung=IsHungAppWindow(h),cls=c.ToString()});}
+     return true;},IntPtr.Zero); return list.ToArray();
+ }
+ public static bool Ping(long hwnd,uint owner) {
+   uint pid;GetWindowThreadProcessId(new IntPtr(hwnd),out pid);if(pid!=owner)return false;
+   UIntPtr result;return SendMessageTimeoutW(new IntPtr(hwnd),0,IntPtr.Zero,IntPtr.Zero,3,200,out result)!=IntPtr.Zero;
+ }
+ public static long Identity(int pid) {
+   var h=OpenProcess(0x1000,false,pid); if(h==IntPtr.Zero)return 0;
+   try {long c,e,k,u;return GetProcessTimes(h,out c,out e,out k,out u)?c:0;}finally{CloseHandle(h);}
+ }
+ public static bool Cleanup(int pid,long created) {
+   var h=OpenProcess(0x101001,false,pid);if(h==IntPtr.Zero)return false;
+   try {long c,e,k,u;if(!GetProcessTimes(h,out c,out e,out k,out u)||c!=created)return false;return TerminateProcess(h,89);}
+   finally{CloseHandle(h);}
+ }
+ [StructLayout(LayoutKind.Explicit,Size=40)] struct Input {
+   [FieldOffset(0)]public uint type;[FieldOffset(8)]public ushort vk;[FieldOffset(12)]public uint flags;
+ }
+ [DllImport("user32.dll",SetLastError=true)] static extern uint SendInput(uint count,Input[] inputs,int size);
+ public static bool Chord() {
+   ushort[] keys={0x11,0x12,0x10,0x7A};var down=new Input[4];var up=new Input[4];
+   for(int i=0;i<4;i++){down[i]=new Input{type=1,vk=keys[i]};up[i]=new Input{type=1,vk=keys[3-i],flags=2};}
+   try {if(SendInput(4,down,40)!=4)return false;Thread.Sleep(250);return true;}
+   finally {if(SendInput(4,up,40)!=4)throw new Exception("Injected modifier release failed");}
+ }
+ public static void SuspendOwned(int pid,long created,uint tid,long hwnd,int ms) {
+   if(ms<1||ms>10000||Identity(pid)!=created)throw new Exception("Controller identity refused");
+   uint owner;uint actual=GetWindowThreadProcessId(new IntPtr(hwnd),out owner);
+   if(owner!=(uint)pid||actual!=tid)throw new Exception("Controller window/thread refused");
+   var h=OpenThread(0x42,false,tid);if(h==IntPtr.Zero)throw new Exception("Controller thread unavailable");
+   bool suspended=false;
+   try {
+     if(GetProcessIdOfThread(h)!=(uint)pid||Identity(pid)!=created)throw new Exception("Controller owner changed");
+     if(SuspendThread(h)==uint.MaxValue)throw new Exception("Controller suspend failed");
+     suspended=true;Thread.Sleep(ms);
+   } finally {if(suspended)ResumeThread(h);CloseHandle(h);}
+ }
+ [DllImport("user32.dll")] static extern bool RegisterHotKey(IntPtr h,int id,uint mods,uint vk);
+ [DllImport("user32.dll")] static extern bool UnregisterHotKey(IntPtr h,int id);
+ delegate IntPtr WndProc(IntPtr h,uint m,IntPtr w,IntPtr l);
+ [StructLayout(LayoutKind.Sequential,CharSet=CharSet.Unicode)] struct WC {
+   public uint style;public IntPtr proc;public int clsExtra,wndExtra;public IntPtr instance,icon,cursor,background;
+   public string menu,name;
+ }
+ [DllImport("user32.dll",CharSet=CharSet.Unicode)] static extern ushort RegisterClassW(ref WC cls);
+ [DllImport("user32.dll",CharSet=CharSet.Unicode)] static extern IntPtr CreateWindowExW(uint ex,string cls,string title,uint style,int x,int y,int w,int h,IntPtr parent,IntPtr menu,IntPtr instance,IntPtr data);
+ [DllImport("user32.dll")] static extern bool DestroyWindow(IntPtr hwnd);
+ [DllImport("user32.dll")] static extern void PostQuitMessage(int code);
+ [DllImport("user32.dll")] static extern bool GetMessageW(out Msg msg,IntPtr hwnd,uint min,uint max);
+ [DllImport("user32.dll")] static extern IntPtr DispatchMessageW(ref Msg msg);
+ [DllImport("user32.dll",CharSet=CharSet.Unicode)] static extern IntPtr DefWindowProcW(IntPtr h,uint m,IntPtr w,IntPtr l);
+ [StructLayout(LayoutKind.Sequential)] struct Msg {public IntPtr h;public uint m;public UIntPtr w;public IntPtr l;public uint time;public int x,y;public uint priv;}
+ static WndProc callback;static int received;static bool registered;
+ public static void Fixture(string name) {
+   callback=(h,m,w,l)=>{
+     if(m==0x312){received++;return IntPtr.Zero;}
+     if(m==0x8001)return new IntPtr(received);
+     if(m==0x8002){if(registered)UnregisterHotKey(IntPtr.Zero,16974);registered=false;return IntPtr.Zero;}
+     if(m==0x10){DestroyWindow(h);return IntPtr.Zero;}
+     if(m==2){PostQuitMessage(0);return IntPtr.Zero;}
+     return DefWindowProcW(h,m,w,l);
+   };
+   var wc=new WC{name=name,instance=GetModuleHandleW(null),proc=Marshal.GetFunctionPointerForDelegate(callback)};
+   if(RegisterClassW(ref wc)==0)throw new Exception("Fixture class failed");
+   var hwnd=CreateWindowExW(0,name,"Owned QA fixture",0x10CF0000,100,100,320,180,IntPtr.Zero,IntPtr.Zero,wc.instance,IntPtr.Zero);
+   if(hwnd==IntPtr.Zero)throw new Exception("Fixture window failed");
+   registered=RegisterHotKey(IntPtr.Zero,16974,0x4007,0x7A);if(!registered)throw new Exception("Fixture chord collision");
+   try {Msg msg;while(GetMessageW(out msg,IntPtr.Zero,0,0)){
+     if(msg.m==0x312)received++;else DispatchMessageW(ref msg);
+   }}finally{if(registered)UnregisterHotKey(IntPtr.Zero,16974);}
+ }
+}

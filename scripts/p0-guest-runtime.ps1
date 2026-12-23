@@ -1,0 +1,144 @@
+# Disposable guest only. Called after same-process desktop/runtime preflight.
+$ErrorActionPreference='Stop'
+if(!$desktopCandidate -or !$hotkey -or !@($runtime | Where-Object fileFound).Count){throw 'Guest desktop/runtime prerequisite blocked'}
+if($env:GITHUB_ACTIONS -ne 'true' -or $env:RUNNER_ENVIRONMENT -ne 'github-hosted' -or $env:GITHUB_REF -ne 'refs/heads/investigation/p0-runtime-smoke'){throw 'Wrong runtime environment'}
+Add-Type -Path (Join-Path $PSScriptRoot 'p0-guest-native.cs')
+$clock=[Diagnostics.Stopwatch]::StartNew();$cases=[Collections.Generic.List[object]]::new();$owned=[Collections.Generic.List[object]]::new()
+$shellBefore=[P0Guest]::ShellState();$shellKey=$shellBefore | ConvertTo-Json -Depth 4 -Compress
+$baseProcesses=@(Get-Process -Name explorer,Runner.Worker,Runner.Listener,pwsh -ErrorAction SilentlyContinue | Select-Object Id,ProcessName,StartTime)
+$ownerProcess=$null;$controller=$null;$fixture=$null;$fixtureWindow=[IntPtr]::Zero
+function Record($name,$status,$detail){$cases.Add([ordered]@{case=$name;status=$status;seconds=[math]::Round($clock.Elapsed.TotalSeconds,2);detail=$detail});Write-Host "$name : $status : $detail"}
+function Track($p){$created=[P0Guest]::Identity($p.Id);if(!$created){throw 'Owned process identity unavailable'};$owned.Add([pscustomobject]@{pid=$p.Id;created=$created});return $created}
+function Wait-Until([scriptblock]$test,[int]$seconds=15){$end=[datetime]::UtcNow.AddSeconds($seconds);do{if(& $test){return $true};Start-Sleep -Milliseconds 150}while([datetime]::UtcNow -lt $end);return $false}
+function Message($h,$message){[UIntPtr]$answer=[UIntPtr]::Zero;$ok=[P0Guest]::SendMessageTimeoutW($h,$message,[IntPtr]::Zero,[IntPtr]::Zero,3,200,[ref]$answer);if($ok -eq [IntPtr]::Zero){throw 'Owned fixture message timed out'};return $answer.ToUInt64()}
+function Shell-Restored {return (([P0Guest]::ShellState() | ConvertTo-Json -Depth 4 -Compress) -eq $shellKey)}
+function Chord {if(![P0Guest]::Chord()){throw 'Chord delivery incomplete; no automatic retry'}}
+function Controller($p,$created,$tid,$hwnd,$ms){
+ $args=@('-NoProfile','-File',"$PSScriptRoot/p0-guest-worker.ps1",'-Mode','suspend','-Owner',$p.Id,'-Created',$created,'-Thread',$tid,'-Window',$hwnd,'-Milliseconds',$ms)
+ $child=Start-Process pwsh -ArgumentList $args -PassThru -WindowStyle Hidden;[void](Track $child);return $child
+}
+function Start-Bloom([bool]$dock){
+ if($ownerProcess -and !$ownerProcess.HasExited){throw 'Prior owner is still alive'}
+ if(Test-Path -LiteralPath $marker){throw 'Prior recovery marker remains; no reset/retry'}
+ $settings=@{'bloom-auto-update'='false';'bloom-weather-enabled'='false';'bloom-dock-enabled'=($dock.ToString().ToLowerInvariant());'bloom-dock-mode'='smart';'bloom-notch-mode'='fixed';'bloom-notch-displays'='primary';'bloom-dock-displays'='primary';'bloom-overlay-displays'='primary';'bloom-clipboard-monitoring-enabled'='false';'bloom-clipboard-remember-monitoring'='false';'bloom-clipboard-image-capture'='false';'bloom-launcher-usage-recording'='false'}
+ $settings | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $data 'settings.json') -Encoding utf8
+ $script:ownerProcess=Start-Process -FilePath $binary -PassThru -WindowStyle Hidden
+ $script:ownerCreated=Track $ownerProcess
+ $script:guardian=$null;$script:visible=@();$script:orderViolation=$false
+ $ready=Wait-Until {
+   if($ownerProcess.HasExited){return $false}
+   $children=@(Get-CimInstance Win32_Process -Filter "ParentProcessId=$($ownerProcess.Id) AND Name='bloom-next.exe'")
+   if($children.Count -eq 1){$script:guardian=Get-Process -Id $children[0].ProcessId -ErrorAction SilentlyContinue}
+   $readyLog=$false
+   if($guardian -and (Test-Path -LiteralPath $diag)){$readyLog=@(Get-Content -LiteralPath $diag -Tail 120 | Where-Object {$_ -match "pid=$($guardian.Id) watchdog_ready journal and parent identity validated"}).Count -gt 0}
+   $script:visible=@([P0Guest]::OwnedWindows([uint32]$ownerProcess.Id) | Where-Object visible)
+   if($visible.Count -gt 0 -and !$readyLog){$script:orderViolation=$true}
+   return $readyLog -and $visible.Count -gt 0
+ } 25
+ if(!$ready -or $orderViolation){throw 'Startup guardian/reveal ordering prerequisite failed'}
+ Record 'watchdog-before-owned-reveal' 'PASS' "owner=$($ownerProcess.Id) creation=$ownerCreated guardian=$($guardian.Id); observed ordering, not an atomic trace"
+ Record 'owned-visible-windows' 'PASS' (($visible | Select-Object hwnd,tid,cls,hung | ConvertTo-Json -Compress))
+ return $visible[0]
+}
+function Quit-Event {
+ $name="BloomNextEmergencyQuit-$($ownerProcess.Id)-$ownerCreated"
+ $event=[Threading.EventWaitHandle]::OpenExisting($name)
+ try{[void]$event.Set()}finally{$event.Dispose()}
+}
+function Confirm-Emergency($name){
+ if(!$guardian -or $guardian.HasExited){throw 'Guardian not alive; input not attempted'}
+ if(![P0Guest]::SetForegroundWindow($fixtureWindow)){throw 'Owned fixture foreground prerequisite failed'}
+ Chord;Start-Sleep -Milliseconds 400
+ if($ownerProcess.HasExited){Record "$name-first-press" 'FAIL' 'Owner exited after only one press';throw 'Single press terminated owner'}
+ Record "$name-first-press" 'PASS' 'Owner remains alive'
+ Chord
+ $exited=Wait-Until {$ownerProcess.HasExited} 8
+ if(!$exited){Record $name 'FAIL' 'Confirmed chord did not exit owner';throw 'Emergency containment failed'}
+ $restored=Wait-Until {Shell-Restored} 12
+ $gone=@([P0Guest]::OwnedWindows([uint32]$ownerProcess.Id)).Count -eq 0
+ $cleared=!(Test-Path -LiteralPath $marker)
+ if(!$restored -or !$gone -or !$cleared){Record $name 'FAIL' "exit=$exited shell=$restored windowsGone=$gone journalCleared=$cleared";throw 'Post-exit recovery failed'}
+ Record $name 'PASS' 'Confirmed exact owner exit; owned Tauri windows gone; original shell state restored; journal absent'
+}
+try {
+ # The workflow token reads this repository artifact only; never emitted or saved.
+ $package=Join-Path $env:RUNNER_TEMP 'p0-verified-package';New-Item -ItemType Directory $package | Out-Null
+ $zip=Join-Path $package 'artifact.zip'
+ $headers=@{Authorization=('Bearer '+$env:GH_TOKEN);Accept='application/vnd.github+json'}
+ Invoke-WebRequest -Headers $headers -Uri 'https://api.github.com/repos/moustafaadv-crypto/Next-iceland/actions/artifacts/17716133819/zip' -OutFile $zip
+ if((Get-FileHash $zip).Hash -ne '438BD318822FC5F53563AE5DA73FFCA177A710D631D9CA1F5921CD86404471D4'){throw 'ZIP digest mismatch'}
+ [IO.Compression.ZipFile]::ExtractToDirectory($zip,(Join-Path $package 'files'))
+ $manifest=Get-Content (Join-Path $package 'files/manifest.json') -Raw | ConvertFrom-Json
+ $setup=Join-Path $package 'files/Bloom Next_3.10.1-next.9-p0a.1_x64-setup.exe'
+ if((Get-FileHash $setup).Hash -ne 'DA20C4D52A68C87FEC1D1D1BB70DD5400AAB9B5BF743B93B0DA06F8BBA87DAF0' -or $manifest.sourceCommit -ne '5b24825ad2df5b9ddb57e24fd2ce0e64b0fc5cd2' -or $manifest.version -ne '3.10.1-next.9-p0a.1' -or $manifest.identifier -ne 'com.bloomcustom.next' -or !$manifest.sourceClean){throw 'Installer provenance mismatch'}
+ Record 'artifact-provenance' 'PASS' 'Exact artifact, ZIP digest, installer digest and manifest commit/version verified'
+ $install=Start-Process -FilePath $setup -ArgumentList '/S' -PassThru -WindowStyle Hidden;[void](Track $install)
+ if(!$install.WaitForExit(45000) -or $install.ExitCode -ne 0){throw 'Guest installer failed or timed out'}
+ $binary=Join-Path $env:LOCALAPPDATA 'Bloom Next/bloom-next.exe'
+ if((Get-FileHash $binary).Hash -ne $manifest.executableSHA256){throw 'Installed payload differs from audited payload'}
+ $data=Join-Path $env:APPDATA 'com.bloomcustom.next';New-Item -ItemType Directory $data -Force | Out-Null
+ $marker=Join-Path $data 'taskbar_hidden.flag';$diag=Join-Path $env:LOCALAPPDATA 'com.bloomcustom.next/diagnostics.log'
+ # First prove chord routing and bounded suspension/resumption on a test-owned fixture.
+ $class='P0OwnedFixture-'+$env:GITHUB_RUN_ID
+ $fixture=Start-Process pwsh -ArgumentList @('-NoProfile','-File',"$PSScriptRoot/p0-guest-worker.ps1",'-Mode','fixture','-Class',$class) -PassThru -WindowStyle Hidden
+ $fixtureCreated=Track $fixture
+ if(!(Wait-Until {$script:fixtureWindow=[P0Guest]::FindWindowW($class,$null);return $fixtureWindow -ne [IntPtr]::Zero} 12)){throw 'Owned fixture unavailable'}
+ if(![P0Guest]::SetForegroundWindow($fixtureWindow)){throw 'Fixture cannot own input'}
+ Chord;Start-Sleep -Milliseconds 200
+ if((Message $fixtureWindow 0x8001) -ne 1){throw 'Real WM_HOTKEY delivery prerequisite failed'}
+ Record 'fixture-system-hotkey-delivery' 'PASS' 'One system chord delivered one WM_HOTKEY to test-owned registration'
+ [uint32]$fp=0;$ft=[P0Guest]::GetWindowThreadProcessId($fixtureWindow,[ref]$fp)
+ $controller=Controller $fixture $fixtureCreated $ft $fixtureWindow.ToInt64() 3000
+ $blocked=Wait-Until {![P0Guest]::Ping($fixtureWindow.ToInt64(),[uint32]$fixture.Id)} 6
+ if(!$controller.WaitForExit(6000) -or $controller.ExitCode -ne 0 -or !$blocked -or ![P0Guest]::Ping($fixtureWindow.ToInt64(),[uint32]$fixture.Id)){throw 'Fixture suspend/resume prerequisite failed'}
+ Record 'fixture-independent-suspend-resume' 'PASS' 'Blocked heartbeat observed; independent controller resumed its exact suspension'
+ # Collision: fixture still owns the emergency chord. Bloom must remain hidden.
+ $settings=@{'bloom-auto-update'='false';'bloom-weather-enabled'='false';'bloom-clipboard-monitoring-enabled'='false';'bloom-clipboard-remember-monitoring'='false';'bloom-dock-enabled'='true'}
+ $settings | ConvertTo-Json | Set-Content (Join-Path $data 'settings.json')
+ $ownerProcess=Start-Process $binary -PassThru -WindowStyle Hidden;$ownerCreated=Track $ownerProcess
+ $collisionVisible=$false;$collisionReady=$false
+ for($i=0;$i -lt 35;$i++){
+   if(@([P0Guest]::OwnedWindows([uint32]$ownerProcess.Id)|Where-Object visible).Count){$collisionVisible=$true}
+   if(Test-Path $diag){if(@(Get-Content $diag -Tail 80|Where-Object {$_ -match "pid=$($ownerProcess.Id) watchdog_readiness ready=true"}).Count){$collisionReady=$true}}
+   Start-Sleep -Milliseconds 150
+ }
+ if($collisionVisible -or $collisionReady -or !(Shell-Restored)){throw 'Shortcut collision failed closed visibility/shell check'}
+ Record 'startup-shortcut-collision' 'PASS' 'No observed owned reveal/readiness or shell change while chord held'
+ [void][P0Guest]::Cleanup($ownerProcess.Id,$ownerCreated);[void]$ownerProcess.WaitForExit(5000)
+ # No takeover occurred. Keep any valid original marker; explicit recovery must verify it.
+ if(Test-Path $marker){$recovery=Start-Process $binary -ArgumentList '--recover-desktop' -PassThru -WindowStyle Hidden;[void](Track $recovery);if(!$recovery.WaitForExit(10000) -or $recovery.ExitCode -ne 0){throw 'Collision cleanup recovery refused'}}
+ [void](Message $fixtureWindow 0x8002)
+ $window=Start-Bloom $true
+ if(![P0Guest]::Ping($window.hwnd,[uint32]$ownerProcess.Id)){throw 'Normal-quit UI heartbeat already blocked; path stopped'}
+ Quit-Event
+ if(!(Wait-Until {$ownerProcess.HasExited} 8) -or !(Wait-Until {Shell-Restored} 12)){throw 'Normal quit failed exit/restoration'}
+ Record 'normal-quit' 'PASS' 'Process-specific graceful event exited exact owner and restored original shell'
+ $window=Start-Bloom $false
+ if(!(Wait-Until {!(Test-Path $marker)} 10)){Record 'dock-disabled-authority' 'BLOCKED' 'Routine restoration did not clear marker';throw 'Authority lifetime precondition absent'}
+ Confirm-Emergency 'dock-disabled-authority'
+ $window=Start-Bloom $true
+ if(![P0Guest]::Ping($window.hwnd,[uint32]$ownerProcess.Id)){throw 'Intentional hang prerequisite: UI already blocked; no suspension attempted'}
+ $controller=Controller $ownerProcess $ownerCreated $window.tid $window.hwnd 10000
+ if(!(Wait-Until {![P0Guest]::Ping($window.hwnd,[uint32]$ownerProcess.Id)} 6)){throw "Owned UI suspension was not observed"}
+ Start-Sleep -Milliseconds 6000
+ if([P0Guest]::Ping($window.hwnd,[uint32]$ownerProcess.Id) -or ![P0Guest]::IsHungAppWindow([IntPtr]::new($window.hwnd))){throw 'Actual owned UI hang not established'}
+ Record 'actual-owned-ui-hang' 'PASS' "Blocked WM_NULL and Windows hang flag on owner=$($ownerProcess.Id) tid=$($window.tid)"
+ Confirm-Emergency 'hung-owner-containment'
+ [void]$controller.WaitForExit(5000)
+ Record 'graceful-cleanup-stall-authority' 'NOT RUN' 'No separate cleanup-stall injection; no production source changes'
+} catch {
+ Record 'harness-stop' 'BLOCKED' $_.Exception.Message
+} finally {
+ # Independent suspension controllers get time to execute their finally before cleanup.
+ if($controller -and !$controller.HasExited){[void]$controller.WaitForExit(12000)}
+ foreach($entry in $owned){if([P0Guest]::Identity($entry.pid) -eq $entry.created){[void][P0Guest]::Cleanup($entry.pid,$entry.created)}}
+ Start-Sleep -Seconds 3
+ $final=[P0Guest]::ShellState()
+ $survivors=@($baseProcesses|Where-Object {$_.ProcessName -in @('explorer','Runner.Worker','Runner.Listener','pwsh')}|ForEach-Object {$p=Get-Process -Id $_.Id -ErrorAction SilentlyContinue;[pscustomobject]@{pid=$_.Id;name=$_.ProcessName;sameIdentity=($p -and $p.StartTime -eq $_.StartTime)}})
+ foreach($name in @('fixture-system-hotkey-delivery','fixture-independent-suspend-resume','startup-shortcut-collision','normal-quit','dock-disabled-authority','actual-owned-ui-hang','hung-owner-containment','graceful-cleanup-stall-authority')) {
+   if(!@($cases | Where-Object {$_.case -eq $name}).Count){Record $name 'NOT RUN' 'Earlier prerequisite/path stopped; no retry'}
+ }
+ $report=[ordered]@{artifactId=17716133819;sourceCommit='5b24825ad2df5b9ddb57e24fd2ce0e64b0fc5cd2';elapsedSeconds=[math]::Round($clock.Elapsed.TotalSeconds,2);cases=$cases;originalShell=$shellBefore;finalShell=$final;shellRestored=(($final|ConvertTo-Json -Depth 4 -Compress) -eq $shellKey);infrastructureProcesses=$survivors;limitations='Windows Server 2022; one 1024x768 virtual display; synthetic chord input; no client/multi-monitor parity; no stability/root-cause acceptance'}
+ $json=$report|ConvertTo-Json -Depth 8;Write-Output $json
+ @('## P0 isolated runtime smoke','```json',$json,'```')|Add-Content $env:GITHUB_STEP_SUMMARY
+}
