@@ -99,10 +99,18 @@ pub fn schedule(app: &tauri::AppHandle, key: &'static str, task: impl FnOnce() +
     if crate::state::SHUTTING_DOWN.load(std::sync::atomic::Ordering::Relaxed) {
         return;
     }
-    let post = QUEUE
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .insert(key, Box::new(task));
+    let post = QUEUE.lock().unwrap_or_else(|e| e.into_inner()).insert(
+        key,
+        Box::new(move || {
+            let _stage = match key {
+                "main-appbar" => Some(crate::diagnostics::stage("main_appbar")),
+                "dock-appbar" => Some(crate::diagnostics::stage("dock_appbar")),
+                "takeover-rollback" => Some(crate::diagnostics::stage("takeover_rollback")),
+                _ => None,
+            };
+            task();
+        }),
+    );
     if post {
         post_ui(app.clone());
     }

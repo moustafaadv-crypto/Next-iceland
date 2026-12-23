@@ -1374,6 +1374,7 @@ fn packaged_exe_icon(path: &str) -> Option<String> {
 
 /// Command line of a process, via WMI. Used to identify PWAs hosted inside browser processes.
 fn process_command_line(pid: u32) -> Option<String> {
+    let _role = crate::diagnostics::stage("pwa_wmi");
     use serde::Deserialize;
     #[derive(Deserialize)]
     #[serde(rename_all = "PascalCase")]

@@ -1,4 +1,4 @@
-# next.6 targeted deadlock QA and emergency recovery
+# next.8 diagnostic test QA and emergency recovery
 
 Both incidents remain open. This test build does not establish native stability. Preserve settings/data and Bloom Custom.
 
@@ -10,7 +10,7 @@ Manual QA: verify installer/hash receipt, install only under operator approval, 
 
 ## Explicit emergency command — not executed by this task
 
-Use only the verified next.6 executable after the previous owner exits and with no legitimate Bloom owner active. Require the unmodified PID/creation-time journal from next.5 or later at `%APPDATA%\com.bloomcustom.next\taskbar_hidden.flag`, containing original state, monitor rectangles and owner identity.
+Use only a verified next.8 executable after the previous owner exits and with no legitimate Bloom owner active. Require the unmodified PID/creation-time journal from next.5 or later at `%APPDATA%\com.bloomcustom.next\taskbar_hidden.flag`, containing original state, monitor rectangles and owner identity. This task does not execute recovery or authorize installing/running the diagnostic build.
 
 ```powershell
 (Start-Process -FilePath "$env:LOCALAPPDATA\Bloom Next\bloom-next.exe" -ArgumentList '--recover-desktop' -Wait -PassThru -WindowStyle Hidden).ExitCode
@@ -21,6 +21,10 @@ This entry precedes Tauri/normal startup. It takes the exclusive shared recovery
 The watchdog cannot recover over a hung-but-live owner. Whole-tree termination can kill it too; explicit recovery then requires a surviving valid journal. No service, scheduled task or persistent recovery agent is installed.
 
 ## If another hang occurs — metadata only
+
+Next.8 contains P0.2 diagnostic-only source instrumentation; installed next.7 does not. Once separately approved for native use, the existing watchdog automatically requests one best-effort numeric WCT sample on each responsive-to-hung transition, for up to two actual owned window threads. No manual application/desktop action is required for capture. Preserve `%LOCALAPPDATA%\com.bloomcustom.next\hang-wct.log`, `operations.log`, their `.old` rotations and the existing `diagnostics.log` near the incident time; do not share settings, journals or unrelated files. Correlate `owner_pid`/`owner_start`/`ui_tid` with stage PID/TID and `op`/`observed_ms`; known background WMI roles are labelled independently. No window titles, object names or content are logged.
+
+The collection deadline is 250ms with 16 nodes/thread; denied/invalid/stale targets are not retried. Recovery never waits for capture. Windows cancellation/IO can outlast that budget on the one detached worker, which retains its reservation until cleanup. A `begin` without a result may therefore describe incomplete diagnostic cleanup, not an application root cause. Throttling, bounded queues, asynchronous writes and process exit can leave missing/reordered stage records. WCT alone cannot establish why a UI is hung or resolve all COM/driver/GPU waits. These diagnostics have not been exercised against a live hung installed application.
 
 During separately authorized native QA, leave the hung process in place long enough to inspect its wait chain. In Task Manager Details, identify the main and watchdog PIDs from diagnostics; use **Analyze wait chain** if available (Resource Monitor provides the equivalent inspection). Record UTC time, numeric process/thread IDs, wait relationships and any reported cycle. Take a second sample after a few seconds to distinguish a persistent cycle from a transient wait. Correlate these IDs/times with the bounded Bloom stage/hang diagnostics and note display count/DPI only.
 

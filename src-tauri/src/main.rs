@@ -19,6 +19,7 @@ mod desktop_recovery;
 mod diagnostics;
 mod dock_extras;
 mod frost;
+mod hang_capture;
 mod hotkey;
 mod hotkey_service;
 mod jack;

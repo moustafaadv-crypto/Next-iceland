@@ -70,33 +70,6 @@ pub fn init_taskbar_marker(app: &tauri::AppHandle) {
     }
 }
 
-// Inspect only Windows' hang flag for this Bloom PID; no titles or content.
-fn parent_has_hung_window(pid: u32) -> bool {
-    use windows::Win32::{
-        Foundation::{HWND, LPARAM},
-        UI::WindowsAndMessaging::{EnumWindows, GetWindowThreadProcessId, IsHungAppWindow},
-    };
-    struct Probe {
-        pid: u32,
-        hung: bool,
-    }
-    unsafe extern "system" fn probe(hwnd: HWND, data: LPARAM) -> windows::core::BOOL {
-        let probe = &mut *(data.0 as *mut Probe);
-        let mut owner = 0;
-        GetWindowThreadProcessId(hwnd, Some(&mut owner));
-        if owner == probe.pid && IsHungAppWindow(hwnd).as_bool() {
-            probe.hung = true;
-            return windows::core::BOOL(0);
-        }
-        windows::core::BOOL(1)
-    }
-    let mut status = Probe { pid, hung: false };
-    unsafe {
-        let _ = EnumWindows(Some(probe), LPARAM(&mut status as *mut Probe as isize));
-    }
-    status.hung
-}
-
 pub fn run_taskbar_watchdog(parent_pid: u32, marker: PathBuf, ready: &str) {
     crate::diagnostics::initialize();
     crate::diagnostics::record("watchdog_started", &format!("target_pid={parent_pid}"));
@@ -116,16 +89,18 @@ pub fn run_taskbar_watchdog(parent_pid: u32, marker: PathBuf, ready: &str) {
         ) {
             Ok(parent) => {
                 let acknowledgement = read_recovery_journal(&marker).and_then(|journal| {
-                    crate::desktop_recovery::acknowledge(ready, parent, &journal, parent_pid)
+                    let started = validate_recovery_journal(&journal, parent_pid)?;
+                    crate::desktop_recovery::acknowledge(ready, parent, &journal, parent_pid)?;
+                    Ok::<u64, String>(started)
                 });
-                if acknowledgement.is_err() {
+                let Ok(owner_start) = acknowledgement else {
                     let _ = CloseHandle(parent);
                     crate::diagnostics::record(
                         "watchdog_initialization_failed",
                         "journal/owner/readiness verification failed",
                     );
                     return;
-                }
+                };
                 crate::diagnostics::record(
                     "watchdog_ready",
                     "journal and parent identity validated",
@@ -135,7 +110,8 @@ pub fn run_taskbar_watchdog(parent_pid: u32, marker: PathBuf, ready: &str) {
                     match WaitForSingleObject(parent, 1_000) {
                         WAIT_OBJECT_0 => break,
                         WAIT_TIMEOUT => {
-                            let hung = parent_has_hung_window(parent_pid);
+                            let windows = crate::hang_capture::hung_windows(parent_pid);
+                            let hung = windows.any();
                             if hung != was_hung {
                                 crate::diagnostics::record(
                                     if hung {
@@ -145,6 +121,9 @@ pub fn run_taskbar_watchdog(parent_pid: u32, marker: PathBuf, ready: &str) {
                                     },
                                     "Windows window hang flag changed; no recovery over live owner",
                                 );
+                                if hung {
+                                    crate::hang_capture::request(parent_pid, owner_start, windows);
+                                }
                                 was_hung = hung;
                             }
                         }

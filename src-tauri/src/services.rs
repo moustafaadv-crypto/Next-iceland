@@ -1293,6 +1293,7 @@ pub fn setup_system_worker(app_handle: AppHandle) -> Sender<SystemCommand> {
 
     let handle_brightness = app_handle.clone();
     std::thread::spawn(move || {
+        let _role = crate::diagnostics::stage("brightness_subscription");
         let com_lib = match COMLibrary::new() {
             Ok(lib) => lib,
             Err(_) => return,
@@ -2108,6 +2109,7 @@ pub fn setup_brightness_worker() {
     let (tx, rx) = channel::<u32>();
     let _ = BRIGHTNESS_SENDER.set(tx);
     std::thread::spawn(move || unsafe {
+        let _role = crate::diagnostics::stage("brightness_writer");
         // Direct WMI COM + DXVA2 implementation (zero child processes spawned).
         use windows::Win32::System::Com::{
             CoCreateInstance, CoInitializeEx, CoSetProxyBlanket, CoUninitialize, CLSCTX_ALL,

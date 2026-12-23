@@ -205,6 +205,7 @@ pub fn watch(window: &tauri::WebviewWindow) {
     }
 }
 fn watch_on_ui(window: &tauri::WebviewWindow) {
+    let _stage = crate::diagnostics::stage("activation_registration");
     if crate::state::SHUTTING_DOWN.load(std::sync::atomic::Ordering::Acquire) {
         return;
     }

@@ -84,6 +84,7 @@ impl Coordinator {
         );
     }
     fn effect(self: Arc<Self>, effect: Effect) {
+        let _stage = crate::diagnostics::stage("command_effect");
         // Never hold the model lock across WebView2 creation/destruction.
         let _operation = self.operations.lock().unwrap_or_else(|e| e.into_inner());
         match effect {
