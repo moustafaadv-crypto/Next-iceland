@@ -17,18 +17,26 @@ function Controller($p,$created,$tid,$hwnd,$ms){
  $args=@('-NoProfile','-File',"$PSScriptRoot/p0-guest-worker.ps1",'-Mode','suspend','-Owner',$p.Id,'-Created',$created,'-Thread',$tid,'-Window',$hwnd,'-Milliseconds',$ms)
  $child=Start-Process pwsh -ArgumentList $args -PassThru -WindowStyle Hidden;[void](Track $child);return $child
 }
+# Bounded wait on kernel process signals, never a delay or relaunch retry.
+function Confirm-PriorSessionEnded {
+ if(!$ownerProcess){return}
+ if(![P0Guest]::WaitEnded($ownerProcess.Id,$ownerCreated,10000)){throw 'Prior owner process did not end within 10s'}
+ if($guardian -and ![P0Guest]::WaitEnded($guardian.Id,$guardianCreated,10000)){throw 'Prior guardian process did not end within 10s'}
+ Record 'prior-session-ended' 'PASS' "owner=$($ownerProcess.Id) guardian=$(if($guardian){$guardian.Id}else{'none'}); process objects signalled or gone"
+}
 function Start-Bloom([bool]$dock){
  if($ownerProcess -and !$ownerProcess.HasExited){throw 'Prior owner is still alive'}
+ Confirm-PriorSessionEnded
  if(Test-Path -LiteralPath $marker){throw 'Prior recovery marker remains; no reset/retry'}
  $settings=@{'bloom-auto-update'='false';'bloom-weather-enabled'='false';'bloom-dock-enabled'=($dock.ToString().ToLowerInvariant());'bloom-dock-mode'='smart';'bloom-notch-mode'='fixed';'bloom-notch-displays'='primary';'bloom-dock-displays'='primary';'bloom-overlay-displays'='primary';'bloom-clipboard-monitoring-enabled'='false';'bloom-clipboard-remember-monitoring'='false';'bloom-clipboard-image-capture'='false';'bloom-launcher-usage-recording'='false'}
  $settings | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $data 'settings.json') -Encoding utf8
  $script:ownerProcess=Start-Process -FilePath $binary -PassThru -WindowStyle Hidden
  $script:ownerCreated=Track $ownerProcess
- $script:guardian=$null;$script:visible=@();$script:orderViolation=$false
+ $script:guardian=$null;$script:guardianCreated=0;$script:visible=@();$script:orderViolation=$false
  $ready=Wait-Until {
    if($ownerProcess.HasExited){return $false}
    $children=@(Get-CimInstance Win32_Process -Filter "ParentProcessId=$($ownerProcess.Id) AND Name='bloom-next.exe'")
-   if($children.Count -eq 1){$script:guardian=Get-Process -Id $children[0].ProcessId -ErrorAction SilentlyContinue}
+   if($children.Count -eq 1){$script:guardian=Get-Process -Id $children[0].ProcessId -ErrorAction SilentlyContinue;if($guardian){$script:guardianCreated=[P0Guest]::Identity($guardian.Id)}}
    $readyLog=$false
    if($guardian -and (Test-Path -LiteralPath $diag)){$readyLog=@(Get-Content -LiteralPath $diag -Tail 120 | Where-Object {$_ -match "pid=$($guardian.Id) watchdog_ready journal and parent identity validated"}).Count -gt 0}
    $script:visible=@([P0Guest]::OwnedWindows([uint32]$ownerProcess.Id) | Where-Object visible)
@@ -155,7 +163,7 @@ try {
  foreach($name in @('fixture-system-hotkey-delivery','fixture-independent-suspend-resume','startup-shortcut-collision','normal-quit','dock-disabled-authority','actual-owned-ui-hang','hung-owner-containment','graceful-cleanup-stall-authority')) {
    if(!@($cases | Where-Object {$_.case -eq $name}).Count){Record $name 'NOT RUN' 'Earlier prerequisite/path stopped; no retry'}
  }
- $report=[ordered]@{artifactId=17716133819;sourceCommit='5b24825ad2df5b9ddb57e24fd2ce0e64b0fc5cd2';elapsedSeconds=[math]::Round($clock.Elapsed.TotalSeconds,2);cases=$cases;originalShell=$shellBefore;finalShell=$final;shellRestored=(($final|ConvertTo-Json -Depth 4 -Compress) -eq $shellKey);infrastructureProcesses=$survivors;limitations='Windows Server 2022; one 1024x768 virtual display; synthetic chord input; no client/multi-monitor parity; no stability/root-cause acceptance'}
+ $report=[ordered]@{artifactId=17716133819;sourceCommit='5b24825ad2df5b9ddb57e24fd2ce0e64b0fc5cd2';elapsedSeconds=[math]::Round($clock.Elapsed.TotalSeconds,2);cases=$cases;originalShell=$shellBefore;finalShell=$final;shellRestored=(($final|ConvertTo-Json -Depth 4 -Compress) -eq $shellKey);infrastructureProcesses=$survivors;limitations='Windows Server 2022; one 1024x768 virtual display; synthetic chord input; no client/multi-monitor parity; no stability/root-cause acceptance; immediate relaunch during prior process teardown exits as a duplicate instance (run 51611692458) and is not exercised here'}
  $json=$report|ConvertTo-Json -Depth 8;Write-Output $json
  @('## P0 isolated runtime smoke','```json',$json,'```')|Add-Content $env:GITHUB_STEP_SUMMARY
 }

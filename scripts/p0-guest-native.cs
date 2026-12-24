@@ -57,6 +57,19 @@ public static class P0Guest {
    var h=OpenProcess(0x1000,false,pid); if(h==IntPtr.Zero)return 0;
    try {long c,e,k,u;return GetProcessTimes(h,out c,out e,out k,out u)?c:0;}finally{CloseHandle(h);}
  }
+ [DllImport("kernel32.dll",SetLastError=true,EntryPoint="OpenProcess")] static extern IntPtr OpenProcessChecked(uint access,bool inherit,int pid);
+ [DllImport("kernel32.dll",SetLastError=true)] static extern uint WaitForSingleObject(IntPtr handle,uint ms);
+ // An exit code can be visible before the process object is signalled. Only the
+ // signal (or an absent PID / different creation time) proves this process ended.
+ public static bool WaitEnded(int pid,long created,uint ms) {
+   if(created==0||ms>30000)throw new Exception("Prior process identity unavailable");
+   var h=OpenProcessChecked(0x101000,false,pid);
+   if(h==IntPtr.Zero){int error=Marshal.GetLastWin32Error();if(error==87)return true;throw new Exception("Prior process query failed win32="+error);}
+   try {long c,e,k,u;if(!GetProcessTimes(h,out c,out e,out k,out u))throw new Exception("Prior process times unavailable");
+     if(c!=created)return true;
+     uint result=WaitForSingleObject(h,ms);if(result==0)return true;if(result==258)return false;throw new Exception("Prior process wait failed");}
+   finally{CloseHandle(h);}
+ }
  public static bool Cleanup(int pid,long created) {
    var h=OpenProcess(0x101001,false,pid);if(h==IntPtr.Zero)return false;
    try {long c,e,k,u;if(!GetProcessTimes(h,out c,out e,out k,out u)||c!=created)return false;return TerminateProcess(h,89);}
