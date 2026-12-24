@@ -1,5 +1,5 @@
 $ErrorActionPreference = 'Stop'
-if ($env:GITHUB_REPOSITORY -cne 'moustafaadv-crypto/Next-iceland' -or $env:GITHUB_REF -cne 'refs/heads/investigation/p0-runtime-smoke') { throw 'Unexpected probe repository/ref.' }
+if ($env:GITHUB_REPOSITORY -cne 'moustafaadv-crypto/Next-iceland' -or $env:GITHUB_REF -cne 'refs/heads/investigation/p0-dock-disabled') { throw 'Unexpected probe repository/ref.' }
 Add-Type -TypeDefinition @'
 using System;
 using System.Text;
@@ -91,6 +91,6 @@ $result=[ordered]@{
 }
 $json=$result | ConvertTo-Json -Depth 7
 Write-Output $json
-@('## P0 environment preflight','```json',$json,'```','Desktop presence is not evidence of delivered physical keyboard input or safe hang containment. No Bloom application was built, installed or started.') | Add-Content $env:GITHUB_STEP_SUMMARY
+@('## P0 environment preflight','```json',$json,'```','Desktop presence is not evidence of delivered physical keyboard input or safe hang containment. Preflight phase only; the following authorized guest diagnostic installs/runs the exact verified artifact, without a build.') | Add-Content $env:GITHUB_STEP_SUMMARY
 
-. (Join-Path $PSScriptRoot "p0-guest-runtime.ps1")
+. (Join-Path $PSScriptRoot "p0-dock-diagnostic.ps1")

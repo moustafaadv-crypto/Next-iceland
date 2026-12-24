@@ -1,0 +1,28 @@
+name: P0 Dock-disabled targeted diagnostic
+on:
+  push:
+    branches: [investigation/p0-dock-disabled]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  diagnostic:
+    runs-on: windows-2022
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Existing guest preflight and one diagnostic sequence
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: ./scripts/p0-guest-preflight.ps1
+      - name: Preserve bounded sanitized evidence even if blocked
+        if: ${{ always() }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: P0-dock-disabled-${{ github.run_id }}
+          path: p0-diagnostic-result/result.json
+          if-no-files-found: warn
+          retention-days: 3

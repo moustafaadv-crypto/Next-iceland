@@ -25,6 +25,7 @@ public static class P0Guest {
  [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr hwnd,out uint pid);
  [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr hwnd);
  [DllImport("user32.dll")] public static extern bool IsHungAppWindow(IntPtr hwnd);
+ [DllImport("user32.dll",CharSet=CharSet.Unicode)] static extern int GetWindowTextW(IntPtr hwnd,StringBuilder text,int count);
  [DllImport("user32.dll",CharSet=CharSet.Unicode)] static extern int GetClassNameW(IntPtr hwnd,StringBuilder cls,int size);
  [DllImport("user32.dll",SetLastError=true)] public static extern IntPtr SendMessageTimeoutW(IntPtr h,uint m,IntPtr w,IntPtr l,uint flags,uint timeout,out UIntPtr result);
  [DllImport("user32.dll")] static extern bool EnumWindows(EnumProc proc,IntPtr data);
@@ -40,13 +41,14 @@ public static class P0Guest {
    var data=new Appbar();data.size=(uint)Marshal.SizeOf<Appbar>();data.hwnd=hwnd;
    return new Shell {rect=rect,visible=IsWindowVisible(hwnd),flags=SHAppBarMessage(4,ref data).ToUInt64()};
  }
- public sealed class Window { public long hwnd;public uint tid;public bool visible,hung;public string cls;}
+ public sealed class Window { public long hwnd;public uint tid;public bool visible,hung;public string cls,role;}
  public static Window[] OwnedWindows(uint owner) {
    var list=new List<Window>();
    EnumWindows((h,d)=>{uint pid;uint tid=GetWindowThreadProcessId(h,out pid);
      if(pid==owner && list.Count<16){var c=new StringBuilder(128);GetClassNameW(h,c,128);
        if(c.ToString().IndexOf("Tauri",StringComparison.OrdinalIgnoreCase)>=0)
-         list.Add(new Window{hwnd=h.ToInt64(),tid=tid,visible=IsWindowVisible(h),hung=IsHungAppWindow(h),cls=c.ToString()});}
+         {var title=new StringBuilder(128);GetWindowTextW(h,title,128);string role=title.ToString()=="Bloom Next"?"notch":title.ToString()=="Bloom Next Dock"?"dock":title.ToString()=="Overlay"?"overlay":"unknown-owned";
+         list.Add(new Window{hwnd=h.ToInt64(),tid=tid,visible=IsWindowVisible(h),hung=IsHungAppWindow(h),cls=c.ToString(),role=role});}}
      return true;},IntPtr.Zero); return list.ToArray();
  }
  public static bool Ping(long hwnd,uint owner) {
