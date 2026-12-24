@@ -6,6 +6,11 @@ using System.Runtime.InteropServices;
 using System.Threading;
 using System.Diagnostics;
 public static class P0Guest {
+ [DllImport("user32.dll")] static extern IntPtr GetProcessWindowStation();
+ [DllImport("user32.dll")] static extern IntPtr GetThreadDesktop(uint tid);
+ [DllImport("user32.dll",CharSet=CharSet.Unicode,SetLastError=true)] static extern bool GetUserObjectInformationW(IntPtr h,int index,StringBuilder name,uint bytes,out uint needed);
+ static string ObjectName(IntPtr h){uint n;var b=new StringBuilder(256);if(!GetUserObjectInformationW(h,2,b,512,out n))throw new Exception("stage=desktop-name win32="+Marshal.GetLastWin32Error());return b.ToString();}
+ public static bool FixtureMatches(long hwnd,uint pid,uint tid,string cls){uint p;uint t=GetWindowThreadProcessId(new IntPtr(hwnd),out p);var b=new StringBuilder(128);GetClassNameW(new IntPtr(hwnd),b,128);return p==pid && t==tid && b.ToString()==cls;}
  [DllImport("kernel32.dll")] static extern IntPtr GetModuleHandleW(string name);
  [DllImport("kernel32.dll")] public static extern IntPtr OpenThread(uint access,bool inherit,uint tid);
  [DllImport("kernel32.dll")] public static extern uint GetProcessIdOfThread(IntPtr thread);
@@ -79,23 +84,24 @@ public static class P0Guest {
      suspended=true;Thread.Sleep(ms);
    } finally {if(suspended)ResumeThread(h);CloseHandle(h);}
  }
- [DllImport("user32.dll")] static extern bool RegisterHotKey(IntPtr h,int id,uint mods,uint vk);
+ [DllImport("user32.dll",SetLastError=true)] static extern bool RegisterHotKey(IntPtr h,int id,uint mods,uint vk);
  [DllImport("user32.dll")] static extern bool UnregisterHotKey(IntPtr h,int id);
  delegate IntPtr WndProc(IntPtr h,uint m,IntPtr w,IntPtr l);
  [StructLayout(LayoutKind.Sequential,CharSet=CharSet.Unicode)] struct WC {
    public uint style;public IntPtr proc;public int clsExtra,wndExtra;public IntPtr instance,icon,cursor,background;
    public string menu,name;
  }
- [DllImport("user32.dll",CharSet=CharSet.Unicode)] static extern ushort RegisterClassW(ref WC cls);
- [DllImport("user32.dll",CharSet=CharSet.Unicode)] static extern IntPtr CreateWindowExW(uint ex,string cls,string title,uint style,int x,int y,int w,int h,IntPtr parent,IntPtr menu,IntPtr instance,IntPtr data);
+ [DllImport("user32.dll",CharSet=CharSet.Unicode,SetLastError=true)] static extern ushort RegisterClassW(ref WC cls);
+ [DllImport("user32.dll",CharSet=CharSet.Unicode,SetLastError=true)] static extern IntPtr CreateWindowExW(uint ex,string cls,string title,uint style,int x,int y,int w,int h,IntPtr parent,IntPtr menu,IntPtr instance,IntPtr data);
  [DllImport("user32.dll")] static extern bool DestroyWindow(IntPtr hwnd);
  [DllImport("user32.dll")] static extern void PostQuitMessage(int code);
- [DllImport("user32.dll")] static extern bool GetMessageW(out Msg msg,IntPtr hwnd,uint min,uint max);
+ [DllImport("user32.dll")] static extern int GetMessageW(out Msg msg,IntPtr hwnd,uint min,uint max);
  [DllImport("user32.dll")] static extern IntPtr DispatchMessageW(ref Msg msg);
  [DllImport("user32.dll",CharSet=CharSet.Unicode)] static extern IntPtr DefWindowProcW(IntPtr h,uint m,IntPtr w,IntPtr l);
  [StructLayout(LayoutKind.Sequential)] struct Msg {public IntPtr h;public uint m;public UIntPtr w;public IntPtr l;public uint time;public int x,y;public uint priv;}
  static WndProc callback;static int received;static bool registered;
- public static void Fixture(string name) {
+ public static void Fixture(string name,string ready) {
+   Console.WriteLine("stage=fixture-entry pid="+Process.GetCurrentProcess().Id);
    callback=(h,m,w,l)=>{
      if(m==0x312){received++;return IntPtr.Zero;}
      if(m==0x8001)return new IntPtr(received);
@@ -105,11 +111,17 @@ public static class P0Guest {
      return DefWindowProcW(h,m,w,l);
    };
    var wc=new WC{name=name,instance=GetModuleHandleW(null),proc=Marshal.GetFunctionPointerForDelegate(callback)};
-   if(RegisterClassW(ref wc)==0)throw new Exception("Fixture class failed");
+   if(RegisterClassW(ref wc)==0)throw new Exception("stage=RegisterClassW win32="+Marshal.GetLastWin32Error());
    var hwnd=CreateWindowExW(0,name,"Owned QA fixture",0x10CF0000,100,100,320,180,IntPtr.Zero,IntPtr.Zero,wc.instance,IntPtr.Zero);
-   if(hwnd==IntPtr.Zero)throw new Exception("Fixture window failed");
-   registered=RegisterHotKey(IntPtr.Zero,16974,0x4007,0x7A);if(!registered)throw new Exception("Fixture chord collision");
-   try {Msg msg;while(GetMessageW(out msg,IntPtr.Zero,0,0)){
+   if(hwnd==IntPtr.Zero)throw new Exception("stage=CreateWindowExW win32="+Marshal.GetLastWin32Error());
+   registered=RegisterHotKey(IntPtr.Zero,16974,0x4007,0x7A);if(!registered)throw new Exception("stage=RegisterHotKey win32="+Marshal.GetLastWin32Error());
+   uint owner;uint tid=GetWindowThreadProcessId(hwnd,out owner);
+   var c=new StringBuilder(128);GetClassNameW(hwnd,c,128);
+   string station=ObjectName(GetProcessWindowStation()),desktop=ObjectName(GetThreadDesktop(tid));
+   string json="{\"hwnd\":"+hwnd.ToInt64()+",\"pid\":"+owner+",\"tid\":"+tid+",\"created\":"+Identity((int)owner)+",\"session\":"+Process.GetCurrentProcess().SessionId+",\"station\":\""+station+"\",\"desktop\":\""+desktop+"\",\"class\":\""+c+"\",\"stage\":\"hotkey-registered\"}";
+   System.IO.File.WriteAllText(ready+".tmp",json);System.IO.File.Move(ready+".tmp",ready);
+   Console.WriteLine("stage=ready pid="+owner+" tid="+tid+" hwnd="+hwnd.ToInt64());
+   try {Msg msg;while(GetMessageW(out msg,IntPtr.Zero,0,0)>0){
      if(msg.m==0x312)received++;else DispatchMessageW(ref msg);
    }}finally{if(registered)UnregisterHotKey(IntPtr.Zero,16974);}
  }

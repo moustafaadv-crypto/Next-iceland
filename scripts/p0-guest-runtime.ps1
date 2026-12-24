@@ -80,9 +80,19 @@ try {
  $marker=Join-Path $data 'taskbar_hidden.flag';$diag=Join-Path $env:LOCALAPPDATA 'com.bloomcustom.next/diagnostics.log'
  # First prove chord routing and bounded suspension/resumption on a test-owned fixture.
  $class='P0OwnedFixture-'+$env:GITHUB_RUN_ID
- $fixture=Start-Process pwsh -ArgumentList @('-NoProfile','-File',"$PSScriptRoot/p0-guest-worker.ps1",'-Mode','fixture','-Class',$class) -PassThru -WindowStyle Hidden
+ $ready=Join-Path $env:RUNNER_TEMP 'p0-fixture-ready.json'
+ $fixtureOut=Join-Path $env:RUNNER_TEMP 'p0-fixture.stdout'
+ $fixtureErr=Join-Path $env:RUNNER_TEMP 'p0-fixture.stderr'
+ $workerArgs=@('-NoProfile','-File',"$PSScriptRoot/p0-guest-worker.ps1",'-Mode','fixture','-Class',$class,'-Ready',$ready)
+ $quoted=($workerArgs | ForEach-Object {'"'+([string]$_).Replace('"','\"')+'"'}) -join ' '
+
+ $fixture=Start-Process -FilePath (Get-Command pwsh).Source -ArgumentList $quoted -RedirectStandardOutput $fixtureOut -RedirectStandardError $fixtureErr -PassThru -WindowStyle Hidden
  $fixtureCreated=Track $fixture
- if(!(Wait-Until {$script:fixtureWindow=[P0Guest]::FindWindowW($class,$null);return $fixtureWindow -ne [IntPtr]::Zero} 12)){throw 'Owned fixture unavailable'}
+ if(!(Wait-Until {if($fixture.HasExited){throw ('Fixture exited: '+$fixture.ExitCode)};return Test-Path -LiteralPath $ready} 12)){throw 'Fixture ready handshake absent within original 12s deadline'}
+ $proof=Get-Content -LiteralPath $ready -Raw | ConvertFrom-Json
+ if($proof.pid -ne $fixture.Id -or $proof.created -ne $fixtureCreated -or [P0Guest]::Identity($fixture.Id) -ne $fixtureCreated -or $proof.session -ne $session -or $proof.station -cne 'WinSta0' -or $proof.desktop -cne 'Default' -or $proof.class -cne $class -or $proof.stage -cne 'hotkey-registered' -or ![P0Guest]::FixtureMatches($proof.hwnd,[uint32]$fixture.Id,$proof.tid,$class)){throw 'Fixture ready identity/session/window validation failed'}
+ $fixtureWindow=[IntPtr]::new([long]$proof.hwnd)
+ Record 'fixture-ready-handshake' 'PASS' ($proof|ConvertTo-Json -Compress)
  if(![P0Guest]::SetForegroundWindow($fixtureWindow)){throw 'Fixture cannot own input'}
  Chord;Start-Sleep -Milliseconds 200
  if((Message $fixtureWindow 0x8001) -ne 1){throw 'Real WM_HOTKEY delivery prerequisite failed'}
@@ -112,7 +122,7 @@ try {
  if(![P0Guest]::Ping($window.hwnd,[uint32]$ownerProcess.Id)){throw 'Normal-quit UI heartbeat already blocked; path stopped'}
  Quit-Event
  if(!(Wait-Until {$ownerProcess.HasExited} 8) -or !(Wait-Until {Shell-Restored} 12)){throw 'Normal quit failed exit/restoration'}
- Record 'normal-quit' 'PASS' 'Process-specific graceful event exited exact owner and restored original shell'
+ Record 'normal-quit' 'PASS' 'Named graceful-quit event (not tray UI) exited exact owner and restored original shell'
  $window=Start-Bloom $false
  if(!(Wait-Until {!(Test-Path $marker)} 10)){Record 'dock-disabled-authority' 'BLOCKED' 'Routine restoration did not clear marker';throw 'Authority lifetime precondition absent'}
  Confirm-Emergency 'dock-disabled-authority'
@@ -133,6 +143,13 @@ try {
  if($controller -and !$controller.HasExited){[void]$controller.WaitForExit(12000)}
  foreach($entry in $owned){if([P0Guest]::Identity($entry.pid) -eq $entry.created){[void][P0Guest]::Cleanup($entry.pid,$entry.created)}}
  Start-Sleep -Seconds 3
+ if($fixture){
+   $childLog=[ordered]@{pid=$fixture.Id;exited=$fixture.HasExited;exitCode=$(if($fixture.HasExited){$fixture.ExitCode}else{$null})}
+   foreach($item in @(@('stdout',$fixtureOut),@('stderr',$fixtureErr))){
+     if($item[1] -and (Test-Path -LiteralPath $item[1])){$reader=[IO.StreamReader]::new($item[1]);try{$buffer=[char[]]::new(4096);$n=$reader.Read($buffer,0,4096);$childLog[$item[0]]=[string]::new($buffer,0,$n)}finally{$reader.Dispose()}}
+   }
+   Record 'fixture-child-diagnostics' 'OBSERVED' ($childLog|ConvertTo-Json -Compress)
+ }
  $final=[P0Guest]::ShellState()
  $survivors=@($baseProcesses|Where-Object {$_.ProcessName -in @('explorer','Runner.Worker','Runner.Listener','pwsh')}|ForEach-Object {$p=Get-Process -Id $_.Id -ErrorAction SilentlyContinue;[pscustomobject]@{pid=$_.Id;name=$_.ProcessName;sameIdentity=($p -and $p.StartTime -eq $_.StartTime)}})
  foreach($name in @('fixture-system-hotkey-delivery','fixture-independent-suspend-resume','startup-shortcut-collision','normal-quit','dock-disabled-authority','actual-owned-ui-hang','hung-owner-containment','graceful-cleanup-stall-authority')) {
