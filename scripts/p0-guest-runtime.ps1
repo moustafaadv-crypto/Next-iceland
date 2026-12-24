@@ -24,11 +24,11 @@ function Confirm-PriorSessionEnded {
  if($guardian -and ![P0Guest]::WaitEnded($guardian.Id,$guardianCreated,10000)){throw 'Prior guardian process did not end within 10s'}
  Record 'prior-session-ended' 'PASS' "owner=$($ownerProcess.Id) guardian=$(if($guardian){$guardian.Id}else{'none'}); process objects signalled or gone"
 }
-function Start-Bloom([bool]$dock){
+function Start-Bloom([bool]$dock,[ValidateSet('fixed','smart')][string]$notch='fixed'){
  if($ownerProcess -and !$ownerProcess.HasExited){throw 'Prior owner is still alive'}
  Confirm-PriorSessionEnded
  if(Test-Path -LiteralPath $marker){throw 'Prior recovery marker remains; no reset/retry'}
- $settings=@{'bloom-auto-update'='false';'bloom-weather-enabled'='false';'bloom-dock-enabled'=($dock.ToString().ToLowerInvariant());'bloom-dock-mode'='smart';'bloom-notch-mode'='fixed';'bloom-notch-displays'='primary';'bloom-dock-displays'='primary';'bloom-overlay-displays'='primary';'bloom-clipboard-monitoring-enabled'='false';'bloom-clipboard-remember-monitoring'='false';'bloom-clipboard-image-capture'='false';'bloom-launcher-usage-recording'='false'}
+ $settings=@{'bloom-auto-update'='false';'bloom-weather-enabled'='false';'bloom-dock-enabled'=($dock.ToString().ToLowerInvariant());'bloom-dock-mode'='smart';'bloom-notch-mode'=$notch;'bloom-notch-displays'='primary';'bloom-dock-displays'='primary';'bloom-overlay-displays'='primary';'bloom-clipboard-monitoring-enabled'='false';'bloom-clipboard-remember-monitoring'='false';'bloom-clipboard-image-capture'='false';'bloom-launcher-usage-recording'='false'}
  $settings | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $data 'settings.json') -Encoding utf8
  $script:ownerProcess=Start-Process -FilePath $binary -PassThru -WindowStyle Hidden
  $script:ownerCreated=Track $ownerProcess
@@ -62,7 +62,9 @@ function Confirm-Emergency($name){
  Chord
  $exited=Wait-Until {$ownerProcess.HasExited} 8
  if(!$exited){Record $name 'FAIL' 'Confirmed chord did not exit owner';throw 'Emergency containment failed'}
- $restored=Wait-Until {Shell-Restored} 12
+ # The shell can already match while the guardian is still clearing the journal.
+ [void](Wait-Until {(Shell-Restored) -and !(Test-Path -LiteralPath $marker) -and @([P0Guest]::OwnedWindows([uint32]$ownerProcess.Id)).Count -eq 0} 12)
+ $restored=Shell-Restored
  $gone=@([P0Guest]::OwnedWindows([uint32]$ownerProcess.Id)).Count -eq 0
  $cleared=!(Test-Path -LiteralPath $marker)
  if(!$restored -or !$gone -or !$cleared){Record $name 'FAIL' "exit=$exited shell=$restored windowsGone=$gone journalCleared=$cleared";throw 'Post-exit recovery failed'}
@@ -131,9 +133,19 @@ try {
  Quit-Event
  if(!(Wait-Until {$ownerProcess.HasExited} 8) -or !(Wait-Until {Shell-Restored} 12)){throw 'Normal quit failed exit/restoration'}
  Record 'normal-quit' 'PASS' 'Named graceful-quit event (not tray UI) exited exact owner and restored original shell'
- $window=Start-Bloom $false
- if(!(Wait-Until {!(Test-Path $marker)} 10)){Record 'dock-disabled-authority' 'BLOCKED' 'Routine restoration did not clear marker';throw 'Authority lifetime precondition absent'}
- Confirm-Emergency 'dock-disabled-authority'
+ # Fixed Notch reserves work area, so production re-arms the journal with Dock off.
+ $window=Start-Bloom $false 'fixed'
+ $clearedEarly=Wait-Until {!(Test-Path -LiteralPath $marker)} 10
+ Record 'dock-disabled-fixed-notch-journal' 'OBSERVED' "absenceSampled=$clearedEarly presentBeforeInput=$(Test-Path -LiteralPath $marker)"
+ Confirm-Emergency 'dock-disabled-fixed-notch-authority'
+ # Smart Notch reserves nothing: authority must outlive the cleared journal.
+ $window=Start-Bloom $false 'smart'
+ if(Wait-Until {!(Test-Path -LiteralPath $marker)} 10){Confirm-Emergency 'dock-disabled-authority'}
+ else {
+  Record 'dock-disabled-authority' 'BLOCKED' 'Routine restoration did not clear marker; no emergency input attempted'
+  Quit-Event
+  if(!(Wait-Until {$ownerProcess.HasExited} 8) -or !(Wait-Until {Shell-Restored} 12)){throw 'Blocked authority case failed graceful exit/restoration'}
+ }
  $window=Start-Bloom $true
  if(![P0Guest]::Ping($window.hwnd,[uint32]$ownerProcess.Id)){throw 'Intentional hang prerequisite: UI already blocked; no suspension attempted'}
  $controller=Controller $ownerProcess $ownerCreated $window.tid $window.hwnd 10000
@@ -160,10 +172,12 @@ try {
  }
  $final=[P0Guest]::ShellState()
  $survivors=@($baseProcesses|Where-Object {$_.ProcessName -in @('explorer','Runner.Worker','Runner.Listener','pwsh')}|ForEach-Object {$p=Get-Process -Id $_.Id -ErrorAction SilentlyContinue;[pscustomobject]@{pid=$_.Id;name=$_.ProcessName;sameIdentity=($p -and $p.StartTime -eq $_.StartTime)}})
- foreach($name in @('fixture-system-hotkey-delivery','fixture-independent-suspend-resume','startup-shortcut-collision','normal-quit','dock-disabled-authority','actual-owned-ui-hang','hung-owner-containment','graceful-cleanup-stall-authority')) {
+ foreach($name in @('fixture-system-hotkey-delivery','fixture-independent-suspend-resume','startup-shortcut-collision','normal-quit','dock-disabled-fixed-notch-authority','dock-disabled-authority','actual-owned-ui-hang','hung-owner-containment','graceful-cleanup-stall-authority')) {
    if(!@($cases | Where-Object {$_.case -eq $name}).Count){Record $name 'NOT RUN' 'Earlier prerequisite/path stopped; no retry'}
  }
  $report=[ordered]@{artifactId=17716133819;sourceCommit='5b24825ad2df5b9ddb57e24fd2ce0e64b0fc5cd2';elapsedSeconds=[math]::Round($clock.Elapsed.TotalSeconds,2);cases=$cases;originalShell=$shellBefore;finalShell=$final;shellRestored=(($final|ConvertTo-Json -Depth 4 -Compress) -eq $shellKey);infrastructureProcesses=$survivors;limitations='Windows Server 2022; one 1024x768 virtual display; synthetic chord input; no client/multi-monitor parity; no stability/root-cause acceptance; immediate relaunch during prior process teardown exits as a duplicate instance (run 51611692458) and is not exercised here'}
  $json=$report|ConvertTo-Json -Depth 8;Write-Output $json
+ $resultDir=Join-Path $env:GITHUB_WORKSPACE 'p0-runtime-result';New-Item -ItemType Directory $resultDir -Force | Out-Null
+ $json|Set-Content -LiteralPath (Join-Path $resultDir 'result.json') -Encoding utf8
  @('## P0 isolated runtime smoke','```json',$json,'```')|Add-Content $env:GITHUB_STEP_SUMMARY
 }
