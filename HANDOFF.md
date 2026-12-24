@@ -1,5 +1,10 @@
 # Bloom Next — handoff
 
+## Isolated startup-exit diagnostic only
+
+- Branch `investigation/p0-startup-exit` from P0-A `5b24825`; version `3.10.1-next.9-startupdiag.1`. No ownership, return-code, guardian, quit, reveal or hover decision changes. Scoped opt-in `BLOOM_P0_STARTUP_TRACE` opens a guest-created diagnostic mapping and publishes at most 16 numeric records using atomics; no file/stderr logging, application lock, thread or wait. Invalid/unavailable mapping silently omits evidence.
+- Existing hosted validation/build gates precede one dependent guest diagnostic. Harness preserves immediate relaunch, tracks previous guardian independently, captures allowlisted stderr metadata and startup outcomes, and never opens named mutexes as an observer. No input/suspension. Summary serialization corrected. Original/other investigation branches and M7 preserved. No local compilation/runtime/tests; native acceptance and hang cause remain open. Stop on failed build or ambiguous evidence; no retry authorized.
+
 ## P0-A isolated hosted validation — experimental next.9-p0a.1
 
 - First hosted run `51453660953` on `0c37d47` failed only the activation component fixture: new `startup_show` IPC was correctly rejected by its old mock. Rust: 325 passed/2 ignored. Package job skipped. Narrow fixture correction validates empty arguments and overlay labels, models ready guardian without native activity, retains unknown-command/runtime-error rejection, and explicitly asserts gate use. Hosted verification required; no local tests/compilation.

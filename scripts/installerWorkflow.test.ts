@@ -5,7 +5,7 @@ const read = (path: string) => readFileSync(new URL(`../${path}`, import.meta.ur
 
 test("installer waits for validation on the approved branch with read-only permissions", () => {
   const workflow = Bun.YAML.parse(read(".github/workflows/bloom-next-windows-ci.yml")) as any;
-  expect(workflow.on.push.branches).toEqual(["ci/windows-foundation", "investigation/p0-recovery"]);
+  expect(workflow.on.push.branches).toEqual(["ci/windows-foundation", "investigation/p0-recovery", "investigation/p0-startup-exit"]);
   expect(Object.keys(workflow.on).sort()).toEqual(["push", "workflow_dispatch"]);
   expect(workflow.permissions).toEqual({ contents: "read" });
   expect(workflow.jobs.build.needs).toBe("validate");
@@ -14,6 +14,12 @@ test("installer waits for validation on the approved branch with read-only permi
   expect(workflow.jobs.validate.steps.some((step: any) => step.run?.includes("-Phase Validate -RequireCleanCheckout"))).toBe(true);
   expect(workflow.jobs.build.steps.some((step: any) => step.run === "./.github/ci/windows-installer.ps1")).toBe(true);
   for (const job of Object.values(workflow.jobs) as any[]) {
+    if (job.needs === "build") {
+      expect(job.permissions).toEqual({ contents: "read", actions: "read" });
+      expect(job["timeout-minutes"]).toBe(15);
+      expect(job.steps.some((step: any) => step.run === "./scripts/p0-guest-preflight.ps1")).toBe(true);
+      continue;
+    }
     const install = job.steps.find((step: any) => step.run?.includes("bun install"));
     expect(install.env.BUN_TMPDIR).toBe("${{ runner.temp }}/bloom-next-bun-tmp");
     expect(install.run).toContain("[IO.Path]::GetFullPath");

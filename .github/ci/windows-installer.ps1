@@ -58,7 +58,7 @@ try {
     # Building an installer is authorized on the disposable hosted CI runner only.
     if ($env:GITHUB_ACTIONS -ne 'true' -or $env:RUNNER_ENVIRONMENT -ne 'github-hosted' -or
         $env:GITHUB_REPOSITORY -cne 'moustafaadv-crypto/Next-iceland' -or
-        $env:GITHUB_REF -cnotin @('refs/heads/ci/windows-foundation', 'refs/heads/investigation/p0-recovery') -or
+        $env:GITHUB_REF -cnotin @('refs/heads/ci/windows-foundation', 'refs/heads/investigation/p0-recovery', 'refs/heads/investigation/p0-startup-exit') -or
         $env:BLOOM_VALIDATION_RESULT -ne 'success' -or $env:RUNNER_ARCH -ne 'X64' -or
         $env:OS -ne 'Windows_NT' -or ![Environment]::Is64BitProcess) {
         throw 'Use the approved GitHub-hosted Windows x64 branch workflow after validation succeeds.'

@@ -40,6 +40,7 @@ mod settings_window;
 mod shelf;
 mod shelf_preview;
 mod startup_gate;
+mod startup_trace;
 mod state;
 mod tray;
 mod types;
@@ -125,8 +126,12 @@ fn main() {
     let ownership = runtime_identity::acquire();
     let _ownership = match ownership {
         Ok(Some(guard)) => guard,
-        Ok(None) => return,
+        Ok(None) => {
+            startup_trace::emit(startup_trace::Outcome::ReturnDuplicate, 0);
+            return;
+        }
         Err(message) => {
+            startup_trace::emit(startup_trace::Outcome::ReturnAcquireError, 0);
             eprintln!("{message}");
             unsafe {
                 use windows::Win32::UI::WindowsAndMessaging::{

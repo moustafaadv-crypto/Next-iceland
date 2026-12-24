@@ -4,7 +4,7 @@ on:
   # Bootstrap on an explicitly approved test-branch push. workflow_dispatch
   # alone cannot bootstrap a workflow absent from the default branch.
   push:
-    branches: [ci/windows-foundation, investigation/p0-recovery]
+    branches: [ci/windows-foundation, investigation/p0-recovery, investigation/p0-startup-exit]
   workflow_dispatch:
     inputs:
       confirm_test_run:
@@ -42,7 +42,7 @@ jobs:
           CONFIRM_TEST_RUN: ${{ inputs.confirm_test_run }}
         run: |
           if ($env:GITHUB_REPOSITORY -cne 'moustafaadv-crypto/Next-iceland') { throw 'Wrong repository.' }
-          if ($env:GITHUB_REF -cnotin @('refs/heads/ci/windows-foundation', 'refs/heads/investigation/p0-recovery')) { throw 'Select an approved isolated test branch.' }
+          if ($env:GITHUB_REF -cnotin @('refs/heads/ci/windows-foundation', 'refs/heads/investigation/p0-recovery', 'refs/heads/investigation/p0-startup-exit')) { throw 'Select an approved isolated test branch.' }
           if ($env:GITHUB_EVENT_NAME -eq 'workflow_dispatch' -and $env:CONFIRM_TEST_RUN -ne 'true') { throw 'Explicit test-run confirmation required.' }
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -164,3 +164,29 @@ jobs:
           path: logs/windows-ci/installer/package/*
           if-no-files-found: error
           retention-days: 7
+
+  startup-diagnostic:
+    if: github.ref == 'refs/heads/investigation/p0-startup-exit'
+    needs: build
+    permissions:
+      contents: read
+      actions: read
+    runs-on: windows-2022
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: One startup-exit diagnostic using this exact built artifact
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: ./scripts/p0-guest-preflight.ps1
+      - name: Preserve sanitized bounded evidence
+        if: ${{ always() }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: P0-startup-exit-${{ github.run_id }}
+          path: p0-diagnostic-result/result.json
+          if-no-files-found: warn
+          retention-days: 3

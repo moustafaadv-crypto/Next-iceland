@@ -32,6 +32,9 @@ fn create_mutex(name: &str) -> Result<(OwnedHandle, bool), String> {
         let result = CreateMutexW(None, false, PCWSTR(name.as_ptr()));
         (result, GetLastError())
     };
+    if result.is_err() {
+        crate::startup_trace::emit(crate::startup_trace::Outcome::MutexCreateFailed, error.0);
+    }
     let handle =
         result.map_err(|error| format!("Could not reserve the desktop for Bloom Next: {error}"))?;
     Ok((owned(handle), error == ERROR_ALREADY_EXISTS))
@@ -40,6 +43,7 @@ fn create_mutex(name: &str) -> Result<(OwnedHandle, bool), String> {
 fn claim_named_mutex(name: &str) -> Result<OwnedHandle, String> {
     let (handle, exists) = create_mutex(name)?;
     if exists {
+        crate::startup_trace::emit(crate::startup_trace::Outcome::DesktopExists, 0);
         return Err("Another Bloom version is already running. Quit it from its tray menu before starting Bloom Next. Your current version has not been changed.".into());
     }
     Ok(handle)
@@ -53,14 +57,21 @@ struct Ownership {
 
 impl Ownership {
     fn acquire(instance: &str, event: &str, desktop: &str) -> Result<Option<Self>, String> {
+        crate::startup_trace::emit(crate::startup_trace::Outcome::AcquireBegin, 0);
         let (instance, exists) = create_mutex(instance)?;
         if exists {
+            crate::startup_trace::emit(crate::startup_trace::Outcome::InstanceExists, 0);
             let event = wide(event);
             // Preserve Next's second-instance settings signal. Failure to signal
             // never permits the rejected process to continue starting services.
-            if let Ok(event) =
-                unsafe { OpenEventW(EVENT_MODIFY_STATE, false, PCWSTR(event.as_ptr())) }
-            {
+            let opened = unsafe { OpenEventW(EVENT_MODIFY_STATE, false, PCWSTR(event.as_ptr())) };
+            if let Err(ref error) = opened {
+                crate::startup_trace::emit(
+                    crate::startup_trace::Outcome::EventOpenFailed,
+                    (error.code().0 as u32) & 0xffff,
+                );
+            }
+            if let Ok(event) = opened {
                 let event = owned(event);
                 unsafe {
                     let _ = SetEvent(HANDLE(event.as_raw_handle()));
@@ -71,10 +82,18 @@ impl Ownership {
 
         let event = wide(event);
         let event = owned(
-            unsafe { CreateEventW(None, false, false, PCWSTR(event.as_ptr())) }
-                .map_err(|error| format!("Could not create the Next settings event: {error}"))?,
+            unsafe { CreateEventW(None, false, false, PCWSTR(event.as_ptr())) }.map_err(
+                |error| {
+                    crate::startup_trace::emit(
+                        crate::startup_trace::Outcome::EventCreateFailed,
+                        (error.code().0 as u32) & 0xffff,
+                    );
+                    format!("Could not create the Next settings event: {error}")
+                },
+            )?,
         );
         let desktop = claim_named_mutex(desktop)?;
+        crate::startup_trace::emit(crate::startup_trace::Outcome::Acquired, 0);
         // Locals are RAII-owned: every failure above closes earlier acquisitions.
         Ok(Some(Self {
             event: Some(event),
