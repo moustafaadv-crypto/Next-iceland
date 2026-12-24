@@ -20,7 +20,7 @@ function Observe($phase,$p,$created){
  $ids=@($p.Id)+@($children|ForEach-Object pid)
  if(Test-Path -LiteralPath $diag){
    foreach($line in (Get-Content -LiteralPath $diag -Tail 160)){
-     if($line -match '^(\d+\.\d+) pid=(\d+) (watchdog_ready|watchdog_started|watchdog_spawned|watchdog_readiness|watchdog_initialization_failed|watchdog_readiness_failed|startup_complete|takeover_rollback|recovery_complete|recovery_begin|watchdog_recovery_deferred) (.*)$' -and [int]$Matches[2] -in $ids){
+     if($line -match '^(\d+\.\d+) pid=(\d+) (watchdog_ready|watchdog_started|watchdog_spawned|watchdog_readiness|watchdog_initialization_failed|watchdog_readiness_failed|startup_complete|startup_rollback|takeover_rollback|recovery_complete|recovery_begin|watchdog_recovery_deferred) (.*)$' -and [int]$Matches[2] -in $ids){
        $detail=$Matches[4]
        $events += [pscustomobject]@{wall=$Matches[1];pid=[int]$Matches[2];event=$Matches[3];readyTrue=($detail -match '^ready=true');readyFalse=($detail -match '^ready=false');reason=$(if($detail -match 'journal'){ 'journal-related' }elseif($detail -match 'timed out|exited|cancelled'){'timeout-exit-or-cancel'}elseif($detail -match 'already exists'){'event-collision'}elseif($detail -match 'chord'){'chord-unavailable'}else{'allowlisted-stage'})}
      }
@@ -90,7 +90,7 @@ try{
 finally{
  if($binary){foreach($entry in $owned){if([P0Guest]::Identity($entry.pid) -eq $entry.created){[void][P0Guest]::Cleanup($entry.pid,$entry.created)}};Start-Sleep -Seconds 3}
  $stderrMetadata=@()
- foreach($item in $traces){if(Test-Path $item.stderr){$reader=[IO.StreamReader]::new($item.stderr);try{$buf=[char[]]::new(4096);$n=$reader.Read($buf,0,4096);$text=[string]::new($buf,0,$n);$stderrMetadata += [pscustomobject]@{pid=$item.pid;present=($n -gt 0);ownershipConflictMessage=($text -match '^Another Bloom version is already running');otherTextOmitted=($n -gt 0 -and $text -notmatch '^Another Bloom version is already running')}}finally{$reader.Dispose()}};$item.view.Dispose();$item.map.Dispose()}
+ foreach($item in $traces){if(Test-Path $item.stderr){$reader=[IO.StreamReader]::new($item.stderr);try{$buf=[char[]]::new(4096);$n=$reader.Read($buf,0,4096);$text=[string]::new($buf,0,$n);$stderrMetadata += [pscustomobject]@{pid=$item.pid;present=($n -gt 0);ownershipConflictMessage=($text -match '^Another Bloom version is already running');startupFailedMessage=($text -match '(?m)^Bloom Next startup failed:');otherTextOmitted=($n -gt 0 -and $text -notmatch '(?m)^(Another Bloom version is already running|Bloom Next startup failed:)')}}finally{$reader.Dispose()}};$item.view.Dispose();$item.map.Dispose()}
  $final=if($shellBefore){[P0Guest]::ShellState()}else{$null}
  $report=[ordered]@{artifactId=$artifact[0].id;productCommit=$env:GITHUB_SHA;harnessCommit=$env:GITHUB_SHA;elapsedSeconds=$clock.Elapsed.TotalSeconds;cases=$cases;stderrMetadata=$stderrMetadata;traceCodes=@{instance_exists=1;desktop_exists=2;mutex_create_failed=3;event_create_failed=4;event_open_failed=5;acquired=6;return_duplicate=7;return_acquire_error=8;acquire_begin=9};originalShell=$shellBefore;finalShell=$final;shellRestored=($shellBefore -and (($final|ConvertTo-Json -Depth 4 -Compress) -eq $shellKey));samples=$rows;limits='Windows Server, single virtual display; 25s per startup; sampled metadata only; no emergency input or suspension; no atomic ordering or stability claim'}
  $report|ConvertTo-Json -Depth 12|Set-Content (Join-Path $out 'result.json') -Encoding utf8

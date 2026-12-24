@@ -38,7 +38,11 @@ test("ownership rejection returns before console handlers, workers and Tauri", (
 	const consoleHandler = main.indexOf("SetConsoleCtrlHandler(");
 	assert.ok(gate >= 0 && consoleHandler > gate);
 	const rejection = main.slice(gate, consoleHandler);
-	assert.match(rejection, /Ok\(None\) => return/);
+	// Only the reviewed non-blocking trace may precede the unconditional return.
+	assert.match(
+		rejection,
+		/Ok\(None\) => \{\s*startup_trace::emit\(startup_trace::Outcome::ReturnDuplicate, 0\);\s*return;\s*\}/
+	);
 	assert.match(rejection, /Err\(message\) => \{[\s\S]*?return;/);
 	for (const service of ["diagnostics::initialize()", "setup_brightness_worker()", "tauri::Builder::default()"])
 		assert.ok(main.indexOf(service) > consoleHandler, `${service} must follow ownership`);
