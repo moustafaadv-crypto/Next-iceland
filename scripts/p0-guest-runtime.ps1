@@ -24,11 +24,11 @@ function Confirm-PriorSessionEnded {
  if($guardian -and ![P0Guest]::WaitEnded($guardian.Id,$guardianCreated,10000)){throw 'Prior guardian process did not end within 10s'}
  Record 'prior-session-ended' 'PASS' "owner=$($ownerProcess.Id) guardian=$(if($guardian){$guardian.Id}else{'none'}); process objects signalled or gone"
 }
-function Start-Bloom([bool]$dock,[ValidateSet('fixed','smart')][string]$notch='fixed'){
+function Start-Bloom([bool]$dock,[ValidateSet('fixed','smart')][string]$notch='fixed',[ValidateSet('fixed','smart')][string]$dockMode='smart'){
  if($ownerProcess -and !$ownerProcess.HasExited){throw 'Prior owner is still alive'}
  Confirm-PriorSessionEnded
  if(Test-Path -LiteralPath $marker){throw 'Prior recovery marker remains; no reset/retry'}
- $settings=@{'bloom-auto-update'='false';'bloom-weather-enabled'='false';'bloom-dock-enabled'=($dock.ToString().ToLowerInvariant());'bloom-dock-mode'='smart';'bloom-notch-mode'=$notch;'bloom-notch-displays'='primary';'bloom-dock-displays'='primary';'bloom-overlay-displays'='primary';'bloom-clipboard-monitoring-enabled'='false';'bloom-clipboard-remember-monitoring'='false';'bloom-clipboard-image-capture'='false';'bloom-launcher-usage-recording'='false'}
+ $settings=@{'bloom-auto-update'='false';'bloom-weather-enabled'='false';'bloom-dock-enabled'=($dock.ToString().ToLowerInvariant());'bloom-dock-mode'=$dockMode;'bloom-notch-mode'=$notch;'bloom-notch-displays'='primary';'bloom-dock-displays'='primary';'bloom-overlay-displays'='primary';'bloom-clipboard-monitoring-enabled'='false';'bloom-clipboard-remember-monitoring'='false';'bloom-clipboard-image-capture'='false';'bloom-launcher-usage-recording'='false'}
  $settings | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $data 'settings.json') -Encoding utf8
  $script:ownerProcess=Start-Process -FilePath $binary -PassThru -WindowStyle Hidden
  $script:ownerCreated=Track $ownerProcess
@@ -70,7 +70,30 @@ function Confirm-Emergency($name){
  if(!$restored -or !$gone -or !$cleared){Record $name 'FAIL' "exit=$exited shell=$restored windowsGone=$gone journalCleared=$cleared";throw 'Post-exit recovery failed'}
  Record $name 'PASS' 'Confirmed exact owner exit; owned Tauri windows gone; original shell state restored; journal absent'
 }
+# Natural Dock hover only: no suspension, no injected stall, one attempt.
+function Observe-Dock($name,[bool]$hover,[int]$ms){
+ $dockWindow=[P0Guest]::DockWindow([uint32]$ownerProcess.Id)
+ if(!$dockWindow){throw 'Dock window unavailable'}
+ $run=[P0Guest]::Observe($dockWindow.hwnd,[uint32]$ownerProcess.Id,$ownerCreated,$hover,$ms,7000)
+ $flag=[P0Guest]::IsHungAppWindow([IntPtr]::new($dockWindow.hwnd))
+ $detail=[ordered]@{tid=$dockWindow.tid;windowsHangFlag=$flag;elapsedMs=$run.elapsedMs;moves=$run.moves;interactiveSamples=$run.interactiveSamples;interactiveFlips=$run.interactiveFlips;recoveredStalls=$run.recoveredStalls;maxStallMs=$run.maxStallMs;blockedAtMs=$run.blockedAtMs}|ConvertTo-Json -Compress
+ $status=if($run.ownerExited){'OWNER EXITED'}elseif($run.blocked){'HANG'}elseif($hover -and $run.interactiveSamples -lt 100){'NOT EXERCISED'}else{'NO HANG'}
+ Record $name $status $detail
+ return $status
+}
+function Run-HoverScenario {
+ $window=Start-Bloom $true 'fixed' 'fixed'
+ if(!(Wait-Until {$null -ne [P0Guest]::DockWindow([uint32]$ownerProcess.Id)} 15)){throw 'Dock window did not become visible'}
+ Start-Sleep -Seconds 5
+ $status=Observe-Dock 'dock-idle-control' $false 45000
+ if($status -eq 'NO HANG'){$status=Observe-Dock 'dock-hover-workload' $true 240000}
+ if($status -eq 'HANG'){Confirm-Emergency 'natural-hang-containment';return}
+ if($status -eq 'OWNER EXITED'){throw 'Owner exited during workload'}
+ Quit-Event
+ if(!(Wait-Until {$ownerProcess.HasExited} 8) -or !(Wait-Until {Shell-Restored} 12)){throw 'Hover scenario failed graceful exit/restoration'}
+}
 try {
+ if($env:P0_SCENARIO -cnotin @('hover','emergency')){throw 'Unknown scenario'}
  # The workflow token reads this repository artifact only; never emitted or saved.
  $package=Join-Path $env:RUNNER_TEMP 'p0-verified-package';New-Item -ItemType Directory $package | Out-Null
  $zip=Join-Path $package 'artifact.zip'
@@ -112,6 +135,8 @@ try {
  $blocked=Wait-Until {![P0Guest]::Ping($fixtureWindow.ToInt64(),[uint32]$fixture.Id)} 6
  if(!$controller.WaitForExit(6000) -or $controller.ExitCode -ne 0 -or !$blocked -or ![P0Guest]::Ping($fixtureWindow.ToInt64(),[uint32]$fixture.Id)){throw 'Fixture suspend/resume prerequisite failed'}
  Record 'fixture-independent-suspend-resume' 'PASS' 'Blocked heartbeat observed; independent controller resumed its exact suspension'
+ if($env:P0_SCENARIO -ceq 'hover'){[void](Message $fixtureWindow 0x8002);Run-HoverScenario}
+ else {
  # Collision: fixture still owns the emergency chord. Bloom must remain hidden.
  $settings=@{'bloom-auto-update'='false';'bloom-weather-enabled'='false';'bloom-clipboard-monitoring-enabled'='false';'bloom-clipboard-remember-monitoring'='false';'bloom-dock-enabled'='true'}
  $settings | ConvertTo-Json | Set-Content (Join-Path $data 'settings.json')
@@ -156,6 +181,7 @@ try {
  Confirm-Emergency 'hung-owner-containment'
  [void]$controller.WaitForExit(5000)
  Record 'graceful-cleanup-stall-authority' 'NOT RUN' 'No separate cleanup-stall injection; no production source changes'
+ }
 } catch {
  Record 'harness-stop' 'BLOCKED' $_.Exception.Message
 } finally {
@@ -172,10 +198,11 @@ try {
  }
  $final=[P0Guest]::ShellState()
  $survivors=@($baseProcesses|Where-Object {$_.ProcessName -in @('explorer','Runner.Worker','Runner.Listener','pwsh')}|ForEach-Object {$p=Get-Process -Id $_.Id -ErrorAction SilentlyContinue;[pscustomobject]@{pid=$_.Id;name=$_.ProcessName;sameIdentity=($p -and $p.StartTime -eq $_.StartTime)}})
- foreach($name in @('fixture-system-hotkey-delivery','fixture-independent-suspend-resume','startup-shortcut-collision','normal-quit','dock-disabled-fixed-notch-authority','dock-disabled-authority','actual-owned-ui-hang','hung-owner-containment','graceful-cleanup-stall-authority')) {
-   if(!@($cases | Where-Object {$_.case -eq $name}).Count){Record $name 'NOT RUN' 'Earlier prerequisite/path stopped; no retry'}
+ $expected=if($env:P0_SCENARIO -ceq 'hover'){@('dock-idle-control','dock-hover-workload','natural-hang-containment')}else{@('fixture-system-hotkey-delivery','fixture-independent-suspend-resume','startup-shortcut-collision','normal-quit','dock-disabled-fixed-notch-authority','dock-disabled-authority','actual-owned-ui-hang','hung-owner-containment','graceful-cleanup-stall-authority')}
+ foreach($name in $expected) {
+   if(!@($cases | Where-Object {$_.case -eq $name}).Count){Record $name 'NOT RUN' 'Not reached on this path; no retry'}
  }
- $report=[ordered]@{artifactId=17716133819;sourceCommit='5b24825ad2df5b9ddb57e24fd2ce0e64b0fc5cd2';elapsedSeconds=[math]::Round($clock.Elapsed.TotalSeconds,2);cases=$cases;originalShell=$shellBefore;finalShell=$final;shellRestored=(($final|ConvertTo-Json -Depth 4 -Compress) -eq $shellKey);infrastructureProcesses=$survivors;limitations='Windows Server 2022; one 1024x768 virtual display; synthetic chord input; no client/multi-monitor parity; no stability/root-cause acceptance; immediate relaunch during prior process teardown exits as a duplicate instance (run 51611692458) and is not exercised here'}
+ $report=[ordered]@{scenario=$env:P0_SCENARIO;artifactId=17716133819;sourceCommit='5b24825ad2df5b9ddb57e24fd2ce0e64b0fc5cd2';elapsedSeconds=[math]::Round($clock.Elapsed.TotalSeconds,2);cases=$cases;originalShell=$shellBefore;finalShell=$final;shellRestored=(($final|ConvertTo-Json -Depth 4 -Compress) -eq $shellKey);infrastructureProcesses=$survivors;limitations='Windows Server 2022; one 1024x768 virtual display; synthetic chord input; no client/multi-monitor parity; no stability/root-cause acceptance; immediate relaunch during prior process teardown exits as a duplicate instance (run 51611692458) and is not exercised here'}
  $json=$report|ConvertTo-Json -Depth 8;Write-Output $json
  $resultDir=Join-Path $env:GITHUB_WORKSPACE 'p0-runtime-result';New-Item -ItemType Directory $resultDir -Force | Out-Null
  $json|Set-Content -LiteralPath (Join-Path $resultDir 'result.json') -Encoding utf8

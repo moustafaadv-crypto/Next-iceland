@@ -17,6 +17,8 @@ jobs:
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
+          # hover: natural Dock hang reproduction; emergency: P0-A containment suite.
+          P0_SCENARIO: hover
         run: ./scripts/p0-guest-preflight.ps1
       - name: Preserve sanitized bounded evidence
         if: ${{ always() }}

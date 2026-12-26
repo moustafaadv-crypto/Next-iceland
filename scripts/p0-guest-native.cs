@@ -53,6 +53,60 @@ public static class P0Guest {
    uint pid;GetWindowThreadProcessId(new IntPtr(hwnd),out pid);if(pid!=owner)return false;
    UIntPtr result;return SendMessageTimeoutW(new IntPtr(hwnd),0,IntPtr.Zero,IntPtr.Zero,3,200,out result)!=IntPtr.Zero;
  }
+ // Dock host by its fixed product title, owned by the exact process.
+ public static Window DockWindow(uint owner) {
+   foreach(var w in OwnedWindows(owner)){var t=new StringBuilder(64);GetWindowTextW(new IntPtr(w.hwnd),t,64);
+     if(w.visible&&t.ToString()=="Bloom Next Dock")return w;}
+   return null;
+ }
+ [DllImport("user32.dll",CharSet=CharSet.Unicode)] static extern int GetWindowTextW(IntPtr h,StringBuilder text,int max);
+ [DllImport("user32.dll",EntryPoint="GetWindowLongPtrW")] static extern IntPtr GetWindowLongPtrW(IntPtr h,int index);
+ [DllImport("user32.dll")] static extern int GetSystemMetrics(int index);
+ [StructLayout(LayoutKind.Explicit,Size=40)] struct MouseInput {
+   [FieldOffset(0)]public uint type;[FieldOffset(8)]public int dx;[FieldOffset(12)]public int dy;[FieldOffset(20)]public uint flags;
+ }
+ [DllImport("user32.dll",SetLastError=true,EntryPoint="SendInput")] static extern uint SendMouse(uint count,MouseInput[] inputs,int size);
+ // Real injected moves (not SetCursorPos) so the product's low-level hook sees them.
+ public static bool MoveTo(int x,int y) {
+   int w=GetSystemMetrics(0),h=GetSystemMetrics(1);if(w<2||h<2)return false;
+   var move=new[]{new MouseInput{type=0,dx=(int)Math.Ceiling(x*65535.0/(w-1)),dy=(int)Math.Ceiling(y*65535.0/(h-1)),flags=0x8001}};
+   return SendMouse(1,move,40)==1;
+ }
+ public sealed class Workload {public long elapsedMs,moves,interactiveSamples,interactiveFlips,recoveredStalls,maxStallMs,blockedAtMs=-1;public bool blocked,ownerExited;}
+ // One bounded workload. hover=false keeps the pointer still at mid-screen (control).
+ // blocked=true only when the Dock UI thread fails WM_NULL continuously for confirmMs.
+ public static Workload Observe(long hwnd,uint owner,long created,bool hover,int ms,int confirmMs) {
+   if(ms<1000||ms>300000||confirmMs<5000||confirmMs>15000)throw new Exception("Workload bounds refused");
+   uint pid;GetWindowThreadProcessId(new IntPtr(hwnd),out pid);
+   if(pid!=owner||Identity((int)owner)!=created)throw new Exception("Workload identity refused");
+   Rect r;if(!GetWindowRect(new IntPtr(hwnd),out r)||r.right-r.left<200||r.bottom-r.top<60)throw new Exception("Dock rectangle refused");
+   int[] rows={14,26,38,50,64};
+   int centre=(r.left+r.right)/2,span=Math.Min(360,(r.right-r.left)/2-20),step=0,direction=1,x=centre-span;
+   var result=new Workload();var clock=Stopwatch.StartNew();long nextPing=0;bool last=false;
+   if(!MoveTo(GetSystemMetrics(0)/2,GetSystemMetrics(1)/2))throw new Exception("Pointer input refused");
+   while(clock.ElapsedMilliseconds<ms) {
+     if(Identity((int)owner)!=created){result.ownerExited=true;break;}
+     if(hover){
+       x+=direction*9;if(x>centre+span||x<centre-span){direction=-direction;step++;}
+       if(!MoveTo(x,r.bottom-rows[step%rows.Length]))throw new Exception("Pointer input refused");
+       result.moves++;
+       // The product clears WS_EX_TRANSPARENT only while it matches the pointer to DOCK_RECT.
+       bool interactive=(GetWindowLongPtrW(new IntPtr(hwnd),-20).ToInt64()&0x20)==0;
+       if(interactive)result.interactiveSamples++;if(interactive!=last){result.interactiveFlips++;last=interactive;}
+     }
+     if(clock.ElapsedMilliseconds>=nextPing){
+       if(!Ping(hwnd,owner)){
+         long start=clock.ElapsedMilliseconds;bool back=false;
+         while(clock.ElapsedMilliseconds-start<confirmMs){if(Ping(hwnd,owner)){back=true;break;}Thread.Sleep(100);}
+         if(!back){result.ownerExited=Identity((int)owner)!=created;result.blocked=!result.ownerExited;result.blockedAtMs=start;break;}
+         result.recoveredStalls++;result.maxStallMs=Math.Max(result.maxStallMs,clock.ElapsedMilliseconds-start);
+       }
+       nextPing=clock.ElapsedMilliseconds+250;
+     }
+     Thread.Sleep(8);
+   }
+   result.elapsedMs=clock.ElapsedMilliseconds;return result;
+ }
  public static long Identity(int pid) {
    var h=OpenProcess(0x1000,false,pid); if(h==IntPtr.Zero)return 0;
    try {long c,e,k,u;return GetProcessTimes(h,out c,out e,out k,out u)?c:0;}finally{CloseHandle(h);}
