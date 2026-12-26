@@ -163,6 +163,26 @@ pub fn metadata(event: &str, detail: &str) {
         ),
     );
 }
+// One-shot diagnostic consumer only; never contend with WCT/recovery log locks.
+// Caller supplies only fixed enum/numeric metadata and serializes its one snapshot.
+pub fn p0b_metadata(detail: &str) -> bool {
+    let Some(directory) = METADATA_DIR.get() else {
+        return false;
+    };
+    if detail.len() > 500
+        || !detail
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b"_= .,:;[]-".contains(&b))
+    {
+        return false;
+    }
+    append_line(
+        &directory.join("p0b-operations.log"),
+        &format!("0.000 pid={} p0b {detail}\n", std::process::id()),
+    )
+    .is_ok()
+}
+
 pub fn record(event: &str, detail: &str) {
     let Some(path) = LOG_PATH.get() else {
         return;

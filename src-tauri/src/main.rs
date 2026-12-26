@@ -17,6 +17,7 @@ mod clipboard_service;
 mod commands;
 mod desktop_recovery;
 mod diagnostics;
+mod p0b_diagnostics;
 mod dock_extras;
 mod emergency_exit;
 mod frost;
@@ -96,6 +97,18 @@ impl Drop for SetupRollback {
     }
 }
 
+pub(crate) fn tray_quit(ah: &tauri::AppHandle) {
+    diagnostics::record("shutdown", "source=tray");
+    SHUTTING_DOWN.store(true, Ordering::Relaxed);
+    crate::commands::release_appbars(ah);
+    set_taskbar_visibility(true, true);
+    NATIVE_TASKBAR_HIDDEN.store(false, Ordering::Relaxed);
+    set_native_osd_suppressed(false);
+
+    p0b_diagnostics::cleanup_checkpoint();
+    ah.exit(0);
+}
+
 fn main() {
     let mut args = std::env::args_os().skip(1);
     match args.next().as_deref().and_then(|arg| arg.to_str()) {
@@ -150,6 +163,7 @@ fn main() {
         let _ = SetConsoleCtrlHandler(Some(ctrl_handler), true);
     }
     diagnostics::initialize();
+    p0b_diagnostics::initialize();
     setup_brightness_worker();
     let app = tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
@@ -317,6 +331,7 @@ fn main() {
         })
         .setup(|app| {
             let _startup = diagnostics::stage("startup_setup");
+            p0b_diagnostics::attach(app.handle().clone());
             // Duplicate before any services: allocation failure is still inert.
             let settings_event =
                 runtime_identity::settings_event().map_err(std::io::Error::other)?;
@@ -529,14 +544,7 @@ fn main() {
                     .menu(&menu)
                     .on_menu_event(move |_, event| match event.id().as_ref() {
                         "quit" => {
-                            diagnostics::record("shutdown", "source=tray");
-                            SHUTTING_DOWN.store(true, Ordering::Relaxed);
-                            crate::commands::release_appbars(&ah);
-                            set_taskbar_visibility(true, true);
-                            NATIVE_TASKBAR_HIDDEN.store(false, Ordering::Relaxed);
-                            set_native_osd_suppressed(false);
-
-                            ah.exit(0);
+                            tray_quit(&ah);
                         }
                         "restart" => {
                             diagnostics::record("restart", "source=tray");

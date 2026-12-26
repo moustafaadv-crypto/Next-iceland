@@ -4,7 +4,7 @@ on:
   # Bootstrap on an explicitly approved test-branch push. workflow_dispatch
   # alone cannot bootstrap a workflow absent from the default branch.
   push:
-    branches: [ci/windows-foundation, investigation/p0-recovery]
+    branches: [ci/windows-foundation, investigation/p0-recovery, investigation/p0b-bounded-diagnostics]
   workflow_dispatch:
     inputs:
       confirm_test_run:
@@ -42,11 +42,16 @@ jobs:
           CONFIRM_TEST_RUN: ${{ inputs.confirm_test_run }}
         run: |
           if ($env:GITHUB_REPOSITORY -cne 'moustafaadv-crypto/Next-iceland') { throw 'Wrong repository.' }
-          if ($env:GITHUB_REF -cnotin @('refs/heads/ci/windows-foundation', 'refs/heads/investigation/p0-recovery')) { throw 'Select an approved isolated test branch.' }
+          if ($env:GITHUB_REF -cnotin @('refs/heads/ci/windows-foundation', 'refs/heads/investigation/p0-recovery', 'refs/heads/investigation/p0b-bounded-diagnostics')) { throw 'Select an approved isolated test branch.' }
           if ($env:GITHUB_EVENT_NAME -eq 'workflow_dispatch' -and $env:CONFIRM_TEST_RUN -ne 'true') { throw 'Explicit test-run confirmation required.' }
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Initialize bounded attempt evidence
+        if: ${{ github.ref == 'refs/heads/investigation/p0b-bounded-diagnostics' }}
+        run: |
+          New-Item -ItemType Directory -Path logs/p0b-guest -Force | Out-Null
+          @{ sourceCommit=$env:GITHUB_SHA; status='BLOCKED'; stage='required-gates-not-completed'; naturalObservation='NOT RUN'; cleanupStall='NOT RUN'; stack='NOT COLLECTED' } | ConvertTo-Json | Set-Content logs/p0b-guest/result.json
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version: ${{ env.BLOOM_BUN_VERSION }}
@@ -95,6 +100,15 @@ jobs:
           if-no-files-found: warn
           retention-days: 7
 
+      - name: Preserve bounded validation attempt evidence
+        if: ${{ always() && github.ref == 'refs/heads/investigation/p0b-bounded-diagnostics' }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: P0B-validation-state-${{ github.sha }}-${{ github.run_id }}
+          path: logs/p0b-guest/result.json
+          if-no-files-found: error
+          retention-days: 7
+
   build:
     name: Windows x64 NSIS test installer
     needs: validate
@@ -106,6 +120,11 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Initialize bounded attempt evidence
+        if: ${{ github.ref == 'refs/heads/investigation/p0b-bounded-diagnostics' }}
+        run: |
+          New-Item -ItemType Directory -Path logs/p0b-guest -Force | Out-Null
+          @{ sourceCommit=$env:GITHUB_SHA; status='BLOCKED'; stage='required-gates-not-completed'; naturalObservation='NOT RUN'; cleanupStall='NOT RUN'; stack='NOT COLLECTED' } | ConvertTo-Json | Set-Content logs/p0b-guest/result.json
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version: ${{ env.BLOOM_BUN_VERSION }}
@@ -162,5 +181,18 @@ jobs:
         with:
           name: Bloom-Next-Windows-x64-NSIS-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
           path: logs/windows-ci/installer/package/*
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: One bounded diagnostic guest attempt
+        if: ${{ success() && github.ref == 'refs/heads/investigation/p0b-bounded-diagnostics' }}
+        timeout-minutes: 5
+        run: ./scripts/p0b-guest-preflight.ps1
+      - name: Preserve sanitized bounded guest evidence
+        if: ${{ always() && github.ref == 'refs/heads/investigation/p0b-bounded-diagnostics' }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: P0B-bounded-evidence-${{ github.sha }}-${{ github.run_id }}
+          path: logs/p0b-guest/*
           if-no-files-found: error
           retention-days: 7

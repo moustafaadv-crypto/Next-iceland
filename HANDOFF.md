@@ -1,5 +1,21 @@
 # Bloom Next — handoff
 
+## P0-B alternative C — approved isolated implementation, awaiting hosted validation
+
+- Owner approved one commit/push and one validation/package/guest attempt on `investigation/p0b-bounded-diagnostics`, exact P0-A base `5b24825`; diagnostic distribution version `3.10.1-next.9-p0b.1`. No ETW, suspension or stack capture. Original source/worktrees, Custom and M7 preserved.
+- Opt-in hosted-only 32KiB shared channel, 256 atomic records, fixed counters, monotonic 30s arm window, bounded one-attempt publication/read; contention/eviction/incomplete records explicit. Guardian opens read-only after exact owner creation validation. First-hang snapshot plus existing asynchronous WCT (two roots/16 nodes/250ms result wait); deadline snapshot if no hang. Existing WCT cleanup remains detached and has no hard OS deadline.
+- Source scopes cover native frame, hover/rect IPC, reconciliation and individual main/Dock shell operations. No producer allocation, logging, locks or retries; added atomics have not been benchmarked. Outstanding boundaries/counter differences do not prove a fault. Existing UI logging is unchanged.
+- Separate default-off guest checkpoint shares tray cleanup immediately before exit: 15s owner self-release, independently armed controller release after 11s from reached. Input requires exact owner/guardian, restored shell and absent journal. Natural scenario is separate: 15s idle, one owned-Dock hover pass if responsive, at most 30s, no hang INCONCLUSIVE. Only one push-triggered workflow; no local tests/build/runtime.
+- Hosted fixture/contract gates precede package/guest. Prior blocked review below is retained as history. Results pending; stop on any failed/unsafe prerequisite without rerun. Hosted tests include atomic identity/cap/contention/overwrite/completion and controller-loss timeout fixtures; existing WCT pending-worker regressions are retained. Sanitized guest evidence is `logs/p0b-guest/` in the run artifact; no general diagnostics log, content or dumps uploaded.
+
+
+## P0-B bounded diagnostics — BLOCKED before implementation
+
+- Isolated `investigation/p0b-bounded-diagnostics` / `../bloom-next-p0b-bounded-diagnostics` starts at exact P0-A `5b24825ad2df5b9ddb57e24fd2ce0e64b0fc5cd2`. Product source/version unchanged. Existing canonical/P0-A/other worktrees and user changes preserved.
+- Approved stop gate reached during external-sampler review: prior harness `edae753` resumes suspension in the collecting worker's own finally, with no independent restoration if collection stalls. Adding stack walking there does not meet the requested guarantee. PSS thread-context capture covers every thread rather than the approved maximum two; VA cloning retains private pages. No compliant collector established; this does not prove one is impossible.
+- No collector/checkpoint implementation, fixture execution, local compile/test/runtime, commit/push, package or hosted workflow attempt. New test count: 0. Stack/operation classification unavailable; natural workload NOT RUN; cleanup-stall BLOCKED. Prior #4 evidence remains unchanged and is not new validation.
+- Sanitized local evidence: `logs/p0b-bounded-diagnostics/result.json`. No hosted artifact/run exists. Next recommendation: establish an independently bounded exact-thread sampler and review its fixture failure-path coverage before another combined attempt. No product fix/stability claim.
+
 ## P0-A isolated hosted validation — experimental next.9-p0a.1
 
 - First hosted run `51453660953` on `0c37d47` failed only the activation component fixture: new `startup_show` IPC was correctly rejected by its old mock. Rust: 325 passed/2 ignored. Package job skipped. Narrow fixture correction validates empty arguments and overlay labels, models ready guardian without native activity, retains unknown-command/runtime-error rejection, and explicitly asserts gate use. Hosted verification required; no local tests/compilation.

@@ -55,6 +55,7 @@ fn drain(queue: &Mutex<Queue>, allowed: impl Fn() -> bool) -> bool {
         let Some(task) = task else {
             return false;
         };
+        let _diagnostic = crate::p0b_diagnostics::begin(crate::p0b_diagnostics::Op::Reconcile);
         task();
     }
     let mut state = queue.lock().unwrap_or_else(|e| e.into_inner());

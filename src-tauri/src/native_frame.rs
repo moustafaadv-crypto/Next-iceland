@@ -81,6 +81,7 @@ pub(crate) struct Frame {
 thread_local! {static FULL_READS:std::cell::Cell<usize>=const{std::cell::Cell::new(0)};}
 impl Frame {
     fn read_registration(registration: Registration) -> Option<Self> {
+        let _diagnostic = crate::p0b_diagnostics::begin(crate::p0b_diagnostics::Op::Geometry);
         #[cfg(test)]
         FULL_READS.with(|count| count.set(count.get() + 1));
         let handle = registration.handle;

@@ -25,6 +25,7 @@ pub async fn set_menu_open(open: bool, rect: Option<IntRect>) {
 
 #[tauri::command]
 pub async fn set_dock_hovered(window: Window, hovered: bool) {
+    let _diagnostic = crate::p0b_diagnostics::begin(crate::p0b_diagnostics::Op::Hover);
     if window.label() != "dock" {
         return;
     }
@@ -157,6 +158,7 @@ pub fn update_dock_rect(
     overlap_rect: Option<IntRect>,
     activation: Option<crate::activation::Report>,
 ) {
+    let _diagnostic = crate::p0b_diagnostics::begin(crate::p0b_diagnostics::Op::DockRect);
     if crate::activation::surface(window.label()) != Some("dock") {
         return;
     }
@@ -188,6 +190,7 @@ pub fn update_notch_rect(
     rect: IntRect,
     activation: Option<crate::activation::Report>,
 ) {
+    let _diagnostic = crate::p0b_diagnostics::begin(crate::p0b_diagnostics::Op::NotchRect);
     if crate::activation::surface(window.label()) != Some("main") {
         return;
     }

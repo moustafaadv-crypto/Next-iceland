@@ -3987,8 +3987,8 @@ pub fn register_appbar(window: tauri::WebviewWindow) {
             };
 
             if !MAIN_APPBAR_REGISTERED.load(Ordering::Relaxed) {
-                let _ = SHAppBarMessage(ABM_REMOVE, &mut abd);
-                let registered = SHAppBarMessage(ABM_NEW, &mut abd);
+                { let _diagnostic = crate::p0b_diagnostics::begin(crate::p0b_diagnostics::Op::MainRemove); let _ = SHAppBarMessage(ABM_REMOVE, &mut abd); }
+                let registered = { let _diagnostic = crate::p0b_diagnostics::begin(crate::p0b_diagnostics::Op::MainNew); SHAppBarMessage(ABM_NEW, &mut abd) };
                 crate::diagnostics::record(
                     "main_appbar",
                     &format!("registration_result={registered}"),
@@ -4008,8 +4008,8 @@ pub fn register_appbar(window: tauri::WebviewWindow) {
                 bottom: m_pos.y + pr,
             };
 
-            SHAppBarMessage(ABM_QUERYPOS, &mut abd);
-            SHAppBarMessage(ABM_SETPOS, &mut abd);
+            { let _diagnostic = crate::p0b_diagnostics::begin(crate::p0b_diagnostics::Op::MainQuery); SHAppBarMessage(ABM_QUERYPOS, &mut abd); }
+            { let _diagnostic = crate::p0b_diagnostics::begin(crate::p0b_diagnostics::Op::MainSet); SHAppBarMessage(ABM_SETPOS, &mut abd); }
 
             // Use the shell-approved rect for the final position, but keep our ph height for the window
             let final_width = abd.rc.right - abd.rc.left;
@@ -4029,7 +4029,7 @@ pub fn register_appbar(window: tauri::WebviewWindow) {
             }
 
             if !already_positioned {
-                let _ = SetWindowPos(
+                let _ = { let _diagnostic = crate::p0b_diagnostics::begin(crate::p0b_diagnostics::Op::MainPosition); SetWindowPos(
                     hwnd,
                     None,
                     abd.rc.left,
@@ -4037,7 +4037,7 @@ pub fn register_appbar(window: tauri::WebviewWindow) {
                     final_width,
                     ph,
                     SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED,
-                );
+                ) };
             }
 
             // Re-assert topmost after repositioning — use re_assert_topmost instead of
@@ -4231,8 +4231,8 @@ fn register_dock_appbar_inner(window: tauri::WebviewWindow, attempt: i32) {
             };
 
             if !DOCK_APPBAR_REGISTERED.load(Ordering::Relaxed) {
-                let _ = SHAppBarMessage(ABM_REMOVE, &mut abd);
-                let registered = SHAppBarMessage(ABM_NEW, &mut abd);
+                { let _diagnostic = crate::p0b_diagnostics::begin(crate::p0b_diagnostics::Op::DockRemove); let _ = SHAppBarMessage(ABM_REMOVE, &mut abd); }
+                let registered = { let _diagnostic = crate::p0b_diagnostics::begin(crate::p0b_diagnostics::Op::DockNew); SHAppBarMessage(ABM_NEW, &mut abd) };
                 crate::diagnostics::record(
                     "dock_appbar",
                     &format!("registration_result={registered}"),
@@ -4252,8 +4252,8 @@ fn register_dock_appbar_inner(window: tauri::WebviewWindow, attempt: i32) {
                 bottom: m_pos.y + m_size.height as i32,
             };
 
-            SHAppBarMessage(ABM_QUERYPOS, &mut abd);
-            SHAppBarMessage(ABM_SETPOS, &mut abd);
+            { let _diagnostic = crate::p0b_diagnostics::begin(crate::p0b_diagnostics::Op::DockQuery); SHAppBarMessage(ABM_QUERYPOS, &mut abd); }
+            { let _diagnostic = crate::p0b_diagnostics::begin(crate::p0b_diagnostics::Op::DockSet); SHAppBarMessage(ABM_SETPOS, &mut abd); }
 
             // Critical: Force the window to the actual bottom of the screen,
             // ignoring what ABM_SETPOS might have tried to "correct" (like stacking on invisible taskbar)
@@ -4726,7 +4726,7 @@ fn reposition_autohide_dock(app_handle: &AppHandle, dock_win: tauri::WebviewWind
                     use windows::Win32::UI::WindowsAndMessaging::{
                         SetWindowPos, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOZORDER,
                     };
-                    let _ = SetWindowPos(
+                    let _ = { let _diagnostic = crate::p0b_diagnostics::begin(crate::p0b_diagnostics::Op::DockPosition); SetWindowPos(
                         HWND(hwnd_val as *mut _),
                         None,
                         m_x,
@@ -4734,7 +4734,7 @@ fn reposition_autohide_dock(app_handle: &AppHandle, dock_win: tauri::WebviewWind
                         m_w,
                         ph,
                         SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED,
-                    );
+                    ) };
                 }
                 if let Ok(hwnd) = dock_clone.hwnd() {
                     re_assert_topmost(hwnd);

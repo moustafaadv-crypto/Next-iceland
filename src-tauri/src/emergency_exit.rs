@@ -197,6 +197,7 @@ pub fn wait(parent: HANDLE, authority: Authority) -> bool {
     let authority = Arc::new(authority);
     let pid = authority.pid;
     let started = authority.started;
+    crate::p0b_diagnostics::guardian(pid, started);
     let busy = Arc::new(AtomicBool::new(false));
     let logging = Arc::new(AtomicBool::new(false));
     let clock = Instant::now();
@@ -286,7 +287,9 @@ pub fn wait(parent: HANDLE, authority: Authority) -> bool {
                                 "Windows hang flag changed; no automatic termination",
                             );
                             if hung {
+                                let verified = windows.verified_tauri(pid);
                                 crate::hang_capture::request(pid, started, windows);
+                                if verified { crate::p0b_diagnostics::first_hang(pid, started); }
                             }
                             flag.store(false, Ordering::Release);
                         });

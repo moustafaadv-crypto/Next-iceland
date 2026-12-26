@@ -41,6 +41,16 @@ impl HungWindows {
             self.threads.push(WindowThread { hwnd, tid });
         }
     }
+    pub fn verified_tauri(&self, pid: u32) -> bool {
+        !self.threads.is_empty() && self.threads.iter().all(|w| unsafe {
+            let mut owner = 0;
+            let mut class = [0u16; 128];
+            let count = windows::Win32::UI::WindowsAndMessaging::GetClassNameW(HWND(w.hwnd as *mut _), &mut class);
+            GetWindowThreadProcessId(HWND(w.hwnd as *mut _), Some(&mut owner)) == w.tid
+                && owner == pid && IsHungAppWindow(HWND(w.hwnd as *mut _)).as_bool()
+                && count > 0 && class[..count as usize].windows(5).any(|c| c == [84,97,117,114,105])
+        })
+    }
     pub fn any(&self) -> bool {
         !self.threads.is_empty()
     }
