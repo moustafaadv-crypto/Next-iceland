@@ -135,3 +135,29 @@ test("registered HWNDs reject lifetime reuse and shutdown cancels pending activa
  assert.match(sampler,/state.generation == ticket/);
  assert.match(sampler,/cancelled.load/);
 });
+
+// These getters block on the UI thread, so a worker holding a lock that a UI
+// command also takes stops both forever (Dock pointer hang, next.3-next.8).
+const UI_GETTERS=/\.(scale_factor|is_visible|hwnd|primary_monitor|current_monitor|available_monitors|outer_position|outer_size|inner_position|inner_size)\(\)/;
+function guardScopes(source){
+ const scopes=[];
+ for(const match of source.matchAll(/if let Ok\((?:mut )?\w+\) = ([\w:]+)\s*\.(?:try_)?lock\(\) \{/g)){
+  let depth=1,end=match.index+match[0].length;
+  while(depth>0 && end<source.length){if(source[end]==="{")depth++;else if(source[end]==="}")depth--;end++;}
+  scopes.push({lock:match[1],body:source.slice(match.index+match[0].length,end)});
+ }
+ return scopes;
+}
+test("pointer workers never wait for the UI thread while holding a shared rectangle",()=>{
+ const defect="if let Ok(region) = DOCK_RECT.try_lock() { if let Some(r) = *region { dock_win.scale_factor(); } }";
+ assert.ok(guardScopes(defect).some(scope=>UI_GETTERS.test(scope.body)));
+ for(const name of ["services","multi_monitor","commands","activation","window_region","tray","main"]){
+  for(const {lock,body} of guardScopes(read(name))) assert.doesNotMatch(body,UI_GETTERS,`${name}: ${lock}`);
+ }
+ const source=read("services");
+ const dock=source.slice(source.indexOf("fn update_dock_interaction("),source.indexOf("fn setup_dock_edge_watchdog("));
+ for(const lock of ["DOCK_RECT","MENU_RECT"]){
+  assert.match(dock,new RegExp(`let \\w+ = ${lock}\\.try_lock\\(\\)\\.ok\\(\\)\\.and_then\\(\\|(\\w+)\\| \\*\\1\\);`));
+  assert.equal(dock.split(`${lock}.`).length,2,lock);
+ }
+});

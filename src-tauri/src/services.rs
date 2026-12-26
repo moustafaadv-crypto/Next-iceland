@@ -3117,51 +3117,50 @@ fn update_dock_interaction(
             && cursor.y <= (win_pos.y + win_size.height as i32);
 
         if in_window {
-            if let Ok(region) = DOCK_RECT.try_lock() {
-                if let Some(r) = *region {
+            // Copy first: scale_factor() waits for the UI thread, which takes this
+            // lock in update_dock_rect. Holding it here deadlocks both.
+            let region = DOCK_RECT.try_lock().ok().and_then(|region| *region);
+            if let Some(r) = region {
+                let scale = dock_win.scale_factor().unwrap_or(1.0);
+                let pad_x = (5.0 * scale) as i32;
+                let pad_y_top = (8.0 * scale) as i32;
+                let pad_y_bottom = (5.0 * scale) as i32;
+                // Hysteresis keeps the dock interactive a little past
+                // its bounds once grabbed, so removing the edge-forced
+                // interactivity doesn't reintroduce boundary flicker.
+                let hyst = if MH_LAST_DOCK_IGNORE.load(Ordering::Relaxed) == 0 {
+                    (10.0 * scale) as i32
+                } else {
+                    0
+                };
+                let rx = win_pos.x + (r.x as f64 * scale) as i32 - pad_x - hyst;
+                let ry = win_pos.y + (r.y as f64 * scale) as i32 - pad_y_top - hyst;
+                let rw = (r.width as f64 * scale) as i32 + (pad_x * 2) + (hyst * 2);
+                let rh = (r.height as f64 * scale) as i32 + pad_y_top + pad_y_bottom + (hyst * 2);
+                if cursor.x >= rx
+                    && cursor.x <= (rx + rw)
+                    && cursor.y >= ry
+                    && cursor.y <= (ry + rh)
+                {
+                    is_click_interactive = true;
+                }
+                dock_span = Some((rx, rx + rw));
+            }
+
+            if !is_click_interactive && MENU_IS_OPEN.load(Ordering::Relaxed) {
+                let rect = MENU_RECT.try_lock().ok().and_then(|rect| *rect);
+                if let Some(r) = rect {
                     let scale = dock_win.scale_factor().unwrap_or(1.0);
-                    let pad_x = (5.0 * scale) as i32;
-                    let pad_y_top = (8.0 * scale) as i32;
-                    let pad_y_bottom = (5.0 * scale) as i32;
-                    // Hysteresis keeps the dock interactive a little past
-                    // its bounds once grabbed, so removing the edge-forced
-                    // interactivity doesn't reintroduce boundary flicker.
-                    let hyst = if MH_LAST_DOCK_IGNORE.load(Ordering::Relaxed) == 0 {
-                        (10.0 * scale) as i32
-                    } else {
-                        0
-                    };
-                    let rx = win_pos.x + (r.x as f64 * scale) as i32 - pad_x - hyst;
-                    let ry = win_pos.y + (r.y as f64 * scale) as i32 - pad_y_top - hyst;
-                    let rw = (r.width as f64 * scale) as i32 + (pad_x * 2) + (hyst * 2);
-                    let rh =
-                        (r.height as f64 * scale) as i32 + pad_y_top + pad_y_bottom + (hyst * 2);
+                    let rx = win_pos.x + (r.x as f64 * scale) as i32 - (5.0 * scale) as i32;
+                    let ry = win_pos.y + (r.y as f64 * scale) as i32 - (5.0 * scale) as i32;
+                    let rw = (r.width as f64 * scale) as i32 + (10.0 * scale) as i32;
+                    let rh = (r.height as f64 * scale) as i32 + (10.0 * scale) as i32;
                     if cursor.x >= rx
                         && cursor.x <= (rx + rw)
                         && cursor.y >= ry
                         && cursor.y <= (ry + rh)
                     {
                         is_click_interactive = true;
-                    }
-                    dock_span = Some((rx, rx + rw));
-                }
-            }
-
-            if !is_click_interactive && MENU_IS_OPEN.load(Ordering::Relaxed) {
-                if let Ok(rect) = MENU_RECT.try_lock() {
-                    if let Some(r) = *rect {
-                        let scale = dock_win.scale_factor().unwrap_or(1.0);
-                        let rx = win_pos.x + (r.x as f64 * scale) as i32 - (5.0 * scale) as i32;
-                        let ry = win_pos.y + (r.y as f64 * scale) as i32 - (5.0 * scale) as i32;
-                        let rw = (r.width as f64 * scale) as i32 + (10.0 * scale) as i32;
-                        let rh = (r.height as f64 * scale) as i32 + (10.0 * scale) as i32;
-                        if cursor.x >= rx
-                            && cursor.x <= (rx + rw)
-                            && cursor.y >= ry
-                            && cursor.y <= (ry + rh)
-                        {
-                            is_click_interactive = true;
-                        }
                     }
                 }
             }
