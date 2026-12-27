@@ -98,12 +98,13 @@ try {
  $package=Join-Path $env:RUNNER_TEMP 'p0-verified-package';New-Item -ItemType Directory $package | Out-Null
  $zip=Join-Path $package 'artifact.zip'
  $headers=@{Authorization=('Bearer '+$env:GH_TOKEN);Accept='application/vnd.github+json'}
- Invoke-WebRequest -Headers $headers -Uri 'https://api.github.com/repos/moustafaadv-crypto/Next-iceland/actions/artifacts/17716133819/zip' -OutFile $zip
- if((Get-FileHash $zip).Hash -ne '438BD318822FC5F53563AE5DA73FFCA177A710D631D9CA1F5921CD86404471D4'){throw 'ZIP digest mismatch'}
+ Invoke-WebRequest -Headers $headers -Uri 'https://api.github.com/repos/moustafaadv-crypto/Next-iceland/actions/artifacts/17943526204/zip' -OutFile $zip
+ if((Get-FileHash $zip).Hash -ne '5B4FCD3F647CF617EF0637EAE9EA004C429F64D8EC459F04DC8A6BE84053B5F0'){throw 'ZIP digest mismatch'}
  [IO.Compression.ZipFile]::ExtractToDirectory($zip,(Join-Path $package 'files'))
  $manifest=Get-Content (Join-Path $package 'files/manifest.json') -Raw | ConvertFrom-Json
- $setup=Join-Path $package 'files/Bloom Next_3.10.1-next.9-p0a.1_x64-setup.exe'
- if((Get-FileHash $setup).Hash -ne 'DA20C4D52A68C87FEC1D1D1BB70DD5400AAB9B5BF743B93B0DA06F8BBA87DAF0' -or $manifest.sourceCommit -ne '5b24825ad2df5b9ddb57e24fd2ce0e64b0fc5cd2' -or $manifest.version -ne '3.10.1-next.9-p0a.1' -or $manifest.identifier -ne 'com.bloomcustom.next' -or !$manifest.sourceClean){throw 'Installer provenance mismatch'}
+ $setup=Join-Path $package 'files/Bloom Next_3.10.1-next.9-p0a.2_x64-setup.exe'
+ $setupEntry=@($manifest.files|Where-Object name -ceq (Split-Path $setup -Leaf))
+ if($setupEntry.Count -ne 1 -or !$setupEntry[0].sha256 -or (Get-FileHash $setup).Hash -ne $setupEntry[0].sha256 -or $manifest.sourceCommit -ne 'ee8312dddef5027d11a821c26756088c059d441f' -or $manifest.version -ne '3.10.1-next.9-p0a.2' -or $manifest.identifier -ne 'com.bloomcustom.next' -or !$manifest.sourceClean){throw 'Installer provenance mismatch'}
  Record 'artifact-provenance' 'PASS' 'Exact artifact, ZIP digest, installer digest and manifest commit/version verified'
  $install=Start-Process -FilePath $setup -ArgumentList '/S' -PassThru -WindowStyle Hidden;[void](Track $install)
  if(!$install.WaitForExit(45000) -or $install.ExitCode -ne 0){throw 'Guest installer failed or timed out'}
@@ -202,7 +203,7 @@ try {
  foreach($name in $expected) {
    if(!@($cases | Where-Object {$_.case -eq $name}).Count){Record $name 'NOT RUN' 'Not reached on this path; no retry'}
  }
- $report=[ordered]@{scenario=$env:P0_SCENARIO;artifactId=17716133819;sourceCommit='5b24825ad2df5b9ddb57e24fd2ce0e64b0fc5cd2';elapsedSeconds=[math]::Round($clock.Elapsed.TotalSeconds,2);cases=$cases;originalShell=$shellBefore;finalShell=$final;shellRestored=(($final|ConvertTo-Json -Depth 4 -Compress) -eq $shellKey);infrastructureProcesses=$survivors;limitations='Windows Server 2022; one 1024x768 virtual display; synthetic chord input; no client/multi-monitor parity; no stability/root-cause acceptance; immediate relaunch during prior process teardown exits as a duplicate instance (run 51611692458) and is not exercised here'}
+ $report=[ordered]@{scenario=$env:P0_SCENARIO;artifactId=17943526204;sourceCommit='ee8312dddef5027d11a821c26756088c059d441f';elapsedSeconds=[math]::Round($clock.Elapsed.TotalSeconds,2);cases=$cases;originalShell=$shellBefore;finalShell=$final;shellRestored=(($final|ConvertTo-Json -Depth 4 -Compress) -eq $shellKey);infrastructureProcesses=$survivors;limitations='Windows Server 2022; one 1024x768 virtual display; synthetic chord input; no client/multi-monitor parity; no stability/root-cause acceptance; immediate relaunch during prior process teardown exits as a duplicate instance (run 51611692458) and is not exercised here'}
  $json=$report|ConvertTo-Json -Depth 8;Write-Output $json
  $resultDir=Join-Path $env:GITHUB_WORKSPACE 'p0-runtime-result';New-Item -ItemType Directory $resultDir -Force | Out-Null
  $json|Set-Content -LiteralPath (Join-Path $resultDir 'result.json') -Encoding utf8
