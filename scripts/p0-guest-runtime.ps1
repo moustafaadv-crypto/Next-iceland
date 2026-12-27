@@ -56,7 +56,10 @@ function Quit-Event {
 function Confirm-Emergency($name){
  if(!$guardian -or $guardian.HasExited){throw 'Guardian not alive; input not attempted'}
  if(![P0Guest]::SetForegroundWindow($fixtureWindow)){throw 'Owned fixture foreground prerequisite failed'}
- Chord;Start-Sleep -Milliseconds 400
+ # A healthy chord takes about 250ms; a hook on a hung thread delays every key event.
+ $press=[Diagnostics.Stopwatch]::StartNew();Chord
+ Record "$name-key-latency" 'OBSERVED' "firstChordMs=$($press.ElapsedMilliseconds)"
+ Start-Sleep -Milliseconds 400
  if($ownerProcess.HasExited){Record "$name-first-press" 'FAIL' 'Owner exited after only one press';throw 'Single press terminated owner'}
  Record "$name-first-press" 'PASS' 'Owner remains alive'
  Chord
@@ -81,6 +84,22 @@ function Observe-Dock($name,[bool]$hover,[int]$ms){
  Record $name $status $detail
  return $status
 }
+# The hang starts only after the Win+number hook has had time to install, and
+# outlasts both presses, so a resumed UI thread cannot make containment pass.
+function Run-LongHangScenario {
+ $window=Start-Bloom $true 'fixed' 'fixed'
+ if(!(Wait-Until {$null -ne [P0Guest]::DockWindow([uint32]$ownerProcess.Id)} 15)){throw 'Dock window did not become visible'}
+ Start-Sleep -Seconds 10
+ $dockWindow=[P0Guest]::DockWindow([uint32]$ownerProcess.Id)
+ if(![P0Guest]::Ping($dockWindow.hwnd,[uint32]$ownerProcess.Id)){throw 'UI already blocked before suspension'}
+ $script:controller=Controller $ownerProcess $ownerCreated $dockWindow.tid $dockWindow.hwnd 90000
+ if(!(Wait-Until {![P0Guest]::Ping($dockWindow.hwnd,[uint32]$ownerProcess.Id)} 10)){throw 'Owned UI suspension was not observed'}
+ Start-Sleep -Seconds 7
+ if([P0Guest]::Ping($dockWindow.hwnd,[uint32]$ownerProcess.Id) -or ![P0Guest]::IsHungAppWindow([IntPtr]::new($dockWindow.hwnd))){throw 'Long UI hang not established'}
+ Record 'long-ui-hang' 'PASS' "Windows hang flag on owner=$($ownerProcess.Id) tid=$($dockWindow.tid)"
+ Confirm-Emergency 'long-hang-containment'
+ Record 'suspension-outlasted-input' $(if($controller.HasExited){'BLOCKED'}else{'PASS'}) "controllerStillHolding=$(!$controller.HasExited)"
+}
 function Run-HoverScenario {
  $window=Start-Bloom $true 'fixed' 'fixed'
  if(!(Wait-Until {$null -ne [P0Guest]::DockWindow([uint32]$ownerProcess.Id)} 15)){throw 'Dock window did not become visible'}
@@ -92,19 +111,25 @@ function Run-HoverScenario {
  Quit-Event
  if(!(Wait-Until {$ownerProcess.HasExited} 8) -or !(Wait-Until {Shell-Restored} 12)){throw 'Hover scenario failed graceful exit/restoration'}
 }
+# Reviewed packages only; every value is pinned from its successful hosted build.
+$target=@{
+ 'p0a.2'=@{artifact=17943526204;zip='5B4FCD3F647CF617EF0637EAE9EA004C429F64D8EC459F04DC8A6BE84053B5F0';commit='ee8312dddef5027d11a821c26756088c059d441f'}
+ 'p0a.3'=@{artifact=17945697396;zip='C6E092551B20C2A06587F5B5B0362474A6A58641955D2BA997DFE46C6C26DF17';commit='f9301fb5efd69a27d5cf6ae3ce886337ec6dac93'}
+}[[string]$env:P0_PACKAGE]
 try {
- if($env:P0_SCENARIO -cnotin @('hover','emergency')){throw 'Unknown scenario'}
+ if(!$target){throw 'Unknown package'}
+ if($env:P0_SCENARIO -cnotin @('hover','emergency','long-hang')){throw 'Unknown scenario'}
  # The workflow token reads this repository artifact only; never emitted or saved.
  $package=Join-Path $env:RUNNER_TEMP 'p0-verified-package';New-Item -ItemType Directory $package | Out-Null
  $zip=Join-Path $package 'artifact.zip'
  $headers=@{Authorization=('Bearer '+$env:GH_TOKEN);Accept='application/vnd.github+json'}
- Invoke-WebRequest -Headers $headers -Uri 'https://api.github.com/repos/moustafaadv-crypto/Next-iceland/actions/artifacts/17943526204/zip' -OutFile $zip
- if((Get-FileHash $zip).Hash -ne '5B4FCD3F647CF617EF0637EAE9EA004C429F64D8EC459F04DC8A6BE84053B5F0'){throw 'ZIP digest mismatch'}
+ Invoke-WebRequest -Headers $headers -Uri "https://api.github.com/repos/moustafaadv-crypto/Next-iceland/actions/artifacts/$($target.artifact)/zip" -OutFile $zip
+ if((Get-FileHash $zip).Hash -ne $target.zip){throw 'ZIP digest mismatch'}
  [IO.Compression.ZipFile]::ExtractToDirectory($zip,(Join-Path $package 'files'))
  $manifest=Get-Content (Join-Path $package 'files/manifest.json') -Raw | ConvertFrom-Json
- $setup=Join-Path $package 'files/Bloom Next_3.10.1-next.9-p0a.2_x64-setup.exe'
+ $setup=Join-Path $package "files/Bloom Next_3.10.1-next.9-$($env:P0_PACKAGE)_x64-setup.exe"
  $setupEntry=@($manifest.files|Where-Object name -ceq (Split-Path $setup -Leaf))
- if($setupEntry.Count -ne 1 -or !$setupEntry[0].sha256 -or (Get-FileHash $setup).Hash -ne $setupEntry[0].sha256 -or $manifest.sourceCommit -ne 'ee8312dddef5027d11a821c26756088c059d441f' -or $manifest.version -ne '3.10.1-next.9-p0a.2' -or $manifest.identifier -ne 'com.bloomcustom.next' -or !$manifest.sourceClean){throw 'Installer provenance mismatch'}
+ if($setupEntry.Count -ne 1 -or !$setupEntry[0].sha256 -or (Get-FileHash $setup).Hash -ne $setupEntry[0].sha256 -or $manifest.sourceCommit -ne $target.commit -or $manifest.version -ne "3.10.1-next.9-$($env:P0_PACKAGE)" -or $manifest.identifier -ne 'com.bloomcustom.next' -or !$manifest.sourceClean){throw 'Installer provenance mismatch'}
  Record 'artifact-provenance' 'PASS' 'Exact artifact, ZIP digest, installer digest and manifest commit/version verified'
  $install=Start-Process -FilePath $setup -ArgumentList '/S' -PassThru -WindowStyle Hidden;[void](Track $install)
  if(!$install.WaitForExit(45000) -or $install.ExitCode -ne 0){throw 'Guest installer failed or timed out'}
@@ -137,6 +162,7 @@ try {
  if(!$controller.WaitForExit(6000) -or $controller.ExitCode -ne 0 -or !$blocked -or ![P0Guest]::Ping($fixtureWindow.ToInt64(),[uint32]$fixture.Id)){throw 'Fixture suspend/resume prerequisite failed'}
  Record 'fixture-independent-suspend-resume' 'PASS' 'Blocked heartbeat observed; independent controller resumed its exact suspension'
  if($env:P0_SCENARIO -ceq 'hover'){[void](Message $fixtureWindow 0x8002);Run-HoverScenario}
+ elseif($env:P0_SCENARIO -ceq 'long-hang'){[void](Message $fixtureWindow 0x8002);Run-LongHangScenario}
  else {
  # Collision: fixture still owns the emergency chord. Bloom must remain hidden.
  $settings=@{'bloom-auto-update'='false';'bloom-weather-enabled'='false';'bloom-clipboard-monitoring-enabled'='false';'bloom-clipboard-remember-monitoring'='false';'bloom-dock-enabled'='true'}
@@ -199,11 +225,11 @@ try {
  }
  $final=[P0Guest]::ShellState()
  $survivors=@($baseProcesses|Where-Object {$_.ProcessName -in @('explorer','Runner.Worker','Runner.Listener','pwsh')}|ForEach-Object {$p=Get-Process -Id $_.Id -ErrorAction SilentlyContinue;[pscustomobject]@{pid=$_.Id;name=$_.ProcessName;sameIdentity=($p -and $p.StartTime -eq $_.StartTime)}})
- $expected=if($env:P0_SCENARIO -ceq 'hover'){@('dock-idle-control','dock-hover-workload','natural-hang-containment')}else{@('fixture-system-hotkey-delivery','fixture-independent-suspend-resume','startup-shortcut-collision','normal-quit','dock-disabled-fixed-notch-authority','dock-disabled-authority','actual-owned-ui-hang','hung-owner-containment','graceful-cleanup-stall-authority')}
+ $expected=if($env:P0_SCENARIO -ceq 'hover'){@('dock-idle-control','dock-hover-workload','natural-hang-containment')}elseif($env:P0_SCENARIO -ceq 'long-hang'){@('long-ui-hang','long-hang-containment','suspension-outlasted-input')}else{@('fixture-system-hotkey-delivery','fixture-independent-suspend-resume','startup-shortcut-collision','normal-quit','dock-disabled-fixed-notch-authority','dock-disabled-authority','actual-owned-ui-hang','hung-owner-containment','graceful-cleanup-stall-authority')}
  foreach($name in $expected) {
    if(!@($cases | Where-Object {$_.case -eq $name}).Count){Record $name 'NOT RUN' 'Not reached on this path; no retry'}
  }
- $report=[ordered]@{scenario=$env:P0_SCENARIO;artifactId=17943526204;sourceCommit='ee8312dddef5027d11a821c26756088c059d441f';elapsedSeconds=[math]::Round($clock.Elapsed.TotalSeconds,2);cases=$cases;originalShell=$shellBefore;finalShell=$final;shellRestored=(($final|ConvertTo-Json -Depth 4 -Compress) -eq $shellKey);infrastructureProcesses=$survivors;limitations='Windows Server 2022; one 1024x768 virtual display; synthetic chord input; no client/multi-monitor parity; no stability/root-cause acceptance; immediate relaunch during prior process teardown exits as a duplicate instance (run 51611692458) and is not exercised here'}
+ $report=[ordered]@{scenario=$env:P0_SCENARIO;package=$env:P0_PACKAGE;artifactId=$target.artifact;sourceCommit=$target.commit;elapsedSeconds=[math]::Round($clock.Elapsed.TotalSeconds,2);cases=$cases;originalShell=$shellBefore;finalShell=$final;shellRestored=(($final|ConvertTo-Json -Depth 4 -Compress) -eq $shellKey);infrastructureProcesses=$survivors;limitations='Windows Server 2022; one 1024x768 virtual display; synthetic chord input; no client/multi-monitor parity; no stability/root-cause acceptance; immediate relaunch during prior process teardown exits as a duplicate instance (run 51611692458) and is not exercised here'}
  $json=$report|ConvertTo-Json -Depth 8;Write-Output $json
  $resultDir=Join-Path $env:GITHUB_WORKSPACE 'p0-runtime-result';New-Item -ItemType Directory $resultDir -Force | Out-Null
  $json|Set-Content -LiteralPath (Join-Path $resultDir 'result.json') -Encoding utf8

@@ -140,7 +140,7 @@ public static class P0Guest {
    finally {if(SendInput(4,up,40)!=4)throw new Exception("Injected modifier release failed");}
  }
  public static void SuspendOwned(int pid,long created,uint tid,long hwnd,int ms) {
-   if(ms<1||ms>10000||Identity(pid)!=created)throw new Exception("Controller identity refused");
+   if(ms<1||ms>90000||Identity(pid)!=created)throw new Exception("Controller identity refused");
    uint owner;uint actual=GetWindowThreadProcessId(new IntPtr(hwnd),out owner);
    if(owner!=(uint)pid||actual!=tid)throw new Exception("Controller window/thread refused");
    var h=OpenThread(0x42,false,tid);if(h==IntPtr.Zero)throw new Exception("Controller thread unavailable");

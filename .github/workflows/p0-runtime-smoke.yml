@@ -9,6 +9,15 @@ jobs:
   smoke:
     runs-on: windows-2022
     timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        # long-hang: UI blocked past both chords. p0a.2 is the expected-fail control.
+        # hover: natural Dock hover regression.
+        include:
+          - {scenario: long-hang, package: p0a.2}
+          - {scenario: long-hang, package: p0a.3}
+          - {scenario: hover, package: p0a.3}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -17,14 +26,29 @@ jobs:
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
-          # hover: natural Dock hang reproduction; emergency: P0-A containment suite.
-          P0_SCENARIO: hover
+          P0_SCENARIO: ${{ matrix.scenario }}
+          P0_PACKAGE: ${{ matrix.package }}
         run: ./scripts/p0-guest-preflight.ps1
       - name: Preserve sanitized bounded evidence
         if: ${{ always() }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: P0-runtime-smoke-${{ github.run_id }}
+          name: P0-part-${{ matrix.scenario }}-${{ matrix.package }}
           path: p0-runtime-result/result.json
           if-no-files-found: warn
+          retention-days: 3
+  report:
+    needs: smoke
+    if: ${{ always() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Collect the case reports into one download
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh run download "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" --pattern 'P0-part-*' --dir p0-report
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: P0-runtime-smoke-${{ github.run_id }}
+          path: p0-report
           retention-days: 3
