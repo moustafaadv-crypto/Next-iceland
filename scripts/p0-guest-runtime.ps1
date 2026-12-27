@@ -138,8 +138,13 @@ function Run-MixedScenario {
  $window=Start-Bloom $true 'fixed' 'fixed' @{'bloom-launcher-enabled'='true';'bloom-launcher-shortcut'='Ctrl+Shift+Space';'bloom-clipboard-hotkey-enabled'='true';'bloom-clipboard-hotkey'='Ctrl+Shift+V';'bloom-clipboard-monitoring-enabled'='true';'bloom-clipboard-remember-monitoring'='true'}
  if(!(Wait-Until {$null -ne [P0Guest]::DockWindow([uint32]$ownerProcess.Id)} 15)){throw 'Dock window did not become visible'}
  Start-Sleep -Seconds 10
- if(![P0Guest]::SetForegroundWindow($fixtureWindow)){throw 'Owned fixture foreground prerequisite failed'}
+ [void](Message $fixtureWindow 0x8003)
+ if(![P0Guest]::SetForegroundWindow($fixtureWindow) -or !(Wait-Until {[P0Guest]::IsWindowVisible($fixtureWindow) -and [P0Guest]::ForegroundOwner() -eq [uint32]$fixture.Id} 5)){throw 'Visible foreground fixture prerequisite failed'}
  $status=Observe-Mixed 'mixed-workload' 240000
+ # Product's own event names and fixed error text only; no clipboard or window content.
+ $events=@(Get-Content -LiteralPath $diag -Tail 2000 -ErrorAction SilentlyContinue | Where-Object {$_ -match "pid=$($ownerProcess.Id) (launcher_|hotkey_)"})
+ $failures=@($events | Where-Object {$_ -match 'fail'} | Select-Object -Last 4 | ForEach-Object {$_.Substring(0,[math]::Min(240,$_.Length))})
+ Record 'panel-diagnostics' 'OBSERVED' ([ordered]@{shown=@($events -match 'launcher_shown').Count;destroyed=@($events -match 'launcher_destroyed').Count;failed=@($events -match 'fail').Count;lastFailures=$failures}|ConvertTo-Json -Compress)
  if($status -eq 'HANG'){Confirm-Emergency 'natural-hang-containment';return}
  if($status -eq 'OWNER EXITED'){throw 'Owner exited during workload'}
  Quit-Event

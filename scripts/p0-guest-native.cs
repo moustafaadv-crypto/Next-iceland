@@ -23,7 +23,8 @@ public static class P0Guest {
  [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr hwnd);
  [DllImport("user32.dll",CharSet=CharSet.Unicode)] public static extern IntPtr FindWindowW(string cls,string title);
  [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr hwnd,out uint pid);
- [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr hwnd);
+ [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr hwnd);
+ [DllImport("user32.dll")] static extern bool ShowWindow(IntPtr hwnd,int command);
  [DllImport("user32.dll")] public static extern bool IsHungAppWindow(IntPtr hwnd);
  [DllImport("user32.dll",CharSet=CharSet.Unicode)] static extern int GetClassNameW(IntPtr hwnd,StringBuilder cls,int size);
  [DllImport("user32.dll",SetLastError=true)] public static extern IntPtr SendMessageTimeoutW(IntPtr h,uint m,IntPtr w,IntPtr l,uint flags,uint timeout,out UIntPtr result);
@@ -129,7 +130,7 @@ public static class P0Guest {
    try {if(SendInput((uint)n,down,40)!=n)return false;Thread.Sleep(40);return true;}
    finally {if(SendInput((uint)n,up,40)!=n)throw new Exception("Injected key release failed");}
  }
- static uint ForegroundOwner(){uint pid;GetWindowThreadProcessId(GetForegroundWindow(),out pid);return pid;}
+ public static uint ForegroundOwner(){uint pid;GetWindowThreadProcessId(GetForegroundWindow(),out pid);return pid;}
  static IntPtr clipOwner;
  static bool WriteClipboard(string text) {
    if(clipOwner==IntPtr.Zero)clipOwner=CreateWindowExW(0,"STATIC","P0 clipboard owner",0,0,0,0,0,new IntPtr(-3),IntPtr.Zero,IntPtr.Zero,IntPtr.Zero);
@@ -163,7 +164,7 @@ public static class P0Guest {
    ushort[] launcherKeys={0x11,0x10,0x20},clipboardKeys={0x11,0x10,0x56},down={0x28},escape={0x1B};
    int[] dockRows={14,26,38,50,64},notchRows={2,8,16,24};
    var result=new MixedRun();var clock=Stopwatch.StartNew();
-   long nextPing=0,nextLook=0,stepAt=1000,pressedAt=0;int state=0,tick=0,cycle=0;bool clip=false;
+   long nextPing=0,nextLook=0,stepAt=1000,pressedAt=0;int state=0,tick=0,cycle=0,missRun=0;bool clip=false;
    while(clock.ElapsedMilliseconds<ms) {
      if(WaitEnded((int)owner,created,0)){result.ownerExited=true;break;}
      long now=clock.ElapsedMilliseconds;bool onDock=(now/3000)%2==0;tick++;
@@ -189,11 +190,11 @@ public static class P0Guest {
        pressedAt=now;state=1;nextLook=0;
      } else if((state==1||state==3)&&now>=nextLook) {
        nextLook=now+50;bool open=NamedWindow(owner,"Bloom Next Command")!=null;
-       if(state==1&&open){long took=now-pressedAt;
+       if(state==1&&open){long took=now-pressedAt;missRun=0;
          if(clip){result.clipboardOpens++;result.clipboardMaxOpenMs=Math.Max(result.clipboardMaxOpenMs,took);}
          else {result.launcherOpens++;result.launcherMaxOpenMs=Math.Max(result.launcherMaxOpenMs,took);}
          result.lastStep=name+"-shown";state=2;stepAt=now+700;}
-       else if(state==1&&now-pressedAt>6000){result.openMisses++;result.lastStep=name+"-open-missed";state=0;stepAt=now+800;clip=!clip;cycle++;}
+       else if(state==1&&now-pressedAt>6000){result.openMisses++;result.lastStep=name+"-open-missed";state=0;stepAt=now+800;clip=!clip;cycle++;if(++missRun==4)break;}
        else if(state==3&&!open){if(clip)result.clipboardCloses++;else result.launcherCloses++;result.lastStep=name+"-closed";state=0;stepAt=now+800;clip=!clip;cycle++;}
        else if(state==3&&now-pressedAt>6000){result.panelStuck=true;break;}
      } else if(state==2&&now>=stepAt) {
@@ -272,6 +273,8 @@ public static class P0Guest {
      if(m==0x312){received++;return IntPtr.Zero;}
      if(m==0x8001)return new IntPtr(received);
      if(m==0x8002){if(registered)UnregisterHotKey(IntPtr.Zero,16974);registered=false;return IntPtr.Zero;}
+     // A hidden parent start hides this window; Launcher refuses to open over a hidden one.
+     if(m==0x8003){ShowWindow(h,5);return IntPtr.Zero;}
      if(m==0x10){DestroyWindow(h);return IntPtr.Zero;}
      if(m==2){PostQuitMessage(0);return IntPtr.Zero;}
      return DefWindowProcW(h,m,w,l);
