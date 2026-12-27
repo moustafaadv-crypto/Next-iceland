@@ -73,6 +73,8 @@ public static class P0Guest {
    return SendMouse(1,move,40)==1;
  }
  public sealed class Workload {public long elapsedMs,moves,interactiveSamples,interactiveFlips,recoveredStalls,maxStallMs,blockedAtMs=-1;public bool blocked,ownerExited;}
+ // Exit is read from the process signal: Identity still answers for an exited
+ // process while the harness holds its handle, which would report a crash as a hang.
  // One bounded workload. hover=false keeps the pointer still at mid-screen (control).
  // blocked=true only when the Dock UI thread fails WM_NULL continuously for confirmMs.
  public static Workload Observe(long hwnd,uint owner,long created,bool hover,int ms,int confirmMs) {
@@ -85,7 +87,7 @@ public static class P0Guest {
    var result=new Workload();var clock=Stopwatch.StartNew();long nextPing=0;bool last=false;
    if(!MoveTo(GetSystemMetrics(0)/2,GetSystemMetrics(1)/2))throw new Exception("Pointer input refused");
    while(clock.ElapsedMilliseconds<ms) {
-     if(Identity((int)owner)!=created){result.ownerExited=true;break;}
+     if(WaitEnded((int)owner,created,0)){result.ownerExited=true;break;}
      if(hover){
        x+=direction*9;if(x>centre+span||x<centre-span){direction=-direction;step++;}
        if(!MoveTo(x,r.bottom-rows[step%rows.Length]))throw new Exception("Pointer input refused");
@@ -98,10 +100,107 @@ public static class P0Guest {
        if(!Ping(hwnd,owner)){
          long start=clock.ElapsedMilliseconds;bool back=false;
          while(clock.ElapsedMilliseconds-start<confirmMs){if(Ping(hwnd,owner)){back=true;break;}Thread.Sleep(100);}
-         if(!back){result.ownerExited=Identity((int)owner)!=created;result.blocked=!result.ownerExited;result.blockedAtMs=start;break;}
+         if(!back){result.ownerExited=WaitEnded((int)owner,created,0);result.blocked=!result.ownerExited;result.blockedAtMs=start;break;}
          result.recoveredStalls++;result.maxStallMs=Math.Max(result.maxStallMs,clock.ElapsedMilliseconds-start);
        }
        nextPing=clock.ElapsedMilliseconds+250;
+     }
+     Thread.Sleep(8);
+   }
+   result.elapsedMs=clock.ElapsedMilliseconds;return result;
+ }
+ public static Window NamedWindow(uint owner,string title) {
+   foreach(var w in OwnedWindows(owner)){var t=new StringBuilder(64);GetWindowTextW(new IntPtr(w.hwnd),t,64);if(w.visible&&t.ToString()==title)return w;}
+   return null;
+ }
+ [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
+ [DllImport("user32.dll",SetLastError=true)] static extern bool OpenClipboard(IntPtr owner);
+ [DllImport("user32.dll")] static extern bool EmptyClipboard();
+ [DllImport("user32.dll")] static extern bool CloseClipboard();
+ [DllImport("user32.dll")] static extern IntPtr SetClipboardData(uint format,IntPtr memory);
+ [DllImport("user32.dll")] static extern uint GetClipboardSequenceNumber();
+ [DllImport("kernel32.dll")] static extern IntPtr GlobalAlloc(uint flags,UIntPtr bytes);
+ [DllImport("kernel32.dll")] static extern IntPtr GlobalLock(IntPtr memory);
+ [DllImport("kernel32.dll")] static extern bool GlobalUnlock(IntPtr memory);
+ [DllImport("kernel32.dll")] static extern IntPtr GlobalFree(IntPtr memory);
+ static bool Press(ushort[] keys) {
+   int n=keys.Length;var down=new Input[n];var up=new Input[n];
+   for(int i=0;i<n;i++){down[i]=new Input{type=1,vk=keys[i]};up[i]=new Input{type=1,vk=keys[n-1-i],flags=2};}
+   try {if(SendInput((uint)n,down,40)!=n)return false;Thread.Sleep(40);return true;}
+   finally {if(SendInput((uint)n,up,40)!=n)throw new Exception("Injected key release failed");}
+ }
+ static uint ForegroundOwner(){uint pid;GetWindowThreadProcessId(GetForegroundWindow(),out pid);return pid;}
+ static IntPtr clipOwner;
+ static bool WriteClipboard(string text) {
+   if(clipOwner==IntPtr.Zero)clipOwner=CreateWindowExW(0,"STATIC","P0 clipboard owner",0,0,0,0,0,new IntPtr(-3),IntPtr.Zero,IntPtr.Zero,IntPtr.Zero);
+   uint before=GetClipboardSequenceNumber();if(!OpenClipboard(clipOwner))return false;
+   try {if(!EmptyClipboard())return false;var chars=(text+"\0").ToCharArray();var memory=GlobalAlloc(2,new UIntPtr((uint)chars.Length*2));if(memory==IntPtr.Zero)return false;
+     var target=GlobalLock(memory);if(target==IntPtr.Zero){GlobalFree(memory);return false;}Marshal.Copy(chars,0,target,chars.Length);GlobalUnlock(memory);
+     if(SetClipboardData(13,memory)==IntPtr.Zero){GlobalFree(memory);return false;}
+   } finally {CloseClipboard();}
+   return GetClipboardSequenceNumber()!=before;
+ }
+ // Replaceable only so the loop can be checked against dummy windows without real input.
+ public static Func<int,int,bool> PointerInput=MoveTo;
+ public static Func<ushort[],bool> KeyInput=Press;
+ public static Func<uint> ForegroundInput=ForegroundOwner;
+ public static Func<string,bool> ClipboardInput=WriteClipboard;
+ public sealed class MixedRun {
+   public long elapsedMs,moves,dockInteractive,notchInteractive,clipboardWrites,clipboardWriteMisses,recoveredStalls,maxStallMs,blockedAtMs=-1;
+   public long launcherOpens,launcherCloses,launcherMaxOpenMs,clipboardOpens,clipboardCloses,clipboardMaxOpenMs,openMisses,focusRefusals;
+   public bool blocked,ownerExited,panelStuck;public string lastStep="start";
+ }
+ // The pointer never stops alternating between Dock and Notch while Launcher and
+ // Clipboard open and close, so their window work overlaps hover work.
+ // Panel keys are sent only while the exact owner holds the foreground.
+ public static MixedRun Mixed(uint owner,long created,int ms,int confirmMs) {
+   if(ms<1000||ms>300000||confirmMs<5000||confirmMs>15000)throw new Exception("Mixed bounds refused");
+   if(Identity((int)owner)!=created)throw new Exception("Mixed identity refused");
+   var dock=NamedWindow(owner,"Bloom Next Dock");var notch=NamedWindow(owner,"Bloom Next");
+   if(dock==null||notch==null)throw new Exception("Dock or Notch window unavailable");
+   var dh=new IntPtr(dock.hwnd);var nh=new IntPtr(notch.hwnd);Rect d,n;
+   if(!GetWindowRect(dh,out d)||!GetWindowRect(nh,out n)||d.right-d.left<200||n.right-n.left<200)throw new Exception("Dock or Notch rectangle refused");
+   ushort[] launcherKeys={0x11,0x10,0x20},clipboardKeys={0x11,0x10,0x56},down={0x28},escape={0x1B};
+   int[] dockRows={14,26,38,50,64},notchRows={2,8,16,24};
+   var result=new MixedRun();var clock=Stopwatch.StartNew();
+   long nextPing=0,nextLook=0,stepAt=1000,pressedAt=0;int state=0,tick=0,cycle=0;bool clip=false;
+   while(clock.ElapsedMilliseconds<ms) {
+     if(WaitEnded((int)owner,created,0)){result.ownerExited=true;break;}
+     long now=clock.ElapsedMilliseconds;bool onDock=(now/3000)%2==0;tick++;
+     Rect r=onDock?d:n;int span=onDock?Math.Min(360,(r.right-r.left)/2-20):150;
+     int phase=(tick*9)%(4*span),offset=phase<2*span?phase-span:3*span-phase,row=tick/40;
+     if(!PointerInput((r.left+r.right)/2+offset,onDock?r.bottom-dockRows[row%5]:r.top+notchRows[row%4]))throw new Exception("Pointer input refused");
+     result.moves++;
+     if((GetWindowLongPtrW(onDock?dh:nh,-20).ToInt64()&0x20)==0){if(onDock)result.dockInteractive++;else result.notchInteractive++;}
+     if(now>=nextPing) {
+       if(!Ping(dock.hwnd,owner)) {
+         long start=now;bool back=false;
+         while(clock.ElapsedMilliseconds-start<confirmMs){if(Ping(dock.hwnd,owner)){back=true;break;}Thread.Sleep(100);}
+         if(!back){result.ownerExited=WaitEnded((int)owner,created,0);result.blocked=!result.ownerExited;result.blockedAtMs=start;break;}
+         long stall=clock.ElapsedMilliseconds-start;result.recoveredStalls++;result.maxStallMs=Math.Max(result.maxStallMs,stall);
+         stepAt+=stall;pressedAt+=stall;
+       }
+       nextPing=clock.ElapsedMilliseconds+250;
+     }
+     now=clock.ElapsedMilliseconds;string name=clip?"clipboard":"launcher";
+     if(state==0&&now>=stepAt) {
+       if(clip){if(ClipboardInput("P0 synthetic clip "+cycle))result.clipboardWrites++;else result.clipboardWriteMisses++;}
+       result.lastStep=name+"-open";if(!KeyInput(clip?clipboardKeys:launcherKeys))throw new Exception("Panel shortcut delivery incomplete");
+       pressedAt=now;state=1;nextLook=0;
+     } else if((state==1||state==3)&&now>=nextLook) {
+       nextLook=now+50;bool open=NamedWindow(owner,"Bloom Next Command")!=null;
+       if(state==1&&open){long took=now-pressedAt;
+         if(clip){result.clipboardOpens++;result.clipboardMaxOpenMs=Math.Max(result.clipboardMaxOpenMs,took);}
+         else {result.launcherOpens++;result.launcherMaxOpenMs=Math.Max(result.launcherMaxOpenMs,took);}
+         result.lastStep=name+"-shown";state=2;stepAt=now+700;}
+       else if(state==1&&now-pressedAt>6000){result.openMisses++;result.lastStep=name+"-open-missed";state=0;stepAt=now+800;clip=!clip;cycle++;}
+       else if(state==3&&!open){if(clip)result.clipboardCloses++;else result.launcherCloses++;result.lastStep=name+"-closed";state=0;stepAt=now+800;clip=!clip;cycle++;}
+       else if(state==3&&now-pressedAt>6000){result.panelStuck=true;break;}
+     } else if(state==2&&now>=stepAt) {
+       if(ForegroundInput()==owner){if(!KeyInput(down))throw new Exception("Panel key delivery incomplete");}
+       if(ForegroundInput()==owner){result.lastStep=name+"-close";if(!KeyInput(escape))throw new Exception("Panel key delivery incomplete");}
+       else result.focusRefusals++;
+       pressedAt=now;state=3;nextLook=0;
      }
      Thread.Sleep(8);
    }

@@ -12,10 +12,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # long-hang: UI blocked past both chords. p0a.2 is the expected-fail control.
+        # mixed: overlapping Dock, Notch, Launcher and Clipboard use, twice on separate guests.
         include:
-          - {scenario: long-hang, package: p0a.2}
-          - {scenario: long-hang, package: p0a.3}
+          - {scenario: mixed, package: p0a.3, copy: a}
+          - {scenario: mixed, package: p0a.3, copy: b}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -31,7 +31,7 @@ jobs:
         if: ${{ always() }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: P0-part-${{ matrix.scenario }}-${{ matrix.package }}
+          name: P0-part-${{ matrix.scenario }}-${{ matrix.package }}-${{ matrix.copy }}
           path: p0-runtime-result/result.json
           if-no-files-found: warn
           retention-days: 3

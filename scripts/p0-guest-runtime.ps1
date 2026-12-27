@@ -24,11 +24,12 @@ function Confirm-PriorSessionEnded {
  if($guardian -and ![P0Guest]::WaitEnded($guardian.Id,$guardianCreated,10000)){throw 'Prior guardian process did not end within 10s'}
  Record 'prior-session-ended' 'PASS' "owner=$($ownerProcess.Id) guardian=$(if($guardian){$guardian.Id}else{'none'}); process objects signalled or gone"
 }
-function Start-Bloom([bool]$dock,[ValidateSet('fixed','smart')][string]$notch='fixed',[ValidateSet('fixed','smart')][string]$dockMode='smart'){
+function Start-Bloom([bool]$dock,[ValidateSet('fixed','smart')][string]$notch='fixed',[ValidateSet('fixed','smart')][string]$dockMode='smart',[hashtable]$extra=@{}){
  if($ownerProcess -and !$ownerProcess.HasExited){throw 'Prior owner is still alive'}
  Confirm-PriorSessionEnded
  if(Test-Path -LiteralPath $marker){throw 'Prior recovery marker remains; no reset/retry'}
  $settings=@{'bloom-auto-update'='false';'bloom-weather-enabled'='false';'bloom-dock-enabled'=($dock.ToString().ToLowerInvariant());'bloom-dock-mode'=$dockMode;'bloom-notch-mode'=$notch;'bloom-notch-displays'='primary';'bloom-dock-displays'='primary';'bloom-overlay-displays'='primary';'bloom-clipboard-monitoring-enabled'='false';'bloom-clipboard-remember-monitoring'='false';'bloom-clipboard-image-capture'='false';'bloom-launcher-usage-recording'='false'}
+ foreach($key in $extra.Keys){$settings[$key]=$extra[$key]}
  $settings | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $data 'settings.json') -Encoding utf8
  $script:ownerProcess=Start-Process -FilePath $binary -PassThru -WindowStyle Hidden
  $script:ownerCreated=Track $ownerProcess
@@ -116,6 +117,35 @@ function Run-HoverScenario {
  Quit-Event
  if(!(Wait-Until {$ownerProcess.HasExited} 8) -or !(Wait-Until {Shell-Restored} 12)){throw 'Hover scenario failed graceful exit/restoration'}
 }
+function Owner-Resources {
+ $ownerProcess.Refresh()
+ return [ordered]@{handles=$ownerProcess.HandleCount;threads=$ownerProcess.Threads.Count;privateMB=[math]::Round($ownerProcess.PrivateMemorySize64/1MB,1)}
+}
+# Mixed use: Dock and Notch hover with Launcher, Clipboard capture and Clipboard panel
+# overlapping. No suspension or injected stall. A run that did not really use every
+# surface is NOT EXERCISED, never a pass.
+function Observe-Mixed($name,[int]$ms){
+ $before=Owner-Resources
+ $run=[P0Guest]::Mixed([uint32]$ownerProcess.Id,$ownerCreated,$ms,7000)
+ $after=if($run.ownerExited){$null}else{Owner-Resources}
+ $status=if($run.ownerExited){'OWNER EXITED'}elseif($run.blocked){'HANG'}elseif($run.panelStuck){'PANEL STUCK'}
+  elseif($run.dockInteractive -lt 100 -or $run.notchInteractive -lt 100 -or $run.launcherCloses -lt 10 -or $run.clipboardCloses -lt 10 -or $run.clipboardWrites -lt 10){'NOT EXERCISED'}
+  elseif($run.openMisses -or $run.focusRefusals -or $run.clipboardWriteMisses){'NO HANG WITH MISSES'}else{'NO HANG'}
+ Record $name $status ([ordered]@{run=$run;resourcesBefore=$before;resourcesAfter=$after}|ConvertTo-Json -Depth 4 -Compress)
+ return $status
+}
+function Run-MixedScenario {
+ $window=Start-Bloom $true 'fixed' 'fixed' @{'bloom-launcher-enabled'='true';'bloom-launcher-shortcut'='Ctrl+Shift+Space';'bloom-clipboard-hotkey-enabled'='true';'bloom-clipboard-hotkey'='Ctrl+Shift+V';'bloom-clipboard-monitoring-enabled'='true';'bloom-clipboard-remember-monitoring'='true'}
+ if(!(Wait-Until {$null -ne [P0Guest]::DockWindow([uint32]$ownerProcess.Id)} 15)){throw 'Dock window did not become visible'}
+ Start-Sleep -Seconds 10
+ if(![P0Guest]::SetForegroundWindow($fixtureWindow)){throw 'Owned fixture foreground prerequisite failed'}
+ $status=Observe-Mixed 'mixed-workload' 240000
+ if($status -eq 'HANG'){Confirm-Emergency 'natural-hang-containment';return}
+ if($status -eq 'OWNER EXITED'){throw 'Owner exited during workload'}
+ Quit-Event
+ if(!(Wait-Until {$ownerProcess.HasExited} 8) -or !(Wait-Until {Shell-Restored} 12)){throw 'Mixed scenario failed graceful exit/restoration'}
+ Record 'mixed-graceful-exit' 'PASS' 'Exact owner exited; original shell state restored'
+}
 # Reviewed packages only; every value is pinned from its successful hosted build.
 $target=@{
  'p0a.2'=@{artifact=17943526204;zip='5B4FCD3F647CF617EF0637EAE9EA004C429F64D8EC459F04DC8A6BE84053B5F0';commit='ee8312dddef5027d11a821c26756088c059d441f'}
@@ -123,7 +153,7 @@ $target=@{
 }[[string]$env:P0_PACKAGE]
 try {
  if(!$target){throw 'Unknown package'}
- if($env:P0_SCENARIO -cnotin @('hover','emergency','long-hang')){throw 'Unknown scenario'}
+ if($env:P0_SCENARIO -cnotin @('hover','emergency','long-hang','mixed')){throw 'Unknown scenario'}
  # The workflow token reads this repository artifact only; never emitted or saved.
  $package=Join-Path $env:RUNNER_TEMP 'p0-verified-package';New-Item -ItemType Directory $package | Out-Null
  $zip=Join-Path $package 'artifact.zip'
@@ -168,6 +198,7 @@ try {
  Record 'fixture-independent-suspend-resume' 'PASS' 'Blocked heartbeat observed; independent controller resumed its exact suspension'
  if($env:P0_SCENARIO -ceq 'hover'){[void](Message $fixtureWindow 0x8002);Run-HoverScenario}
  elseif($env:P0_SCENARIO -ceq 'long-hang'){[void](Message $fixtureWindow 0x8002);Run-LongHangScenario}
+ elseif($env:P0_SCENARIO -ceq 'mixed'){[void](Message $fixtureWindow 0x8002);Run-MixedScenario}
  else {
  # Collision: fixture still owns the emergency chord. Bloom must remain hidden.
  $settings=@{'bloom-auto-update'='false';'bloom-weather-enabled'='false';'bloom-clipboard-monitoring-enabled'='false';'bloom-clipboard-remember-monitoring'='false';'bloom-dock-enabled'='true'}
@@ -230,7 +261,7 @@ try {
  }
  $final=[P0Guest]::ShellState()
  $survivors=@($baseProcesses|Where-Object {$_.ProcessName -in @('explorer','Runner.Worker','Runner.Listener','pwsh')}|ForEach-Object {$p=Get-Process -Id $_.Id -ErrorAction SilentlyContinue;[pscustomobject]@{pid=$_.Id;name=$_.ProcessName;sameIdentity=($p -and $p.StartTime -eq $_.StartTime)}})
- $expected=if($env:P0_SCENARIO -ceq 'hover'){@('dock-idle-control','dock-hover-workload','natural-hang-containment')}elseif($env:P0_SCENARIO -ceq 'long-hang'){@('long-ui-hang','long-hang-containment','suspension-outlasted-input')}else{@('fixture-system-hotkey-delivery','fixture-independent-suspend-resume','startup-shortcut-collision','normal-quit','dock-disabled-fixed-notch-authority','dock-disabled-authority','actual-owned-ui-hang','hung-owner-containment','graceful-cleanup-stall-authority')}
+ $expected=if($env:P0_SCENARIO -ceq 'hover'){@('dock-idle-control','dock-hover-workload','natural-hang-containment')}elseif($env:P0_SCENARIO -ceq 'long-hang'){@('long-ui-hang','long-hang-containment','suspension-outlasted-input')}elseif($env:P0_SCENARIO -ceq 'mixed'){@('mixed-workload','mixed-graceful-exit','natural-hang-containment')}else{@('fixture-system-hotkey-delivery','fixture-independent-suspend-resume','startup-shortcut-collision','normal-quit','dock-disabled-fixed-notch-authority','dock-disabled-authority','actual-owned-ui-hang','hung-owner-containment','graceful-cleanup-stall-authority')}
  foreach($name in $expected) {
    if(!@($cases | Where-Object {$_.case -eq $name}).Count){Record $name 'NOT RUN' 'Not reached on this path; no retry'}
  }
