@@ -161,3 +161,19 @@ test("pointer workers never wait for the UI thread while holding a shared rectan
   assert.equal(dock.split(`${lock}.`).length,2,lock);
  }
 });
+
+test("the keyboard hook never depends on the UI thread or a settings lock",()=>{
+ const source=read("services");
+ const between=(from,to)=>{const a=source.indexOf(from),b=source.indexOf(to,a);assert.ok(a>=0&&b>a,from);return source.slice(a,b);};
+ const setup=between("pub fn setup_keyboard_hook(","/// Maps the top-row digit keys");
+ assert.doesNotMatch(setup,/run_on_main_thread/);
+ assert.match(setup,/\.spawn\(run_keyboard_hook_thread\)/);
+ const owner=between("fn run_keyboard_hook_thread(","fn set_keyboard_hook(");
+ assert.match(owner,/GetMessageW/);
+ assert.ok(owner.indexOf("PeekMessageW(&mut")<owner.indexOf("KEYBOARD_HOOK_THREAD.store"));
+ assert.doesNotMatch(owner,/\.lock\(|get_setting|dock_win_number_enabled/);
+ assert.equal(source.split("set_keyboard_hook(").length,3);
+ assert.equal(source.split("WH_KEYBOARD_LL, Some(").length,2);
+ const proc=between('fn keyboard_hook_proc(',"use crate::state::*;");
+ assert.doesNotMatch(proc,/\.lock\(|get_setting|dock_win_number_enabled|run_on_main_thread|\.emit/);
+});

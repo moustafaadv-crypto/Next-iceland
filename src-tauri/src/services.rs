@@ -34,6 +34,11 @@ const MASK_VK: u16 = 0xE8;
 
 /// Raw handle of the installed keyboard hook, 0 while none is installed.
 static KEYBOARD_HOOK: AtomicIsize = AtomicIsize::new(0);
+/// Whether Win+1-9 should be claimed now. The hook reads this instead of the
+/// settings lock, so a key press never waits for another thread.
+static KEYBOARD_HOOK_WANTED: AtomicBool = AtomicBool::new(false);
+/// Id of the thread that owns the hook, 0 until its message queue exists.
+static KEYBOARD_HOOK_THREAD: AtomicU32 = AtomicU32::new(0);
 
 /// Win+1-9 is the only feature that needs a global keyboard hook: Explorer
 /// already registers those hotkeys, so `RegisterHotKey` can't claim them.
@@ -42,21 +47,51 @@ static KEYBOARD_HOOK: AtomicIsize = AtomicIsize::new(0);
 /// (the dock replaces the taskbar and the setting is on); the rest of the time
 /// Bloom doesn't see the keyboard at all.
 pub fn setup_keyboard_hook(app_handle: AppHandle) {
-    let _ = KEYBOARD_HOOK_APP_HANDLE.set(app_handle.clone());
-    std::thread::spawn(move || {
+    let _ = KEYBOARD_HOOK_APP_HANDLE.set(app_handle);
+    std::thread::Builder::new()
+        .name("bloom-keyboard-hook".into())
+        .spawn(run_keyboard_hook_thread)
+        .expect("Failed to start keyboard hook thread");
+    std::thread::spawn(|| {
+        use windows::Win32::UI::WindowsAndMessaging::{PostThreadMessageW, WM_APP};
         // Exiting removes the hook with the process; never touch it mid-shutdown.
         while !SHUTTING_DOWN.load(Ordering::Relaxed) {
             let wanted = NATIVE_TASKBAR_HIDDEN.load(Ordering::Relaxed) && dock_win_number_enabled();
-            if wanted != (KEYBOARD_HOOK.load(Ordering::Relaxed) != 0) {
-                // A low-level hook runs on the thread that installed it, which
-                // needs a message loop, so install and remove it on the main thread.
-                let _ = app_handle.run_on_main_thread(move || set_keyboard_hook(wanted));
+            KEYBOARD_HOOK_WANTED.store(wanted, Ordering::Relaxed);
+            let thread = KEYBOARD_HOOK_THREAD.load(Ordering::Acquire);
+            if thread != 0 && wanted != (KEYBOARD_HOOK.load(Ordering::Relaxed) != 0) {
+                let _ = unsafe { PostThreadMessageW(thread, WM_APP, WPARAM(0), LPARAM(0)) };
             }
             std::thread::sleep(Duration::from_millis(500));
         }
     });
 }
 
+/// A low-level hook runs on the thread that installed it, and Windows holds
+/// every key press in the session until that thread answers. It must therefore
+/// never be the UI thread: a hang there would delay the whole keyboard,
+/// including the emergency exit shortcut.
+fn run_keyboard_hook_thread() {
+    use windows::Win32::System::Threading::GetCurrentThreadId;
+    use windows::Win32::UI::WindowsAndMessaging::{
+        DispatchMessageW, GetMessageW, PeekMessageW, MSG, PM_NOREMOVE, WM_APP,
+    };
+    unsafe {
+        let mut message = MSG::default();
+        // Creates the message queue before the thread id is published.
+        let _ = PeekMessageW(&mut message, None, 0, 0, PM_NOREMOVE);
+        KEYBOARD_HOOK_THREAD.store(GetCurrentThreadId(), Ordering::Release);
+        while GetMessageW(&mut message, None, 0, 0).0 > 0 {
+            if message.hwnd.0.is_null() && message.message == WM_APP {
+                set_keyboard_hook(KEYBOARD_HOOK_WANTED.load(Ordering::Relaxed));
+            } else {
+                DispatchMessageW(&message);
+            }
+        }
+    }
+}
+
+/// Only for the keyboard hook thread, which must own the hook.
 fn set_keyboard_hook(enabled: bool) {
     use windows::Win32::UI::WindowsAndMessaging::{UnhookWindowsHookEx, HHOOK, WH_KEYBOARD_LL};
     let current = KEYBOARD_HOOK.load(Ordering::Relaxed);
@@ -207,7 +242,7 @@ unsafe extern "system" fn keyboard_hook_proc(
                             WIN_KEY_DOWN.store(false, Ordering::Relaxed);
                             WIN_NUMBER_HELD.store(0, Ordering::Relaxed);
                         } else if NATIVE_TASKBAR_HIDDEN.load(Ordering::Relaxed)
-                            && dock_win_number_enabled()
+                            && KEYBOARD_HOOK_WANTED.load(Ordering::Relaxed)
                         {
                             if WIN_NUMBER_HELD.swap(slot, Ordering::Relaxed) != slot {
                                 send_start_menu_mask();
