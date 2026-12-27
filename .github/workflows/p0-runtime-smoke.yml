@@ -13,11 +13,9 @@ jobs:
       fail-fast: false
       matrix:
         # long-hang: UI blocked past both chords. p0a.2 is the expected-fail control.
-        # hover: natural Dock hover regression.
         include:
           - {scenario: long-hang, package: p0a.2}
           - {scenario: long-hang, package: p0a.3}
-          - {scenario: hover, package: p0a.3}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:

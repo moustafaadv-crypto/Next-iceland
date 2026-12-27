@@ -94,9 +94,14 @@ function Run-LongHangScenario {
  if(![P0Guest]::Ping($dockWindow.hwnd,[uint32]$ownerProcess.Id)){throw 'UI already blocked before suspension'}
  $script:controller=Controller $ownerProcess $ownerCreated $dockWindow.tid $dockWindow.hwnd 90000
  if(!(Wait-Until {![P0Guest]::Ping($dockWindow.hwnd,[uint32]$ownerProcess.Id)} 10)){throw 'Owned UI suspension was not observed'}
- Start-Sleep -Seconds 7
- if([P0Guest]::Ping($dockWindow.hwnd,[uint32]$ownerProcess.Id) -or ![P0Guest]::IsHungAppWindow([IntPtr]::new($dockWindow.hwnd))){throw 'Long UI hang not established'}
- Record 'long-ui-hang' 'PASS' "Windows hang flag on owner=$($ownerProcess.Id) tid=$($dockWindow.tid)"
+ # Unanswered WM_NULL for 7s is the proof. Windows raises its own hang flag only
+ # once the blocked window has unhandled input, so that flag is recorded, not required.
+ $blocked=[Diagnostics.Stopwatch]::StartNew()
+ while($blocked.ElapsedMilliseconds -lt 7000){
+  if([P0Guest]::Ping($dockWindow.hwnd,[uint32]$ownerProcess.Id)){throw "UI answered after $($blocked.ElapsedMilliseconds)ms; long hang not established"}
+  Start-Sleep -Milliseconds 250
+ }
+ Record 'long-ui-hang' 'PASS' "owner=$($ownerProcess.Id) tid=$($dockWindow.tid) unansweredMs=$($blocked.ElapsedMilliseconds) windowsHangFlag=$([P0Guest]::IsHungAppWindow([IntPtr]::new($dockWindow.hwnd)))"
  Confirm-Emergency 'long-hang-containment'
  Record 'suspension-outlasted-input' $(if($controller.HasExited){'BLOCKED'}else{'PASS'}) "controllerStillHolding=$(!$controller.HasExited)"
 }
