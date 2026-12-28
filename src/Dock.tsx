@@ -14,6 +14,13 @@ import { reconcilePreviewWindows } from "./dockPreview";
 import { currentMonitor } from "@tauri-apps/api/window";
 import { previewWorkArea, previewLayout, placePreview, previewRetention } from "./previewGeometry";
 import { dockOverlapSpan } from "./dockGeometry";
+import {
+	createFileDrag,
+	fileDragLabel,
+	NO_FILE_DRAG,
+	type DropTarget,
+	type FileDragView
+} from "./dockFileDrag";
 import { activationReport, changedActivation } from "./activationGeometry";
 
 import {
@@ -250,6 +257,10 @@ const Dock = memo(function Dock() {
 	const observedTrayPathsRef = useRef(new Set<string>());
 	const [isDragging, setIsDragging] = useState(false);
 	const [hoveredApp, setHoveredApp] = useState<string | null>(null);
+	// Files dragged in from another app. OLE owns the pointer meanwhile, so none
+	// of the mouse handlers below run until the drag ends.
+	const [fileDragActive, setFileDragActive] = useState(false);
+	const [fileDrag, setFileDrag] = useState<FileDragView>(NO_FILE_DRAG);
 	const [pressedApp, setPressedApp] = useState<string | null>(null);
 	const [isReady, setIsReady] = useState(false);
 	const [isImpacted, setIsImpacted] = useState(false);
@@ -1082,7 +1093,7 @@ const Dock = memo(function Dock() {
 				wanted.push(
 					padRect(
 						{ x: bar.left, y: bar.top, width: bar.width, height: bar.height },
-						(isSecondaryDock ? 16 : 42) * scale
+						(isSecondaryDock && !fileDragActive ? 16 : 42) * scale
 					)
 				);
 			if (isDragging) {
@@ -1271,8 +1282,11 @@ const Dock = memo(function Dock() {
 	// Only a deliberate icon hover dismisses Start. Once dismissed, the session
 	// belongs to the whole dock, including the gaps between icons and its popups.
 	const dockPopupRequested = !!contextMenu || showAddPopup || nativeMenuOpen;
+	// Dismissing Start sends Escape, which would also cancel a file drag.
 	const dockHoverTarget =
-		hoveredApp !== null && (!startItem || hoveredApp !== itemKey(startItem)) ? hoveredApp : null;
+		!fileDragActive && hoveredApp !== null && (!startItem || hoveredApp !== itemKey(startItem))
+			? hoveredApp
+			: null;
 	const keepShellInteraction =
 		shellInteraction && (isDockHovered || !!previewData || dockPopupRequested);
 	useEffect(() => {
@@ -1678,6 +1692,137 @@ const Dock = memo(function Dock() {
 		};
 	}, [hoveredApp, isDragging, dockItems, dockPreviewEnabled, isHidden, dockPopupRequested]);
 
+	const fileDragHost = useRef({
+		target: (_x: number, _y: number): DropTarget | null => null,
+		app: (_key: string): object | null => null,
+		listsWindows: false
+	});
+	useEffect(() => {
+		const find = (key: string) => dockItems.find((item) => itemKey(item) === key);
+		const windowsOf = (app: AppInfo) =>
+			app.is_running && !app.is_background
+				? (app.all_hwnds?.map(([hwnd]) => hwnd) ?? (app.hwnd ? [app.hwnd] : []))
+				: [];
+		fileDragHost.current = {
+			listsWindows: dockPreviewEnabled,
+			target: (x, y) => {
+				const at = document.elementFromPoint(
+					x / window.devicePixelRatio,
+					y / window.devicePixelRatio
+				);
+				const card = at?.closest<HTMLElement>("[data-preview-hwnd]");
+				const list = card?.closest<HTMLElement>("[data-preview-id]")?.dataset.previewId;
+				if (card && list)
+					return { kind: "window", key: list, hwnd: Number(card.dataset.previewHwnd) };
+				const key = at?.closest<HTMLElement>("[data-preview-anchor]")?.dataset.previewAnchor;
+				const app = key ? find(key) : undefined;
+				if (!key || !app || app.path.toLowerCase().includes("bloom-next.exe")) return null;
+				return { kind: "app", key, windows: windowsOf(app) };
+			},
+			app: (key) => {
+				const app = find(key);
+				return app
+					? {
+							name: app.name,
+							path: app.path,
+							icon_path: app.icon_path ?? null,
+							executable: app.executable ?? null,
+							hwnd: windowsOf(app)[0] ?? null
+						}
+					: null;
+			}
+		};
+	});
+	useEffect(() => {
+		const controller = createFileDrag({
+			view: setFileDrag,
+			support: async (drag, key) => {
+				const target = fileDragHost.current.app(key);
+				return target ? invoke("dock_drop_support", { drag, target }) : "hold";
+			},
+			accept: (accept) => {
+				invoke("dock_drop_accept", { accept }).catch(() => {});
+			},
+			raise: (hwnd) => invoke<boolean>("dock_drop_raise", { hwnd }),
+			open: async (drag, key) => {
+				const target = fileDragHost.current.app(key);
+				if (target) await invoke("dock_drop_open", { drag, target });
+			},
+			cancel: () => {
+				invoke("dock_drop_cancel").catch(() => {});
+			},
+			fail: showActionError,
+			listsWindows: () => fileDragHost.current.listsWindows
+		});
+		// The Dock slides, grows and opens lists under a resting pointer, which
+		// sends no new position, so what lies there is looked up again.
+		let point = { x: 0, y: 0 };
+		let recheck: ReturnType<typeof setInterval> | undefined;
+		const end = () => {
+			clearInterval(recheck);
+			setFileDragActive(false);
+			setIsDockHovered(false);
+			setHoveredApp(null);
+		};
+		const unlisten = getCurrentWebviewWindow().listen<{
+			phase: "enter" | "move" | "leave" | "drop";
+			drag: number;
+			x: number;
+			y: number;
+		}>("dock-file-drag", ({ payload: { phase, drag, x, y } }) => {
+			if (phase === "leave") {
+				controller.leave();
+				end();
+				return;
+			}
+			point = { x, y };
+			const target = fileDragHost.current.target(x, y);
+			if (phase === "enter") {
+				setFileDragActive(true);
+				setIsDockHovered(true);
+				setHoveredApp(null);
+				setPressedApp(null);
+				controller.enter(drag, target);
+				clearInterval(recheck);
+				recheck = setInterval(
+					() => controller.move(fileDragHost.current.target(point.x, point.y)),
+					100
+				);
+			} else if (phase === "move") controller.move(target);
+			else {
+				controller.drop(target);
+				end();
+			}
+		});
+		invoke("setup_dock_drop").catch(() => {});
+		return () => {
+			clearInterval(recheck);
+			controller.leave();
+			void unlisten.then((stop) => stop());
+		};
+	}, []);
+	// The window list is the ordinary preview, opened by the hold.
+	useEffect(() => {
+		if (fileDragActive) setHoveredApp(fileDrag.list);
+	}, [fileDragActive, fileDrag.list]);
+
+	const fileDropState = (app: AppInfo) =>
+		fileDrag.key !== itemKey(app)
+			? undefined
+			: fileDrag.support === "elevated"
+				? "blocked"
+				: "over";
+	const renderFileDrop = (app: AppInfo) => {
+		if (fileDrag.key !== itemKey(app)) return null;
+		const label = fileDragLabel(fileDrag, app.name);
+		return (
+			<>
+				{label && <div className="tooltip file-drop-label">{label}</div>}
+				{fileDrag.holding && fileDrag.hwnd === null && <span className="file-hold" />}
+			</>
+		);
+	};
+
 	const iconVariants = {
 		idle: { y: 0, scale: 1 },
 		hover: { y: -5, scale: 1.1 },
@@ -1959,6 +2104,7 @@ const Dock = memo(function Dock() {
 												exit={ITEM_EXIT}
 												transition={ITEM_ENTRY_TRANSITION}
 												data-preview-anchor={itemKey(app)}
+												data-file-drop={fileDropState(app)}
 												onAnimationComplete={() => refreshPreviewLayout.current()}
 												onLayoutAnimationComplete={() => refreshPreviewLayout.current()}
 												onMouseEnter={() => enterPreviewApp(itemKey(app))}
@@ -2016,6 +2162,9 @@ const Dock = memo(function Dock() {
 																					key={prev.hwnd}
 																					className="preview-item"
 																					data-preview-hwnd={prev.hwnd}
+																					data-file-drop={
+																						fileDrag.hwnd === prev.hwnd ? "over" : undefined
+																					}
 																					onClick={() =>
 																						invoke("focus_window", { hwnd: prev.hwnd })
 																					}
@@ -2032,6 +2181,9 @@ const Dock = memo(function Dock() {
 																					<div className="preview-label">
 																						{prev.title || app.name}
 																					</div>
+																					{fileDrag.holding && fileDrag.hwnd === prev.hwnd && (
+																						<span className="file-hold" />
+																					)}
 																					<button
 																						className="preview-close-btn"
 																						onClick={(e) => handleClosePreview(e, prev.hwnd)}
@@ -2065,6 +2217,7 @@ const Dock = memo(function Dock() {
 														(dockPreviewEnabled &&
 															hoveredApp === itemKey(app) &&
 															!previewData)) && <div className="tooltip">{app.name}</div>}
+												{renderFileDrop(app)}
 												<motion.div
 													className="dock-icon"
 													variants={iconVariants}
@@ -2073,7 +2226,8 @@ const Dock = memo(function Dock() {
 															? "tap"
 															: isDragging && !app.is_pinned
 																? "idle"
-																: hoveredApp === itemKey(app) && !isDragging
+																: fileDropState(app) === "over" ||
+																	  (hoveredApp === itemKey(app) && !isDragging)
 																	? "hover"
 																	: "idle"
 													}
@@ -2156,6 +2310,7 @@ const Dock = memo(function Dock() {
 										className="dock-icon-wrapper"
 										onContextMenu={(e) => handleContextMenu(e, app)}
 										data-preview-anchor={itemKey(app)}
+										data-file-drop={fileDropState(app)}
 										onAnimationComplete={() => refreshPreviewLayout.current()}
 										onLayoutAnimationComplete={() => refreshPreviewLayout.current()}
 										onMouseEnter={() => enterPreviewApp(itemKey(app))}
@@ -2221,6 +2376,9 @@ const Dock = memo(function Dock() {
 																			key={prev.hwnd}
 																			className="preview-item"
 																			data-preview-hwnd={prev.hwnd}
+																			data-file-drop={
+																				fileDrag.hwnd === prev.hwnd ? "over" : undefined
+																			}
 																			onClick={() => invoke("focus_window", { hwnd: prev.hwnd })}
 																		>
 																			{prev.image ? (
@@ -2233,6 +2391,9 @@ const Dock = memo(function Dock() {
 																				</div>
 																			)}
 																			<div className="preview-label">{prev.title || app.name}</div>
+																			{fileDrag.holding && fileDrag.hwnd === prev.hwnd && (
+																				<span className="file-hold" />
+																			)}
 																			<button
 																				className="preview-close-btn"
 																				onClick={(e) => handleClosePreview(e, prev.hwnd)}
@@ -2264,13 +2425,15 @@ const Dock = memo(function Dock() {
 												(dockPreviewEnabled && hoveredApp === itemKey(app) && !previewData)) && (
 												<div className="tooltip">{app.name}</div>
 											)}
+										{renderFileDrop(app)}
 										<motion.div
 											className="dock-icon"
 											variants={iconVariants}
 											animate={
 												pressedApp === itemKey(app)
 													? "tap"
-													: hoveredApp === itemKey(app) && !isDragging
+													: fileDropState(app) === "over" ||
+														  (hoveredApp === itemKey(app) && !isDragging)
 														? "hover"
 														: "idle"
 											}

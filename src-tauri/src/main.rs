@@ -17,6 +17,7 @@ mod clipboard_service;
 mod commands;
 mod desktop_recovery;
 mod diagnostics;
+mod dock_drop;
 mod dock_extras;
 mod emergency_exit;
 mod frost;
@@ -293,6 +294,12 @@ fn main() {
                     updater::check_for_updates,
                     updater::install_update,
                     updater::get_update_state,
+                    dock_drop::setup_dock_drop,
+                    dock_drop::dock_drop_accept,
+                    dock_drop::dock_drop_support,
+                    dock_drop::dock_drop_open,
+                    dock_drop::dock_drop_raise,
+                    dock_drop::dock_drop_cancel,
                     dock_extras::get_dock_extras,
                     dock_extras::open_dock_extra,
                     dock_extras::eject_dock_extra,

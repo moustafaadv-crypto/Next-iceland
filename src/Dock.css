@@ -840,3 +840,40 @@ body {
 	height: var(--preview-image-height, 112px);
 	flex-shrink: 0;
 }
+
+/* Files dragged over the Dock from another app. */
+.dock-container .file-drop-label.tooltip {
+	z-index: 2;
+	opacity: 1;
+	transform: translate(-50%, 0) scale(1);
+	transition: none;
+}
+.dock-icon-wrapper[data-file-drop="blocked"] .dock-icon {
+	opacity: 0.35;
+}
+.preview-item[data-file-drop="over"] {
+	background: var(--bloom-border);
+	box-shadow: inset 0 0 0 1px var(--bloom-accent);
+}
+/* Fills while the files are held; must last as long as HOLD_MS. */
+.file-hold {
+	position: absolute;
+	bottom: -4px;
+	left: 50%;
+	z-index: 1;
+	width: 30px;
+	height: 3px;
+	margin-left: -15px;
+	border-radius: 2px;
+	background: var(--bloom-text);
+	pointer-events: none;
+	animation: file-hold 500ms linear both;
+}
+.preview-item .file-hold {
+	bottom: 4px;
+}
+@keyframes file-hold {
+	from {
+		transform: scaleX(0.13);
+	}
+}
