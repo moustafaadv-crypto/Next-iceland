@@ -7,7 +7,7 @@ $clock=[Diagnostics.Stopwatch]::StartNew();$cases=[Collections.Generic.List[obje
 $shellBefore=[P0Guest]::ShellState();$shellKey=$shellBefore | ConvertTo-Json -Depth 4 -Compress
 $baseProcesses=@(Get-Process -Name explorer,Runner.Worker,Runner.Listener,pwsh -ErrorAction SilentlyContinue | Select-Object Id,ProcessName,StartTime)
 $ownerProcess=$null;$controller=$null;$fixture=$null;$fixtureWindow=[IntPtr]::Zero
-function Record($name,$status,$detail){$cases.Add([ordered]@{case=$name;status=$status;seconds=[math]::Round($clock.Elapsed.TotalSeconds,2);detail=$detail});Write-Host "$name : $status : $detail"}
+function Record($name,$status,$detail){$cases.Add([ordered]@{case=$name;status=$status;seconds=[math]::Round($clock.Elapsed.TotalSeconds,2);detail=$detail});Write-Host "$name : $status : $detail";Write-Host "::notice title=$name::$status $detail"}
 function Track($p){$created=[P0Guest]::Identity($p.Id);if(!$created){throw 'Owned process identity unavailable'};$owned.Add([pscustomobject]@{pid=$p.Id;created=$created});return $created}
 function Wait-Until([scriptblock]$test,[int]$seconds=15){$end=[datetime]::UtcNow.AddSeconds($seconds);do{if(& $test){return $true};Start-Sleep -Milliseconds 150}while([datetime]::UtcNow -lt $end);return $false}
 function Message($h,$message){[UIntPtr]$answer=[UIntPtr]::Zero;$ok=[P0Guest]::SendMessageTimeoutW($h,$message,[IntPtr]::Zero,[IntPtr]::Zero,3,200,[ref]$answer);if($ok -eq [IntPtr]::Zero){throw 'Owned fixture message timed out'};return $answer.ToUInt64()}
@@ -155,6 +155,7 @@ function Run-MixedScenario {
 $target=@{
  'p0a.2'=@{artifact=17943526204;zip='5B4FCD3F647CF617EF0637EAE9EA004C429F64D8EC459F04DC8A6BE84053B5F0';commit='ee8312dddef5027d11a821c26756088c059d441f'}
  'p0a.3'=@{artifact=17945697396;zip='C6E092551B20C2A06587F5B5B0362474A6A58641955D2BA997DFE46C6C26DF17';commit='f9301fb5efd69a27d5cf6ae3ce886337ec6dac93'}
+ 'p0a.4'=@{artifact=18084435510;zip='824FCE06FC95176F850AB8BF23040ACD6D8B72A0909306BA2DAFCD2C4B9D4E18';commit='4caf89f3bfa019456a7df2dacd85aa5935a7e50a'}
 }[[string]$env:P0_PACKAGE]
 try {
  if(!$target){throw 'Unknown package'}

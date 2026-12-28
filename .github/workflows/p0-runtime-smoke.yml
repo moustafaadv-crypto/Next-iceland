@@ -12,10 +12,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # mixed: overlapping Dock, Notch, Launcher and Clipboard use, twice on separate guests.
+        # hover: sustained Dock hover. mixed: overlapping Dock, Notch, Launcher and Clipboard use.
         include:
-          - {scenario: mixed, package: p0a.3, copy: a}
-          - {scenario: mixed, package: p0a.3, copy: b}
+          - {scenario: hover, package: p0a.4, copy: a}
+          - {scenario: mixed, package: p0a.4, copy: a}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
