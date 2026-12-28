@@ -297,11 +297,14 @@ fn path(app: &AppHandle) -> Result<std::path::PathBuf, String> {
         .map(|p| p.join("launcher-pins.json"))
         .map_err(|_| "Launcher pins directory is unavailable.".into())
 }
-fn shortcut(app: &AppHandle) -> Option<String> {
-    let settings =
-        crate::utils::read_settings_file(&app.path().app_config_dir().ok()?.join("settings.json"))
-            .ok()?;
-    crate::hotkey::RawConfig::from_settings(&settings)
+/// The same in-memory settings the hotkey service registers from. Reading the
+/// file here can fail while another save replaces it, hiding a working shortcut.
+fn shortcut() -> Option<String> {
+    let config = {
+        let settings = crate::state::SETTINGS_CACHE.get()?.lock().ok()?;
+        crate::hotkey::RawConfig::from_settings(&settings)
+    };
+    config
         .decode()
         .ok()
         .map(|c| c.shortcut)
@@ -317,7 +320,7 @@ pub async fn launcher_pins_snapshot(
         let _guard = STORE_LOCK.lock().map_err(|_| "Launcher pins are busy.")?;
         let doc = read(&path(&app)?)?;
         let apps = crate::launcher_catalog::current_apps()?;
-        Ok::<_, String>(view(&doc, &apps, &NativeProbe, shortcut(&app)))
+        Ok::<_, String>(view(&doc, &apps, &NativeProbe, shortcut()))
     })
     .await
     .map_err(|_| "Could not load Launcher pins.")??;
@@ -359,7 +362,7 @@ pub async fn launcher_pins_mutate(
             new_key,
             || crate::launcher_window::authorize_read(&worker_window, generation),
         )?;
-        Ok::<_, String>(view(&doc, &apps, &NativeProbe, shortcut(&app)))
+        Ok::<_, String>(view(&doc, &apps, &NativeProbe, shortcut()))
     })
     .await
     .map_err(|_| "Could not update Launcher pins.")??;

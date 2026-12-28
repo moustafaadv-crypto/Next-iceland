@@ -585,13 +585,7 @@
 #root .clipboard-shell .clip-text .clip-thumbnail {
 	height: 80px;
 }
-#root .clipboard-shell .results {
-	grid-auto-rows: minmax(150px, max-content);
-}
 @media (max-height: 420px) {
-	#root .clipboard-shell .results {
-		grid-auto-rows: 100px;
-	}
 	#root .clipboard-shell .clip-text .clip-thumbnail {
 		height: 32px;
 	}
@@ -611,9 +605,14 @@
 	}
 }
 
-/* M7.6: text cards follow their content; image cards retain thumbnail room. */
+/* M7.6: text cards follow their content; image cards retain thumbnail room.
+   Minimum height belongs to the card: a fixed track minimum stops the row from
+   growing in this scrolling list, so image cards painted over the next row. */
 #root .clipboard-shell .results {
-	grid-auto-rows: minmax(108px, max-content);
+	grid-auto-rows: max-content;
+}
+#root .clipboard-shell .clip-row {
+	min-height: 108px;
 }
 #root .clipboard-shell .clip-row:has(.clip-thumbnail) {
 	min-height: 190px;
@@ -627,8 +626,8 @@
 	justify-content: flex-start;
 }
 @media (max-height: 420px) {
-	#root .clipboard-shell .results {
-		grid-auto-rows: minmax(92px, max-content);
+	#root .clipboard-shell .clip-row {
+		min-height: 92px;
 	}
 	#root .clipboard-shell .clip-row:has(.clip-thumbnail) {
 		min-height: 124px;

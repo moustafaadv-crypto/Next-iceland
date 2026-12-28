@@ -39,11 +39,13 @@ export function LauncherHome({
 	onVisible,
 	suggestions,
 	recent,
+	recording,
 	onUsageOpen,
 	onUsageMenu
 }: {
 	suggestions: readonly UsageEntry[];
 	recent: readonly UsageEntry[];
+	recording: boolean;
 	onUsageOpen(entry: UsageEntry): void;
 	onUsageMenu(entry: UsageEntry, anchor: HTMLElement): void;
 	pins: readonly PinEntry[];
@@ -166,10 +168,10 @@ export function LauncherHome({
 			{pins.length > 0 ? (
 				<>
 					<div className="home-heading">
-						<h2>Global Pins</h2>
+						<h2>Pinned apps</h2>
 						<BloomButton disabled={busy || !ready} onClick={onAdd}>
 							<Plus size={13} />
-							Add applications
+							Pin apps
 						</BloomButton>
 					</div>
 					<div
@@ -252,7 +254,7 @@ export function LauncherHome({
 				<div className="home-add-toolbar">
 					<BloomButton disabled={busy || !ready} onClick={onAdd}>
 						<Plus size={13} />
-						Add applications
+						Pin apps
 					</BloomButton>
 				</div>
 			) : (
@@ -262,14 +264,18 @@ export function LauncherHome({
 					</span>
 					<h1>{loading ? "Loading your pins…" : "Your apps, one search away."}</h1>
 					<p>
-						Search in English or Arabic.
-						<br />
-						Pin your everyday apps here.
+						Type to search in English or Arabic, or pin the apps you use every day.
+						{recording && (
+							<>
+								<br />
+								Apps you open with Bloom show up here as Recent.
+							</>
+						)}
 					</p>
 					{!loading && (
 						<BloomButton variant="primary" disabled={busy || !ready} onClick={onAdd}>
 							<Plus size={14} />
-							Add applications
+							Pin apps
 						</BloomButton>
 					)}
 				</section>

@@ -179,7 +179,7 @@ try {
 	check(
 		"empty query shows only actual pins and one Add action",
 		await evaluate(
-			"document.querySelectorAll('[data-pin-key]').length===6&&!document.querySelector('.catalog-results')&&[...document.querySelectorAll('button')].filter(b=>b.textContent.trim()==='Add applications').length===1"
+			"document.querySelectorAll('[data-pin-key]').length===6&&!document.querySelector('.catalog-results')&&[...document.querySelectorAll('button')].filter(b=>b.textContent.trim()==='Pin apps').length===1"
 		)
 	);
 	check(
@@ -188,9 +188,9 @@ try {
 			"document.querySelector('.configured-shortcut').textContent==='Ctrl+Shift+K'&&window.__launcherFixture.savedShortcut==='Ctrl+Shift+K'&&!window.__launcherFixture.calls.some(c=>/save_setting|hotkey_configure/.test(c.cmd))"
 		)
 	);
-	await text("Add applications");
+	await text("Pin apps");
 	await click('[aria-label="Pin Calculator"]');
-	await text("Global Pins");
+	await text("Back");
 	check(
 		"Add pins a real catalog entry without duplicates",
 		await evaluate(

@@ -1502,9 +1502,10 @@ const Dock = memo(function Dock() {
 	useEffect(() => () => cancelPreviewLeave(), []);
 	useEffect(() => {
 		cancelPreviewLeave();
-		if (!dockPreviewEnabled || isDragging || isHidden) isPreviewHoveredRef.current = false;
+		if (!dockPreviewEnabled || isDragging || isHidden || dockPopupRequested)
+			isPreviewHoveredRef.current = false;
 		if (isHidden) setHoveredApp(null);
-	}, [hoveredApp, dockPreviewEnabled, isDragging, isHidden]);
+	}, [hoveredApp, dockPreviewEnabled, isDragging, isHidden, dockPopupRequested]);
 
 	useEffect(() => {
 		let cancelled = false;
@@ -1515,7 +1516,8 @@ const Dock = memo(function Dock() {
 		loadVisiblePreviews.current = () => {};
 		pumpPreviewCaptures.current = () => {};
 		let previewFrame = 0;
-		if (!dockPreviewEnabled || isDragging || isHidden) {
+		// A menu or the Add App popup owns the space above the Dock while open.
+		if (!dockPreviewEnabled || isDragging || isHidden || dockPopupRequested) {
 			setPreviewData(null);
 			return;
 		}
@@ -1674,7 +1676,7 @@ const Dock = memo(function Dock() {
 			loadVisiblePreviews.current = () => {};
 			pumpPreviewCaptures.current = () => {};
 		};
-	}, [hoveredApp, isDragging, dockItems, dockPreviewEnabled, isHidden]);
+	}, [hoveredApp, isDragging, dockItems, dockPreviewEnabled, isHidden, dockPopupRequested]);
 
 	const iconVariants = {
 		idle: { y: 0, scale: 1 },
@@ -1705,7 +1707,9 @@ const Dock = memo(function Dock() {
 				handleExtraClick(extra);
 			}}
 		>
-			{hoveredApp === extra.id && <div className="tooltip">{extra.name}</div>}
+			{hoveredApp === extra.id && !dockPopupRequested && (
+				<div className="tooltip">{extra.name}</div>
+			)}
 			<motion.div
 				className="dock-icon"
 				variants={iconVariants}
@@ -1828,10 +1832,11 @@ const Dock = memo(function Dock() {
 											setPressedApp(null);
 										}}
 									>
-										{(!dockPreviewEnabled ||
-											(dockPreviewEnabled && hoveredApp === itemKey(startItem))) && (
-											<div className="tooltip">{startItem.name}</div>
-										)}
+										{!dockPopupRequested &&
+											(!dockPreviewEnabled ||
+												(dockPreviewEnabled && hoveredApp === itemKey(startItem))) && (
+												<div className="tooltip">{startItem.name}</div>
+											)}
 										<motion.div
 											className="dock-icon"
 											variants={iconVariants}
@@ -1881,7 +1886,7 @@ const Dock = memo(function Dock() {
 											setPressedApp(null);
 										}}
 									>
-										{(!dockPreviewEnabled || hoveredApp === "task-view") && (
+										{!dockPopupRequested && (!dockPreviewEnabled || hoveredApp === "task-view") && (
 											<div className="tooltip">Task View</div>
 										)}
 										<motion.div
@@ -1969,6 +1974,7 @@ const Dock = memo(function Dock() {
 														<AnimatePresence>
 															{dockPreviewEnabled &&
 																!isHidden &&
+																!dockPopupRequested &&
 																isVisible &&
 																previewData &&
 																previewData.id === itemKey(app) &&
@@ -2054,10 +2060,11 @@ const Dock = memo(function Dock() {
 													)}
 
 												{/* Fallback to text tooltip if previews are disabled, app isn't running, or preview failed to load */}
-												{(!dockPreviewEnabled ||
-													(dockPreviewEnabled && hoveredApp === itemKey(app) && !previewData)) && (
-													<div className="tooltip">{app.name}</div>
-												)}
+												{!dockPopupRequested &&
+													(!dockPreviewEnabled ||
+														(dockPreviewEnabled &&
+															hoveredApp === itemKey(app) &&
+															!previewData)) && <div className="tooltip">{app.name}</div>}
 												<motion.div
 													className="dock-icon"
 													variants={iconVariants}
@@ -2172,6 +2179,7 @@ const Dock = memo(function Dock() {
 												<AnimatePresence>
 													{dockPreviewEnabled &&
 														!isHidden &&
+														!dockPopupRequested &&
 														isVisible &&
 														previewData &&
 														previewData.id === itemKey(app) &&
@@ -2251,10 +2259,11 @@ const Dock = memo(function Dock() {
 												</AnimatePresence>,
 												dockContainerRef.current
 											)}
-										{(!dockPreviewEnabled ||
-											(dockPreviewEnabled && hoveredApp === itemKey(app) && !previewData)) && (
-											<div className="tooltip">{app.name}</div>
-										)}
+										{!dockPopupRequested &&
+											(!dockPreviewEnabled ||
+												(dockPreviewEnabled && hoveredApp === itemKey(app) && !previewData)) && (
+												<div className="tooltip">{app.name}</div>
+											)}
 										<motion.div
 											className="dock-icon"
 											variants={iconVariants}

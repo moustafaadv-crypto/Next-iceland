@@ -531,12 +531,14 @@ export function LauncherShell() {
 						}
 					}}
 				>
-					<BloomShortcutBadge
-						className="configured-shortcut"
-						aria-label="Configured global shortcut"
-					>
-						{pins.data?.shortcut ?? "Shortcut unavailable"}
-					</BloomShortcutBadge>
+					{pins.data?.shortcut && (
+						<BloomShortcutBadge
+							className="configured-shortcut"
+							aria-label="Configured global shortcut"
+						>
+							{pins.data.shortcut}
+						</BloomShortcutBadge>
+					)}
 				</CommandSearch>
 				{!chrome && (
 					<div className="shell-navigation">
@@ -617,6 +619,7 @@ export function LauncherShell() {
 						<LauncherHome
 							suggestions={activity.suggestions}
 							recent={activity.recent}
+							recording={!usage.error && !!usage.data?.recording}
 							onUsageOpen={(entry) => openApp({ id: entry.id, name: entry.name })}
 							onUsageMenu={(entry, anchor) =>
 								openMenu({ id: entry.id, name: entry.name }, anchor, undefined, entry.catalog_id)
@@ -655,14 +658,14 @@ export function LauncherShell() {
 										}}
 									>
 										<ArrowLeft size={13} />
-										Global Pins
+										Back
 									</button>
 								) : (
 									<h2>Search results</h2>
 								)}
 								<span>
 									{adding
-										? "Choose apps to pin"
+										? "Choose apps to pin to this screen"
 										: resultApps.length + (resultApps.length === 1 ? " result" : " results")}
 								</span>
 							</div>
