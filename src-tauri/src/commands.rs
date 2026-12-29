@@ -16,14 +16,6 @@ use crate::utils::*;
 use std::collections::HashMap;
 
 #[tauri::command]
-pub async fn set_menu_open(open: bool, rect: Option<IntRect>) {
-    MENU_IS_OPEN.store(open, Ordering::Relaxed);
-    if let Ok(mut r) = MENU_RECT.lock() {
-        *r = rect;
-    }
-}
-
-#[tauri::command]
 pub async fn set_dock_hovered(window: Window, hovered: bool) {
     if window.label() != "dock" {
         return;

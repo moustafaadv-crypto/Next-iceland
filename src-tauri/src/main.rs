@@ -20,6 +20,7 @@ mod diagnostics;
 mod dock_drop;
 mod dock_window_drag;
 mod dock_extras;
+mod dock_menu;
 mod emergency_exit;
 mod frost;
 mod hang_capture;
@@ -268,7 +269,7 @@ fn main() {
                     set_custom_icon,
                     remove_custom_icon,
                     get_custom_icons,
-                    set_menu_open,
+                    dock_menu::set_menu_open,
                     focus_window,
                     focus_app_windows,
                     close_window,
