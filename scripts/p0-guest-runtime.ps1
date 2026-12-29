@@ -2,7 +2,10 @@
 $ErrorActionPreference='Stop'
 if(!$desktopCandidate -or !$hotkey -or !@($runtime | Where-Object fileFound).Count){throw 'Guest desktop/runtime prerequisite blocked'}
 if($env:GITHUB_ACTIONS -ne 'true' -or $env:RUNNER_ENVIRONMENT -ne 'github-hosted' -or $env:GITHUB_REF -ne 'refs/heads/investigation/p0-runtime-smoke'){throw 'Wrong runtime environment'}
-Add-Type -Path (Join-Path $PSScriptRoot 'p0-guest-native.cs')
+if($env:P0_SCENARIO -ceq 'notch'){
+ $references=@(Get-ChildItem (Join-Path $PSHOME 'ref/*.dll') | ForEach-Object FullName)+@('System.Windows.Forms.dll','System.Windows.Forms.Primitives.dll','System.Drawing.Common.dll','System.Private.Windows.Core.dll','Microsoft.Win32.SystemEvents.dll' | ForEach-Object {Join-Path $PSHOME $_} | Where-Object {Test-Path -LiteralPath $_})
+ Add-Type -Path (Join-Path $PSScriptRoot 'p0-guest-native.cs'),(Join-Path $PSScriptRoot 'p0-guest-notch.cs') -ReferencedAssemblies $references
+}else{Add-Type -Path (Join-Path $PSScriptRoot 'p0-guest-native.cs')}
 $clock=[Diagnostics.Stopwatch]::StartNew();$cases=[Collections.Generic.List[object]]::new();$owned=[Collections.Generic.List[object]]::new()
 $shellBefore=[P0Guest]::ShellState();$shellKey=$shellBefore | ConvertTo-Json -Depth 4 -Compress
 $baseProcesses=@(Get-Process -Name explorer,Runner.Worker,Runner.Listener,pwsh -ErrorAction SilentlyContinue | Select-Object Id,ProcessName,StartTime)
@@ -136,6 +139,27 @@ function Run-PeekScenario {
  if(!(Wait-Until {$ownerProcess.HasExited} 8) -or !(Wait-Until {Shell-Restored} 12)){throw 'Peek scenario failed graceful exit/restoration'}
  Record 'peek-graceful-exit' 'PASS' 'Exact owner exited; original shell state restored'
 }
+# Files really dragged onto the Notch and out of its capsule, and its pages opened.
+function Run-NotchScenario {
+ $window=Start-Bloom $true 'fixed' 'fixed'
+ Start-Sleep -Seconds 10
+ $work=Join-Path $env:RUNNER_TEMP 'p0-notch-files'
+ $sets=[string[][]]::new(12)
+ for($i=0;$i -lt 12;$i++){
+  $folder=Join-Path $work "set$i";New-Item -ItemType Directory $folder -Force | Out-Null
+  $sets[$i]=[string[]]@(1..(1+$i%3) | ForEach-Object {$file=Join-Path $folder "file$i-$_.txt";[IO.File]::WriteAllText($file,"P0 file$i-$_.txt");$file})
+ }
+ $before=Owner-Resources
+ $run=[P0Notch]::Workload([uint32]$ownerProcess.Id,$ownerCreated,$sets,240000,7000)
+ $after=if($run.ownerExited){$null}else{Owner-Resources}
+ $status=if($run.ownerExited){'OWNER EXITED'}elseif($run.blocked){'HANG'}elseif(!$run.originalsKept -or $run.wrongEffect){'FILES NOT SAFE'}elseif($run.drops -lt 12 -or $run.taken -lt 12){'NOT EXERCISED'}else{'NO HANG'}
+ Record 'notch-workload' $status ([ordered]@{run=$run;resourcesBefore=$before;resourcesAfter=$after}|ConvertTo-Json -Depth 4 -Compress)
+ if($status -eq 'HANG'){Confirm-Emergency 'natural-hang-containment';return}
+ if($status -eq 'OWNER EXITED'){throw 'Owner exited during workload'}
+ Quit-Event
+ if(!(Wait-Until {$ownerProcess.HasExited} 8) -or !(Wait-Until {Shell-Restored} 12)){throw 'Notch scenario failed graceful exit/restoration'}
+ Record 'notch-graceful-exit' 'PASS' 'Exact owner exited; original shell state restored'
+}
 function Owner-Resources {
  $ownerProcess.Refresh()
  return [ordered]@{handles=$ownerProcess.HandleCount;threads=$ownerProcess.Threads.Count;privateMB=[math]::Round($ownerProcess.PrivateMemorySize64/1MB,1)}
@@ -178,10 +202,11 @@ $target=@{
  'p0a.5'=@{artifact=18104559057;zip='F64257A87C3B3ACF0950130E3831AE9CD198341DF3892648B7F7069C17FE1C1C';commit='058005e790d710f1a1c036122b8899a78efe200c'}
  'p0a.7'=@{artifact=18108269023;zip='E540C3783763E6CDB22793BFD5480785C404F8A1CDB3821ADB3870D840C95A85';commit='2d43d8c4a148a931f23f270d74df5a5623f80b81'}
  'p0a.8'=@{artifact=18110084851;zip='AAF26D3822F0776AD3544E426FBE98C3A02911530F1BCFF04921732790BA212B';commit='fb5b09f60d830e70d7217d263a00b84b11c985e4'}
+ 'p0a.9'=@{artifact=18117980751;zip='392EDC0455E4E776366E87BB1C4A72CD2E0636A1A1257FF04761F3DCAA42D95A';commit='50cca68857fa93748424fa490aea9cafe3413ff6'}
 }[[string]$env:P0_PACKAGE]
 try {
  if(!$target){throw 'Unknown package'}
- if($env:P0_SCENARIO -cnotin @('hover','emergency','long-hang','mixed','peek')){throw 'Unknown scenario'}
+ if($env:P0_SCENARIO -cnotin @('hover','emergency','long-hang','mixed','peek','notch')){throw 'Unknown scenario'}
  # The workflow token reads this repository artifact only; never emitted or saved.
  $package=Join-Path $env:RUNNER_TEMP 'p0-verified-package';New-Item -ItemType Directory $package | Out-Null
  $zip=Join-Path $package 'artifact.zip'
@@ -226,6 +251,7 @@ try {
  Record 'fixture-independent-suspend-resume' 'PASS' 'Blocked heartbeat observed; independent controller resumed its exact suspension'
  if($env:P0_SCENARIO -ceq 'hover'){[void](Message $fixtureWindow 0x8002);Run-HoverScenario}
  elseif($env:P0_SCENARIO -ceq 'long-hang'){[void](Message $fixtureWindow 0x8002);Run-LongHangScenario}
+ elseif($env:P0_SCENARIO -ceq 'notch'){[void](Message $fixtureWindow 0x8002);Run-NotchScenario}
  elseif($env:P0_SCENARIO -ceq 'peek'){[void](Message $fixtureWindow 0x8002);Run-PeekScenario}
  elseif($env:P0_SCENARIO -ceq 'mixed'){[void](Message $fixtureWindow 0x8002);Run-MixedScenario}
  else {
@@ -290,7 +316,7 @@ try {
  }
  $final=[P0Guest]::ShellState()
  $survivors=@($baseProcesses|Where-Object {$_.ProcessName -in @('explorer','Runner.Worker','Runner.Listener','pwsh')}|ForEach-Object {$p=Get-Process -Id $_.Id -ErrorAction SilentlyContinue;[pscustomobject]@{pid=$_.Id;name=$_.ProcessName;sameIdentity=($p -and $p.StartTime -eq $_.StartTime)}})
- $expected=if($env:P0_SCENARIO -ceq 'hover'){@('dock-idle-control','dock-hover-workload','natural-hang-containment')}elseif($env:P0_SCENARIO -ceq 'long-hang'){@('long-ui-hang','long-hang-containment','suspension-outlasted-input')}elseif($env:P0_SCENARIO -ceq 'peek'){@('peek-workload','peek-graceful-exit','natural-hang-containment')}elseif($env:P0_SCENARIO -ceq 'mixed'){@('mixed-workload','mixed-graceful-exit','natural-hang-containment')}else{@('fixture-system-hotkey-delivery','fixture-independent-suspend-resume','startup-shortcut-collision','normal-quit','dock-disabled-fixed-notch-authority','dock-disabled-authority','actual-owned-ui-hang','hung-owner-containment','graceful-cleanup-stall-authority')}
+ $expected=if($env:P0_SCENARIO -ceq 'hover'){@('dock-idle-control','dock-hover-workload','natural-hang-containment')}elseif($env:P0_SCENARIO -ceq 'long-hang'){@('long-ui-hang','long-hang-containment','suspension-outlasted-input')}elseif($env:P0_SCENARIO -ceq 'notch'){@('notch-workload','notch-graceful-exit','natural-hang-containment')}elseif($env:P0_SCENARIO -ceq 'peek'){@('peek-workload','peek-graceful-exit','natural-hang-containment')}elseif($env:P0_SCENARIO -ceq 'mixed'){@('mixed-workload','mixed-graceful-exit','natural-hang-containment')}else{@('fixture-system-hotkey-delivery','fixture-independent-suspend-resume','startup-shortcut-collision','normal-quit','dock-disabled-fixed-notch-authority','dock-disabled-authority','actual-owned-ui-hang','hung-owner-containment','graceful-cleanup-stall-authority')}
  foreach($name in $expected) {
    if(!@($cases | Where-Object {$_.case -eq $name}).Count){Record $name 'NOT RUN' 'Not reached on this path; no retry'}
  }
