@@ -338,7 +338,7 @@ export function NotchTab({
 					<SettingRow
 						icon={PanelTop}
 						label="Default Panel"
-						desc="Open this panel when you click the notch"
+						desc="Open this panel when you click the notch beside the clock"
 					>
 						<select
 							className="settings-select"

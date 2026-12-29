@@ -108,3 +108,9 @@ export function BloomNotice({
 		</div>
 	);
 }
+
+/** Behavior only: the Notch paints its own surface, so its buttons take their
+ * look from the Notch styles instead of the panel controls. */
+export function NotchButton({ className = "", ...props }: ButtonHTMLAttributes<HTMLButtonElement>) {
+	return <button type="button" {...props} className={`notch-button ${className}`} />;
+}

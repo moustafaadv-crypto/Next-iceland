@@ -193,7 +193,10 @@ w.__qa = {
 					!document.body.textContent?.includes("setDeviceAlertOnScreen"),
 				"fixture contains no leaked JSX transform text"
 			);
-			check(close(m.notch.width, 375) && close(m.notch.height, 230), "375x230 unchanged");
+			check(
+				close(m.notch.width, 375) && close(m.notch.height, 230 + 42),
+				"375x230 plus the 42px page icons"
+			);
 			check(
 				close(m.action.x - m.notch.x, 220) && close(m.action.y, 134),
 				"Option A exact position"
@@ -267,9 +270,9 @@ w.__qa = {
 			);
 			for (const [mode, width, height] of [
 				["resting", 248, 36],
-				["calendar", 480, 262],
+				["calendar", 480, 262 + 42],
 				["music", 340, 120],
-				["devices", 350, 150],
+				["devices", 350, 150 + 42],
 				["peek", 280, 36],
 				["music-resting", 308, 36]
 			] as const) {
@@ -277,7 +280,7 @@ w.__qa = {
 				m = w.__qa.measure();
 				check(
 					close(m.notch.width, width) && close(m.notch.height, height) && !m.action,
-					"unchanged geometry and no Clipboard over " + mode
+					"expected geometry and no Clipboard over " + mode
 				);
 			}
 			await w.__qa.configure("resting", 1, "main", 0.7);
@@ -292,7 +295,7 @@ w.__qa = {
 				await w.__qa.configure("command-center", scale);
 				m = w.__qa.measure();
 				check(
-					close(m.notch.width, 375 * scale) && close(m.notch.height, 230 * scale),
+					close(m.notch.width, 375 * scale) && close(m.notch.height, (230 + 42) * scale),
 					"card scaling preserves geometry"
 				);
 				for (let i = 1; i < 7; i++)

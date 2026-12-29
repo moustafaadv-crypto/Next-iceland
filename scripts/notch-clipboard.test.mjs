@@ -95,7 +95,7 @@ test(
 					);
 				if (["dark-expanded", "light-expanded", "dpi125", "dpi150", "dpi200"].includes(name)) {
 					assert.ok(
-						Math.abs(m.notch.width - 375) < 0.06 && Math.abs(m.notch.height - 230) < 0.06,
+						Math.abs(m.notch.width - 375) < 0.06 && Math.abs(m.notch.height - (230 + 42)) < 0.06,
 						"reference dimensions across themes/DPR"
 					);
 					assert.ok(
@@ -143,5 +143,6 @@ test("Notch is only an open destination; existing dimensions remain protected", 
 	const app = readFileSync("src/App.tsx", "utf8");
 	assert.match(app, /windowLabel === "main" && <NotchClipboardAction \/>/);
 	assert.match(app, /const COMMAND_CENTER_WIDTH = 375/);
-	assert.match(app, /bloomMode === "command-center"\) return isOpen \? 230 : 36/);
+	assert.match(app, /bloomMode === "command-center"\) return isOpen \? 230 \+ navHeight : 36/);
+	assert.match(readFileSync("src/notchPages.ts", "utf8"), /NOTCH_NAV_HEIGHT = 42;/);
 });

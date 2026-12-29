@@ -8,12 +8,18 @@
 - Watchdog independently registers Ctrl+Alt+Shift+F11 before readiness acknowledgement. Deliberate two-press confirmation arms one worker: initial journal-bound immutable owner capability, pinned process revalidation, process-specific graceful event, 500ms grace, revalidation before same-process termination. Existing watchdog alone performs exclusive verified recovery after observed exit. Startup reveals pass one backend gate; direct renderer show denied. Routine shell restoration no longer revokes emergency coverage; readiness-event collisions are rejected. Full details/limitations and isolated QA gates: `P0_RECOVERY.md`.
 - Added pure confirmation/identity tests and `scripts/p0-emergency.test.mjs` source contracts. They have NOT been compiled/run. Local validation remains formatting/static inspection only; GitHub-hosted CI is authorized for the complete existing suites and artifact packaging, including P0-A contracts. Windows API/type integration, registration/failure/recovery behavior and native UX remain unverified. No stability claim; review before further steps.
 
-## Dock file drop — `feature/dock-file-drop`, `next.9-p0a.4` test build, not run natively (2026-12-28)
+## Window drag and Notch Home — `feature/dock-file-drop`, `next.9-p0a.5` test build, not run in Bloom yet (2026-12-29)
 
-- Base `f9301fb` plus the `fix/p0a3-ui-notes` changes as their own commit. Approved design: `../notch-language-review/drag-and-home.html`, file drag only; dragging a window from the preview and the Notch Home page are not started.
+- Same approved design. `src-tauri/src/dock_window_drag.rs`: the webview reports which preview card the pointer left with; one bounded thread then polls the pointer, draws a click-through frame and thumbnail, and moves the window on release. Escape, the Dock, and the lock screen cancel. No hook, no wait on the UI thread, `DOCK_RECT` untouched. `src/dockWindowDrag.ts` separates a click from a drag.
+- Notch: `src/notchPages.ts` (page order, Home cards, fitting size), `components/NotchHome.tsx`, `components/NotchNav.tsx`. The clock opens Home and closes it; a click beside the clock still opens the remembered/default panel. Icons under every page (+42px) replace the two arrows; the Controls height pinned in `notch-clipboard` tests moved from 230 to 230 + 42 for that. Very large cards are held to the 420px window.
+- Not verified: any real drag from the Dock, Home inside Bloom, hosted hang run, displays with different scales.
+
+## Dock file drop — `feature/dock-file-drop`, `next.9-p0a.4` test build, first owner trial passed (2026-12-29)
+
+- Base `f9301fb` plus the `fix/p0a3-ui-notes` changes as their own commit. Approved design: `../notch-language-review/drag-and-home.html`, file drag only.
 - `src-tauri/src/dock_drop.rs` owns the OLE target on every Dock window, the held file paths (never sent to the webview), app support checks, opening, bringing a window forward and Escape restore. `src/dockFileDrag.ts` holds the timing rules without DOM or native calls; `Dock.tsx` only resolves what is under the pointer. `DOCK_RECT`, both input hooks and the emergency exit are untouched.
 - "Can open" means the app claims the type or one of its family; Windows' full handler list also names apps that cannot open it.
-- Passed: 330 Rust tests, 13 drag-rule tests, all TypeScript test files before the last Rust/CSS edits, design guard, frontend build, isolated Dock page. Not verified: real OLE drags inside Bloom, opening files through the handler, Smart mode, second display, the hosted Dock hover hang run.
+- Passed: 330 Rust tests, 13 drag-rule tests, all TypeScript test files before the last Rust/CSS edits, design guard, frontend build, isolated Dock page. Hosted run 52376786047 on the built package: Dock hover and mixed use, 240 s each, no hang. Owner installed it 2026-12-29 and reported that everything worked after about 2.5 minutes of use; the three starting checks were hold-and-drop in Photoshop, drop on its icon, and Escape. Not individually confirmed: minimized window, closed app, several windows, second display, Figma, Smart mode, long use.
 
 ## Current summary — next.8 experimental P0.2 diagnostic build
 

@@ -50,6 +50,18 @@ import { deviceLookFor } from "./devices/deviceLooks";
 import type { BudLevel, BudsBattery } from "./devices/connectedDevices";
 import { ConnectedDevicesPanel } from "./components/ConnectedDevicesPanel";
 import { MediaSeek } from "./components/MediaSeek";
+import { NotchHome } from "./components/NotchHome";
+import { NotchNav } from "./components/NotchNav";
+import {
+	HOME_HEIGHT,
+	HOME_WIDTH,
+	NOTCH_NAV_HEIGHT,
+	NOTCH_PAGES,
+	asNotchPage,
+	fittingScale,
+	nextPage,
+	type NotchPage
+} from "./notchPages";
 import { Calendar, calendarRows } from "./components/Calendar";
 import { useConnectedDevices } from "./hooks/useConnectedDevices";
 import { isWiredAudio, usbArtFor, usbDisplayName, type UsbIdentity } from "./devices/usbArtFor";
@@ -66,7 +78,6 @@ import {
 	Megaphone,
 	Type,
 	X,
-	ChevronLeft,
 	ChevronRight,
 	Inbox,
 	Music,
@@ -82,13 +93,14 @@ import {
 
 /**
  * The notch has two kinds of content:
- * - Panels are tools the user chooses. A click opens the last-used panel by
- *   default, or a selected fixed panel when panel memory is turned off.
+ * - Pages: Home, the tool panels and the shelf, with their icons below. The
+ *   clock opens Home. A click beside it opens the last-used panel by default,
+ *   or a selected fixed panel when panel memory is turned off.
  * - Live activities (music, a set timer, a filled shelf) show a compact form in
  *   the pill or a bubble beside it, and opening one shows its own view, which
- *   stands alone (no panel arrows) and is never remembered as the last panel.
- *   Dragging files onto the notch also opens the shelf. Wheel/swipe switches
- *   between tool panels, including when a live activity occupies the pill.
+ *   is never remembered as the last panel. Dragging files onto the notch also
+ *   opens the shelf. Wheel/swipe switches between pages, including when a live
+ *   activity occupies the pill.
  */
 type NotchPanel = "calendar" | "command-center" | "devices";
 type NotchCard = NotchPanel | "music";
@@ -104,6 +116,9 @@ const asNotchPanel = (value: unknown): NotchPanel | null =>
 const COMMAND_CENTER_WIDTH = 375;
 const DEVICES_MIN_HEIGHT = 150;
 const DEVICES_MAX_HEIGHT = 300;
+
+// What the timer card on Home starts when no timer is set.
+const HOME_TIMER_SECONDS = 25 * 60;
 
 // Pomodoro timer limit.
 const MAX_TIMER_SECONDS = 180 * 60;
@@ -457,6 +472,7 @@ interface ShelfItem {
 }
 
 type BloomMode =
+	| "home"
 	| "music"
 	| "calendar"
 	| "command-center"
@@ -1860,6 +1876,7 @@ function App() {
 			setIsOpen(false);
 		}
 		setBloomMode((prev) =>
+			prev === "home" ||
 			prev === "music" ||
 			prev === "command-center" ||
 			prev === "calendar" ||
@@ -2103,7 +2120,7 @@ function App() {
 		if (
 			target.closest(".calendar-container") ||
 			target.closest(".timer-column") ||
-			target.closest(".shelf-content") ||
+			(shelfOverflowing && target.closest(".shelf-content")) ||
 			target.closest(".qp-list")
 		) {
 			return;
@@ -2132,27 +2149,22 @@ function App() {
 		return panelEnabled(panel);
 	}
 
-	// Wheel and swipe navigate panels, even from a collapsed live activity.
-	// Music and shelf remain entry points through their activity affordances.
-	const cycleBloomMode = (direction: 1 | -1) => {
-		if (bloomMode === "announcement") return false;
-		const panels = NOTCH_PANELS.filter(panelAvailable);
-		const currentIndex = panels.indexOf(bloomMode as NotchPanel);
-		const nextMode =
-			currentIndex === -1
-				? openingPanel()
-				: panels[(currentIndex + direction + panels.length) % panels.length];
+	const notchPages = NOTCH_PAGES.filter(
+		(page) => page === "home" || page === "shelf" || panelAvailable(page)
+	);
+
+	const showPage = (page: NotchPage) => {
+		clearShelfCollapse();
 		setIsOpen(true);
-		setBloomMode(nextMode);
-		return true;
+		setBloomMode(page);
 	};
 
-	// Arrows and wheel both stay within panels once one is open.
-	const cyclePanel = (direction: 1 | -1) => {
-		const panels = NOTCH_PANELS.filter(panelAvailable);
-		const index = panels.indexOf(bloomMode as NotchPanel);
-		if (index === -1 || panels.length < 2) return;
-		setBloomMode(panels[(index + direction + panels.length) % panels.length]);
+	// Wheel and swipe move between pages, even from a collapsed live activity.
+	const cycleBloomMode = (direction: 1 | -1) => {
+		if (bloomMode === "announcement") return false;
+		const page = isOpen ? asNotchPage(bloomMode) : null;
+		showPage(page ? nextPage(notchPages, page, direction) : openingPanel());
+		return true;
 	};
 
 	// Timer state
@@ -2370,7 +2382,7 @@ function App() {
 	};
 
 	// Expands the notch into a panel, or into an activity's own view.
-	const openNotch = (view: NotchPanel | "music" | "shelf") => {
+	const openNotch = (view: NotchPage | "music") => {
 		if (bloomMode === "announcement") return;
 		setIsOpen(true);
 		setBloomMode(view);
@@ -3126,18 +3138,18 @@ function App() {
 		setBloomMode("bluetooth");
 	}, []);
 
-	const toggleCalendarMode = (e: React.MouseEvent) => {
+	const toggleHome = (e: React.MouseEvent) => {
 		e.stopPropagation();
 		if (isTimerFinished) {
 			resetTimer();
 			return;
 		}
-		// The time is part of the notch: a click opens it like anywhere else.
-		// Once open, it is a shortcut to the calendar.
-		if (!isOpen) {
-			openNotch(openingPanel());
-		} else if (settingsCalendarEnabled) {
-			setBloomMode("calendar");
+		// The clock opens Home from anywhere, and closes it again.
+		if (isOpen && bloomMode === "home") {
+			setIsOpen(false);
+			setBloomMode(collapsedMode);
+		} else {
+			openNotch("home");
 		}
 	};
 
@@ -3319,6 +3331,7 @@ function App() {
 	const getDynamicWidth = () => {
 		if (bloomMode === "announcement" && announcement && !announcementDismissed) return 380;
 		if (bloomMode === "device" && deviceAlert) return 330;
+		if (bloomMode === "home") return HOME_WIDTH;
 		if (isCalendarMode) return 480;
 		if (bloomMode === "shelf") return 380;
 		if (bloomMode === "command-center" && isOpen) return COMMAND_CENTER_WIDTH;
@@ -3392,6 +3405,9 @@ function App() {
 		};
 	}, []);
 
+	// Dragged files keep the shelf as it was: nothing else to press meanwhile.
+	const notchPage = isOpen && !isDragHovering ? asNotchPage(bloomMode) : null;
+	const navHeight = notchPage ? NOTCH_NAV_HEIGHT : 0;
 	const getDynamicHeight = () => {
 		if (!isExpanded || !isVisible || isHidden) {
 			return isImpacted ? 28.9 : 44.2;
@@ -3402,19 +3418,20 @@ function App() {
 		}
 		// Device alert: the drawing, with room for its motion.
 		if (bloomMode === "device" && deviceAlert) return 76;
+		if (bloomMode === "home") return HOME_HEIGHT + navHeight;
 		// Sized to the calendar's week-row count plus the timer's fixed content.
 		if (bloomMode === "calendar")
-			return 112 + calendarRows(calendarMonth, calendarMondayFirst) * 30;
+			return 112 + calendarRows(calendarMonth, calendarMondayFirst) * 30 + navHeight;
 		// Shelf expands on mode alone (no hover needed: there is no cursor
 		// hover during an OS drag) and is sized to exactly one row of tiles,
 		// plus room for the scrollbar once the tiles overflow it.
 		if (bloomMode === "shelf") {
-			if (shelfItems.length === 0) return 130;
-			return shelfOverflowing ? 190 : 176;
+			if (shelfItems.length === 0) return 130 + navHeight;
+			return (shelfOverflowing ? 190 : 176) + navHeight;
 		}
-		if (bloomMode === "command-center") return isOpen ? 230 : 36;
+		if (bloomMode === "command-center") return isOpen ? 230 + navHeight : 36;
 		if (bloomMode === "devices") {
-			return devicesPanelHeight;
+			return devicesPanelHeight + navHeight;
 		}
 		if (bloomMode === "wifi" || bloomMode === "bluetooth") return 300;
 		if (bloomMode === "status") return 36;
@@ -3432,12 +3449,8 @@ function App() {
 	const isCalendarMode = bloomMode === "calendar";
 	const cardScale =
 		isOpen && (NOTCH_CARDS as string[]).includes(bloomMode)
-			? notchCardScales[bloomMode as NotchCard]
+			? fittingScale(notchCardScales[bloomMode as NotchCard], getDynamicHeight())
 			: 1;
-	// Arrows switch between the two tool panels; wheel/swipe can also open one
-	// directly from the collapsed pill or a live activity.
-	const showPanelArrows =
-		isOpen && asNotchPanel(bloomMode) !== null && NOTCH_PANELS.filter(panelAvailable).length > 1;
 
 	// Close compact media player expansions when notch is unhovered or mode changes
 	useEffect(() => {
@@ -3541,7 +3554,7 @@ function App() {
 				<DeviceArtDefs />
 				<motion.div
 					ref={bloomRef}
-					className={`bloom ${windowLabel === "main" ? "primary-notch" : ""} ${isHovered ? "expanded" : ""} ${isImpacted ? "is-impacted" : ""} ${isDragHovering ? "drag-hover" : ""}`}
+					className={`bloom ${windowLabel === "main" ? "primary-notch" : ""} ${isHovered ? "expanded" : ""} ${isImpacted ? "is-impacted" : ""} ${isDragHovering ? "drag-hover" : ""} ${notchPage ? "has-nav" : ""}`}
 					onMouseEnter={() => setIsNotchHovered(true)}
 					onMouseLeave={() => setIsNotchHovered(false)}
 					onWheel={handleWheel}
@@ -4057,27 +4070,7 @@ function App() {
 																		{keyboardLayouts.find((layout) => layout.active)?.label ?? "EN"}
 																	</button>
 																)}
-																<AnimatePresence>
-																	{showPanelArrows && (
-																		<motion.button
-																			key="panel-prev"
-																			type="button"
-																			className="panel-arrow prev"
-																			aria-label="Previous panel"
-																			initial={{ opacity: 0, x: 4 }}
-																			animate={{ opacity: 1, x: 0 }}
-																			exit={{ opacity: 0, x: 4 }}
-																			transition={{ duration: 0.15 }}
-																			onClick={(e) => {
-																				e.stopPropagation();
-																				cyclePanel(-1);
-																			}}
-																		>
-																			<ChevronLeft size={12} strokeWidth={2.5} />
-																		</motion.button>
-																	)}
-																</AnimatePresence>
-																<div className="time-flip-container" onClick={toggleCalendarMode}>
+																<div className="time-flip-container" onClick={toggleHome}>
 																	<AnimatePresence initial={false}>
 																		{timerSeconds > 0 || isTimerFinished ? (
 																			<motion.span
@@ -4141,26 +4134,6 @@ function App() {
 																		)}
 																	</div>
 																)}
-																<AnimatePresence>
-																	{showPanelArrows && (
-																		<motion.button
-																			key="panel-next"
-																			type="button"
-																			className="panel-arrow next"
-																			aria-label="Next panel"
-																			initial={{ opacity: 0, x: -4 }}
-																			animate={{ opacity: 1, x: 0 }}
-																			exit={{ opacity: 0, x: -4 }}
-																			transition={{ duration: 0.15 }}
-																			onClick={(e) => {
-																				e.stopPropagation();
-																				cyclePanel(1);
-																			}}
-																		>
-																			<ChevronRight size={12} strokeWidth={2.5} />
-																		</motion.button>
-																	)}
-																</AnimatePresence>
 																{updateAvailable && showUpdateIndicator && (
 																	<div className="update-dot" />
 																)}
@@ -4257,6 +4230,57 @@ function App() {
 													)}
 												</AnimatePresence>
 											</div>
+										</motion.div>
+									)}
+								</AnimatePresence>
+
+								{notchPage && <NotchNav pages={notchPages} current={notchPage} onOpen={showPage} />}
+
+								{/* Home: what is running now, opened by the clock */}
+								<AnimatePresence>
+									{bloomMode === "home" && (
+										<motion.div
+											key="home-view"
+											initial={{ opacity: 0 }}
+											animate={{ opacity: 1 }}
+											exit={{ opacity: 0, transition: { duration: 0.1 } }}
+											transition={{ duration: 0.15 }}
+										>
+											<NotchHome
+												music={
+													settingsMusicModeEnabled && mediaInfo.has_media
+														? {
+																title: mediaInfo.title,
+																artist: mediaInfo.artist,
+																art: settingsAlbumArtEnabled ? albumArtUrl : null,
+																playing: isPlaying
+															}
+														: null
+												}
+												timer={{
+													state: timerState,
+													text: formatTimerTime(timerActive ? timerSeconds : HOME_TIMER_SECONDS),
+													ends: timerEndTime,
+													soon: timerSeconds > 0 && timerSeconds <= 60
+												}}
+												files={shelfItems.map((item) => ({
+													id: item.id,
+													name: item.name,
+													text: item.type === "text",
+													thumb: item.path ? shelfThumbs[item.path]?.thumb : undefined,
+													folder: !!(item.path && shelfThumbs[item.path]?.folder)
+												}))}
+												onMusic={() => openNotch("music")}
+												onPlayPause={togglePlayPause}
+												onTimer={
+													panelAvailable("calendar") ? () => openNotch("calendar") : undefined
+												}
+												onTimerAction={() =>
+													timerActive ? handlePrimaryTimerAction() : startTimer(HOME_TIMER_SECONDS)
+												}
+												onStartTimer={(minutes) => startTimer(minutes * 60)}
+												onShelf={() => openNotch("shelf")}
+											/>
 										</motion.div>
 									)}
 								</AnimatePresence>
