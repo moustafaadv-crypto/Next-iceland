@@ -45,6 +45,7 @@ mod shelf;
 mod shelf_actions;
 mod shelf_files;
 mod shelf_preview;
+mod smart_overlap;
 mod startup_gate;
 mod state;
 mod tray;

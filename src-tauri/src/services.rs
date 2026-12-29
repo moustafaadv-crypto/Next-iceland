@@ -1206,12 +1206,7 @@ pub fn setup_system_worker(app_handle: AppHandle) -> Sender<SystemCommand> {
             IsZoomed, GWL_STYLE, WS_CAPTION, WS_MAXIMIZE,
         };
         let mut last_visible = true;
-        let mut last_dock_overlap: Option<bool> = None;
-        let mut last_secondary_dock_overlap: Option<bool> = None;
-        let mut last_secondary_dock_emit = Instant::now() - Duration::from_secs(3);
-        let mut last_smart_dock_scan = Instant::now() - Duration::from_secs(1);
-        let mut smart_dock_overlap = (false, false);
-        let mut last_notch_overlap: Option<bool> = None;
+        let mut last_overlap_send = Instant::now() - Duration::from_secs(3);
         let mut last_dock_maximized: Option<bool> = None;
         let mut last_secondary_emit = Instant::now() - Duration::from_secs(3);
         let mut last_fg_maximized = false;
@@ -1225,9 +1220,7 @@ pub fn setup_system_worker(app_handle: AppHandle) -> Sender<SystemCommand> {
         let mut last_emit = Instant::now();
         let mut is_known_shell = false;
         let my_process_id = std::process::id();
-        let mut last_monitor_update = Instant::now() - Duration::from_secs(5);
         let mut last_display_recovery = Instant::now() - Duration::from_secs(5);
-        let mut cached_scale = 1.0f64;
         // Re-check the native flyout every ~1.5s: picks up setting changes and
         // a host window recreated by an Explorer restart.
         let mut osd_sync_ticks = 0u32;
@@ -1238,13 +1231,6 @@ pub fn setup_system_worker(app_handle: AppHandle) -> Sender<SystemCommand> {
                 continue;
             }
             unsafe {
-                let now = Instant::now();
-                if now.duration_since(last_monitor_update) > Duration::from_millis(1000) {
-                    if let Some(m) = handle_visibility.primary_monitor().ok().flatten() {
-                        cached_scale = m.scale_factor();
-                        last_monitor_update = now;
-                    }
-                }
                 use windows::Win32::Graphics::Gdi::{
                     GetMonitorInfoA, MonitorFromWindow, MONITORINFO, MONITOR_DEFAULTTONEAREST,
                 };
@@ -1339,7 +1325,6 @@ pub fn setup_system_worker(app_handle: AppHandle) -> Sender<SystemCommand> {
                 if !found_window {
                     hwnd = HWND(std::ptr::null_mut());
                 }
-                let mut should_notch_overlap = false;
                 let mut should_maximized = false;
                 let mut current_is_fs = false;
                 let mut foreground_on_other_display = false;
@@ -1480,30 +1465,11 @@ pub fn setup_system_worker(app_handle: AppHandle) -> Sender<SystemCommand> {
                                     }
 
                                     if is_primary && (current_is_fs || is_maximized) {
-                                        should_notch_overlap = true;
                                         // Standard maximized windows leave the dock's
                                         // reserved strip empty on both sides, so the dock
                                         // can stretch to a full taskbar. True fullscreen
                                         // windows cover the screen and should not.
                                         should_maximized = is_maximized && !current_is_fs;
-                                    } else if is_primary {
-                                        if let Ok(notch_rect_lock) = NOTCH_RECT.lock() {
-                                            if let Some(nr) = *notch_rect_lock {
-                                                let scale = cached_scale;
-                                                let n_left = (nr.x as f64 * scale) as i32;
-                                                let n_right =
-                                                    n_left + (nr.width as f64 * scale) as i32;
-                                                let res_h = (36.0 * scale) as i32;
-                                                let trigger_y = screen_rect.top + res_h;
-
-                                                if rect.left < n_right - 4
-                                                    && rect.right > n_left + 4
-                                                    && rect.top < trigger_y - 4
-                                                {
-                                                    should_notch_overlap = true;
-                                                }
-                                            }
-                                        }
                                     }
                                 }
                             }
@@ -1553,20 +1519,11 @@ pub fn setup_system_worker(app_handle: AppHandle) -> Sender<SystemCommand> {
                     }
                 }
 
-                if last_smart_dock_scan.elapsed() >= Duration::from_millis(300) {
-                    smart_dock_overlap = smart_dock_overlaps(&handle_visibility);
-                    last_smart_dock_scan = Instant::now();
+                crate::smart_overlap::scan(&handle_visibility);
+                if last_overlap_send.elapsed() >= Duration::from_secs(3) {
+                    crate::smart_overlap::send(&handle_visibility);
+                    last_overlap_send = Instant::now();
                 }
-                let effective_dock_overlap = smart_dock_overlap.0;
-                let effective_secondary_dock_overlap = smart_dock_overlap.1;
-
-                // Update overlap state
-                CURRENT_DOCK_OVERLAP.store(
-                    if effective_dock_overlap { 1 } else { 0 },
-                    Ordering::Relaxed,
-                );
-                CURRENT_NOTCH_OVERLAP
-                    .store(if should_notch_overlap { 1 } else { 0 }, Ordering::Relaxed);
                 CURRENT_FOREGROUND_FULLSCREEN.store(current_is_fs, Ordering::Relaxed);
                 crate::multi_monitor::set_secondary_fullscreen(
                     &handle_visibility,
@@ -1578,31 +1535,8 @@ pub fn setup_system_worker(app_handle: AppHandle) -> Sender<SystemCommand> {
                     last_secondary_emit = Instant::now();
                 }
 
-                if Some(effective_dock_overlap) != last_dock_overlap
-                    || last_emit.elapsed() >= Duration::from_secs(3)
-                {
-                    let _ = handle_visibility.emit("dock-overlap", effective_dock_overlap);
-                    last_dock_overlap = Some(effective_dock_overlap);
-                    last_emit = Instant::now();
-                }
-                if Some(effective_secondary_dock_overlap) != last_secondary_dock_overlap
-                    || last_secondary_dock_emit.elapsed() >= Duration::from_secs(3)
-                {
-                    let _ = handle_visibility
-                        .emit("secondary-dock-overlap", effective_secondary_dock_overlap);
-                    last_secondary_dock_overlap = Some(effective_secondary_dock_overlap);
-                    last_secondary_dock_emit = Instant::now();
-                }
-
-                if Some(should_notch_overlap) != last_notch_overlap
-                    || last_emit.elapsed() >= Duration::from_secs(3)
-                {
-                    let _ = handle_visibility.emit("notch-overlap", should_notch_overlap);
-                    last_notch_overlap = Some(should_notch_overlap);
-                }
-
                 // Adaptive dock signal: a standard maximized foreground window.
-                // Unlike dock-overlap this is not guarded by dock visibility, so
+                // This is not guarded by dock visibility, so
                 // init_dock can emit the current value when the dock is enabled.
                 CURRENT_FOREGROUND_MAXIMIZED.store(should_maximized, Ordering::Relaxed);
                 if Some(should_maximized) != last_dock_maximized
@@ -1664,131 +1598,95 @@ pub fn setup_system_worker(app_handle: AppHandle) -> Sender<SystemCommand> {
     tx
 }
 
-fn dock_span_px(dock: IntRect, scale: f64) -> (i32, i32) {
-    let left = (dock.x as f64 * scale) as i32;
-    (left, left + (dock.width as f64 * scale) as i32)
-}
-
-struct SmartDockRegion {
-    span: (i32, i32),
-    trigger_y: i32,
-    screen_bottom: i32,
-}
-
-impl SmartDockRegion {
-    fn overlaps(&self, rect: &windows::Win32::Foundation::RECT) -> bool {
-        rect.top < self.screen_bottom
-            && window_reaches_dock(
-                self.span,
-                (rect.left, rect.right, rect.bottom),
-                self.trigger_y,
-            )
-    }
-}
-
-fn smart_dock_region(
-    app: &AppHandle,
-    label: &str,
-    geometry: &Mutex<Option<IntRect>>,
-) -> Option<SmartDockRegion> {
-    let window = app.get_webview_window(label)?;
-    if !window.is_visible().ok()? {
-        return None;
-    }
-    let monitor = window.current_monitor().ok().flatten()?;
-    let rect = (*geometry.lock().ok()?)?;
-    let scale = monitor.scale_factor();
-    let origin = monitor.position();
-    let size = monitor.size();
-    let (left, right) = dock_span_px(rect, scale);
-    let screen_bottom = origin.y + size.height as i32;
-    Some(SmartDockRegion {
-        span: (origin.x + left, origin.x + right),
-        trigger_y: screen_bottom - (56.0 * scale) as i32,
-        screen_bottom,
-    })
-}
-
-/// Smart mode tracks the visible windows over each dock, independent of which
-/// display currently has keyboard focus. Both dock webviews share app data,
-/// but each receives its own overlap result.
-fn smart_dock_overlaps(app: &AppHandle) -> (bool, bool) {
+/// Visits the visible app windows front to back until `visit` returns false.
+/// Bloom's own windows, the shell, tool windows and click-through layers are
+/// not app windows.
+pub fn each_app_window(visit: &mut dyn FnMut(&windows::Win32::Foundation::RECT) -> bool) {
     use windows::Win32::Foundation::RECT;
+    use windows::Win32::Graphics::Gdi::{
+        GetMonitorInfoW, MonitorFromWindow, MONITORINFO, MONITOR_DEFAULTTONEAREST,
+    };
     use windows::Win32::UI::WindowsAndMessaging::{
-        GetTopWindow, GetWindow, GetWindowRect, IsIconic, GW_HWNDNEXT,
+        GetTopWindow, GetWindow, GetWindowRect, IsIconic, IsZoomed, GW_HWNDNEXT, WS_EX_TRANSPARENT,
     };
 
-    let primary = smart_dock_region(app, "dock", &DOCK_OVERLAP_RECT);
-    let secondary = smart_dock_region(app, "dock-secondary", &SECONDARY_DOCK_OVERLAP_RECT);
-    if primary.is_none() && secondary.is_none() {
-        return (false, false);
-    }
-
-    let mut overlaps = (false, false);
     unsafe {
-        let mut hwnd = GetTopWindow(None).unwrap_or_default();
+        let mut next = GetTopWindow(None).unwrap_or_default();
         for _ in 0..512 {
-            if hwnd.is_invalid()
-                || (overlaps.0 || primary.is_none()) && (overlaps.1 || secondary.is_none())
-            {
-                break;
+            let hwnd = next;
+            if hwnd.is_invalid() {
+                return;
             }
-            let next = GetWindow(hwnd, GW_HWNDNEXT).unwrap_or_default();
+            next = GetWindow(hwnd, GW_HWNDNEXT).unwrap_or_default();
+            // The cheap checks come first: most top-level windows are hidden.
+            if !IsWindowVisible(hwnd).as_bool() || IsIconic(hwnd).as_bool() {
+                continue;
+            }
+            let skipped = WS_EX_TOOLWINDOW.0 | WS_EX_TRANSPARENT.0;
+            if GetWindowLongW(hwnd, GWL_EXSTYLE) as u32 & skipped != 0 {
+                continue;
+            }
             let mut process_id = 0u32;
             GetWindowThreadProcessId(hwnd, Some(&mut process_id));
+            if process_id == std::process::id() {
+                continue;
+            }
+            let mut cloaked = 0u32;
+            let is_cloaked = DwmGetWindowAttribute(
+                hwnd,
+                windows::Win32::Graphics::Dwm::DWMWA_CLOAKED,
+                &mut cloaked as *mut _ as *mut _,
+                std::mem::size_of::<u32>() as u32,
+            )
+            .is_ok()
+                && cloaked != 0;
+            if is_cloaked {
+                continue;
+            }
             let mut class_name = [0u8; 256];
             let len = windows::Win32::UI::WindowsAndMessaging::GetClassNameA(hwnd, &mut class_name);
             let class_str = std::str::from_utf8(&class_name[..len as usize]).unwrap_or("");
             let is_start_class =
                 class_str == "Windows.UI.Core.CoreWindow" || class_str == "SimpleWindow";
-            let is_shell = matches!(
+            if matches!(
                 class_str,
                 "Progman" | "WorkerW" | "Shell_TrayWnd" | "Shell_SecondaryTrayWnd" | "#32768"
-            ) || (is_start_class && is_start_menu_process(process_id));
-            let is_tool = (GetWindowLongW(hwnd, GWL_EXSTYLE) as u32 & WS_EX_TOOLWINDOW.0) != 0;
-            if process_id != std::process::id()
-                && !is_shell
-                && !is_tool
-                && IsWindowVisible(hwnd).as_bool()
-                && !IsIconic(hwnd).as_bool()
+            ) || (is_start_class && is_start_menu_process(process_id))
             {
-                let mut cloaked = 0u32;
-                let is_cloaked = DwmGetWindowAttribute(
-                    hwnd,
-                    windows::Win32::Graphics::Dwm::DWMWA_CLOAKED,
-                    &mut cloaked as *mut _ as *mut _,
-                    std::mem::size_of::<u32>() as u32,
-                )
-                .is_ok()
-                    && cloaked != 0;
-                if !is_cloaked {
-                    let mut rect = RECT::default();
-                    let has_rect = DwmGetWindowAttribute(
-                        hwnd,
-                        DWMWA_EXTENDED_FRAME_BOUNDS,
-                        &mut rect as *mut _ as *mut _,
-                        std::mem::size_of::<RECT>() as u32,
-                    )
-                    .is_ok()
-                        || GetWindowRect(hwnd, &mut rect).is_ok();
-                    if has_rect && rect.right > rect.left && rect.bottom > rect.top {
-                        if let Some(region) = primary.as_ref() {
-                            overlaps.0 |= region.overlaps(&rect);
-                        }
-                        if let Some(region) = secondary.as_ref() {
-                            overlaps.1 |= region.overlaps(&rect);
-                        }
-                    }
+                continue;
+            }
+            let mut rect = RECT::default();
+            let has_rect = DwmGetWindowAttribute(
+                hwnd,
+                DWMWA_EXTENDED_FRAME_BOUNDS,
+                &mut rect as *mut _ as *mut _,
+                std::mem::size_of::<RECT>() as u32,
+            )
+            .is_ok()
+                || GetWindowRect(hwnd, &mut rect).is_ok();
+            if !has_rect || rect.right <= rect.left || rect.bottom <= rect.top {
+                continue;
+            }
+            // Some maximized windows report a frame a few pixels larger than
+            // their display, which would reach into the one beside it.
+            if IsZoomed(hwnd).as_bool() {
+                let mut info = MONITORINFO {
+                    cbSize: std::mem::size_of::<MONITORINFO>() as u32,
+                    ..Default::default()
+                };
+                let monitor = MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST);
+                if GetMonitorInfoW(monitor, &mut info).as_bool() {
+                    rect.left = rect.left.max(info.rcMonitor.left);
+                    rect.top = rect.top.max(info.rcMonitor.top);
+                    rect.right = rect.right.min(info.rcMonitor.right);
+                    rect.bottom = rect.bottom.min(info.rcMonitor.bottom);
                 }
             }
-            hwnd = next;
+            if !visit(&rect) {
+                return;
+            }
         }
     }
-    overlaps
-}
-
-fn window_reaches_dock(span: (i32, i32), window: (i32, i32, i32), trigger_y: i32) -> bool {
-    window.0 < span.1 - 4 && window.1 > span.0 + 4 && window.2 > trigger_y + 4
 }
 
 fn set_physical_monitors_brightness(brightness: u32) {
@@ -4843,73 +4741,6 @@ fn recover_from_webview_failure(handle: &AppHandle) {
 
 #[cfg(test)]
 mod tests {
-    #[test]
-    fn smart_dock_regions_only_overlap_windows_on_their_own_display() {
-        use windows::Win32::Foundation::RECT;
-
-        let primary = super::SmartDockRegion {
-            span: (500, 1400),
-            trigger_y: 1024,
-            screen_bottom: 1080,
-        };
-        let secondary = super::SmartDockRegion {
-            span: (2420, 3320),
-            trigger_y: 1024,
-            screen_bottom: 1080,
-        };
-        let primary_window = RECT {
-            left: 400,
-            top: 100,
-            right: 1200,
-            bottom: 1080,
-        };
-        assert!(primary.overlaps(&primary_window));
-        assert!(!secondary.overlaps(&primary_window));
-
-        let secondary_window = RECT {
-            left: 2300,
-            top: 100,
-            right: 3100,
-            bottom: 1080,
-        };
-        assert!(!primary.overlaps(&secondary_window));
-        assert!(secondary.overlaps(&secondary_window));
-    }
-
-    #[test]
-    fn smart_dock_overlap_uses_the_expanded_bar_instead_of_the_live_pill() {
-        let expanded = super::dock_span_px(
-            crate::types::IntRect {
-                x: 320,
-                y: 0,
-                width: 640,
-                height: 56,
-            },
-            1.5,
-        );
-        assert_eq!(expanded, (480, 1440));
-        let pill = (935, 985);
-        let run_dialog = (12, 620, 1190);
-        let trigger_y = 1116;
-        assert!(super::window_reaches_dock(expanded, run_dialog, trigger_y));
-        assert!(!super::window_reaches_dock(pill, run_dialog, trigger_y));
-        assert!(!super::window_reaches_dock(
-            expanded,
-            (12, 620, 900),
-            trigger_y
-        ));
-        assert!(!super::window_reaches_dock(
-            expanded,
-            (0, 400, 1190),
-            trigger_y
-        ));
-        assert!(!super::window_reaches_dock(
-            expanded,
-            (1500, 1800, 1190),
-            trigger_y
-        ));
-    }
-
     use super::{
         is_helper_name, is_launchable_entry, is_primary_monitor, is_start_menu_process_path,
         notch_mode_reserves_work_area, pack_cursor, process_exe_name, trim_thumbnail_cache,

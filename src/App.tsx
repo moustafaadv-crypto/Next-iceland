@@ -863,8 +863,7 @@ function App() {
 	const isAnyInteraction = isHovered || isNotchHovered || isEdgeHovered;
 	const isHidden = fullscreenActive
 		? fullscreenAutoHide && interactionState === "none"
-		: !isSecondaryNotch &&
-			!startupAnimating &&
+		: !startupAnimating &&
 			!deviceAlertOnScreen &&
 			((notchMode === "smart" && isOverlapped && interactionState === "none" && !eventPeek) ||
 				(notchMode === "peek" && interactionState === "none" && !eventPeek));
@@ -1234,8 +1233,8 @@ function App() {
 			}
 		);
 
-		const unlistenNotchOverlap = listen<boolean>("notch-overlap", (event) => {
-			if (windowLabel === "main") setIsOverlapped(event.payload);
+		const unlistenNotchOverlap = listen<Record<string, boolean>>("smart-overlap", (event) => {
+			setIsOverlapped(event.payload[windowLabel] ?? false);
 		});
 
 		const unlistenNotchEdgeHover = listen<boolean>("notch-edge-hover", (event) => {

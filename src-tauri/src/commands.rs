@@ -146,31 +146,17 @@ pub fn shelf_drag_icon() -> Option<String> {
 pub fn update_dock_rect(
     window: Window,
     rect: IntRect,
-    overlap_rect: Option<IntRect>,
     activation: Option<crate::activation::Report>,
 ) {
     if crate::activation::surface(window.label()) != Some("dock") {
         return;
     }
     crate::activation::record(&window, activation);
-    if window.label() == "dock-secondary" {
-        if let Some(rect) = overlap_rect {
-            if let Ok(mut region) = SECONDARY_DOCK_OVERLAP_RECT.lock() {
-                *region = Some(rect);
-            }
-        }
-        return;
-    }
     if window.label() != "dock" {
         return;
     }
     if let Ok(mut r) = DOCK_RECT.lock() {
         *r = Some(rect);
-    }
-    if let Some(rect) = overlap_rect {
-        if let Ok(mut r) = DOCK_OVERLAP_RECT.lock() {
-            *r = Some(rect);
-        }
     }
 }
 
@@ -329,9 +315,7 @@ pub async fn init_dock(app: AppHandle, mode: String) {
 
         // Fixed mode completes the taskbar handoff in register_dock_appbar_inner;
         // auto-hide mode completes it after SetWindowPos and show both succeed.
-        // Reset overlap state so the overlap thread re-syncs cleanly.
-        CURRENT_DOCK_OVERLAP.store(0, Ordering::Relaxed);
-        let _ = app.emit("dock-overlap", false);
+        crate::smart_overlap::send(&app);
         // Sync the adaptive-dock signal so the dock expands immediately if a
         // maximized window is already in the foreground when it's enabled.
         let _ = app.emit(
@@ -496,10 +480,7 @@ pub async fn change_dock_mode(app: AppHandle, mode: String) {
             re_assert_topmost(hwnd);
         }
         // Sync the current overlap state immediately to the frontend
-        let current = CURRENT_DOCK_OVERLAP.load(Ordering::Relaxed);
-        if current != -1 {
-            let _ = app.emit("dock-overlap", current == 1);
-        }
+        crate::smart_overlap::send(&app);
         let _ = app.emit(
             "dock-maximized",
             CURRENT_FOREGROUND_MAXIMIZED.load(Ordering::Relaxed),
@@ -549,10 +530,7 @@ pub async fn change_notch_mode(app: AppHandle, mode: String) {
             let _ = main_win.set_size(tauri::PhysicalSize::new(m_size.width, target_height));
         }
 
-        let current = CURRENT_NOTCH_OVERLAP.load(Ordering::Relaxed);
-        if current != -1 {
-            let _ = app.emit("notch-overlap", current == 1);
-        }
+        crate::smart_overlap::send(&app);
     }
     crate::multi_monitor::sync(&app);
 }

@@ -10,8 +10,6 @@ use tauri::{AppHandle, PhysicalPosition, PhysicalSize};
 pub static COMMAND_SENDER: OnceLock<Sender<SystemCommand>> = OnceLock::new();
 pub static MAIN_APPBAR_REGISTERED: AtomicBool = AtomicBool::new(false);
 pub static DOCK_APPBAR_REGISTERED: AtomicBool = AtomicBool::new(false);
-pub static CURRENT_DOCK_OVERLAP: AtomicI32 = AtomicI32::new(-1);
-pub static CURRENT_NOTCH_OVERLAP: AtomicI32 = AtomicI32::new(-1);
 pub static NATIVE_TASKBAR_HIDDEN: AtomicBool = AtomicBool::new(false);
 /// A scoped native tray operation temporarily exposes Explorer's UI to UIA.
 pub static TRAY_INTERACTION_ACTIVE: AtomicBool = AtomicBool::new(false);
@@ -22,10 +20,6 @@ pub static TRAY_INTERACTION_ACTIVE: AtomicBool = AtomicBool::new(false);
 pub static SHUTTING_DOWN: AtomicBool = AtomicBool::new(false);
 
 pub static DOCK_RECT: Mutex<Option<IntRect>> = Mutex::new(None);
-/// Expanded bar geometry, independent of the animated hit area and previews.
-pub static DOCK_OVERLAP_RECT: Mutex<Option<IntRect>> = Mutex::new(None);
-/// Expanded dock geometry reported by the secondary webview.
-pub static SECONDARY_DOCK_OVERLAP_RECT: Mutex<Option<IntRect>> = Mutex::new(None);
 pub static NOTCH_RECT: Mutex<Option<IntRect>> = Mutex::new(None);
 pub static DOCK_IS_HOVERED: AtomicBool = AtomicBool::new(false);
 pub static NOTCH_IS_HOVERED: AtomicBool = AtomicBool::new(false);

@@ -132,6 +132,20 @@ impl Geometry {
         self.entries.insert(label.into(), entry);
         true
     }
+    fn footprint(&self, label: &str, kind: &'static str, frame: Frame) -> Option<Footprint> {
+        let entry = self.entries.get(label).filter(|e| e.frame == frame)?;
+        let edges = entry.report.spans.iter().map(|s| (s.x, s.x + s.width));
+        let (left, right) = edges.reduce(|a, b| (a.0.min(b.0), a.1.max(b.1)))?;
+        Some(Footprint {
+            kind,
+            span: (
+                frame.origin.0 + (left * frame.dpi).floor() as i32,
+                frame.origin.0 + (right * frame.dpi).ceil() as i32,
+            ),
+            dpi: frame.dpi,
+            monitor: frame.monitor,
+        })
+    }
     fn contains(&mut self, label: &str, frame: Frame, x: i32, y: i32) -> bool {
         let Some(entry) = self.entries.get(label) else {
             return false;
@@ -189,6 +203,35 @@ pub fn contains_with_dpi(app: &AppHandle, label: &str, x: i32, y: i32) -> (bool,
         let _ = app.emit_to(label, "activation-geometry-invalidated", ());
     }
     (inside, frame.dpi)
+}
+
+/// Where a Notch or Dock rests on its display, in physical pixels.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Footprint {
+    pub kind: &'static str,
+    pub span: (i32, i32),
+    pub dpi: f64,
+    pub monitor: (i32, i32, i32, i32),
+}
+
+/// Every Notch and Dock on screen, by window label. `None` means its geometry
+/// is being measured again. Reads registered windows only, never the UI thread.
+pub fn footprints() -> Vec<(String, Option<Footprint>)> {
+    let labels: Vec<_> = HANDLES
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .keys()
+        .filter_map(|label| Some((label.clone(), surface(label)?)))
+        .collect();
+    labels
+        .into_iter()
+        .filter_map(|(label, kind)| {
+            let frame = current_frame(&label).filter(|frame| frame.visible())?;
+            let geometry = GEOMETRY.lock().unwrap_or_else(|e| e.into_inner());
+            let footprint = geometry.footprint(&label, kind, frame);
+            Some((label, footprint))
+        })
+        .collect()
 }
 
 /// Window movement/DPI changes invalidate intent immediately, even without mouse movement.
@@ -548,6 +591,19 @@ mod tests {
         let mut r = report();
         r.layout = "peek".into();
         assert!(g.store("main", f, r));
+    }
+    #[test]
+    fn a_footprint_is_physical_and_only_for_the_current_frame() {
+        let mut g = Geometry::default();
+        let f = frame();
+        assert_eq!(g.footprint("main", "main", f), None);
+        g.store("main", f, report());
+        let footprint = g.footprint("main", "main", f).unwrap();
+        assert_eq!(footprint.span, (-1170, -750));
+        assert_eq!(footprint.monitor, f.monitor);
+        let mut moved = f;
+        moved.origin.0 += 1;
+        assert_eq!(g.footprint("main", "main", moved), None);
     }
     #[test]
     fn natural_width_updates_and_displays_remain_independent() {

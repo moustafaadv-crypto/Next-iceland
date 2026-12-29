@@ -823,11 +823,6 @@ fn position(window: &WebviewWindow, monitor: &tauri::Monitor, notch: bool, mode:
 
 fn remove(app: &AppHandle, label: &str) {
     crate::activation::forget(app, label);
-    if label == "dock-secondary" {
-        if let Ok(mut rect) = crate::state::SECONDARY_DOCK_OVERLAP_RECT.lock() {
-            *rect = None;
-        }
-    }
     if label == "overlay-secondary" {
         if let Ok(mut rect) = crate::state::SECONDARY_VOLUME_MIXER_RECT.lock() {
             *rect = None;

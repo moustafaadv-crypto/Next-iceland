@@ -481,10 +481,7 @@ const Dock = memo(function Dock() {
 						y: Math.round(rect.y),
 						width: Math.round(rect.width),
 						height: Math.round(rect.height)
-					},
-					overlapRect: overlap
-						? { ...overlap, y: Math.round(rect.y), height: Math.round(rect.height) }
-						: null
+					}
 				}).catch(() => {});
 			}
 		};
@@ -614,11 +611,8 @@ const Dock = memo(function Dock() {
 			}
 		});
 
-		const unlistenOverlap = listen<boolean>("dock-overlap", (event) => {
-			if (!isSecondaryDock) setIsOverlapped(event.payload);
-		});
-		const unlistenSecondaryOverlap = listen<boolean>("secondary-dock-overlap", (event) => {
-			if (getCurrentWebviewWindow().label === "dock-secondary") setIsOverlapped(event.payload);
+		const unlistenOverlap = listen<Record<string, boolean>>("smart-overlap", (event) => {
+			setIsOverlapped(event.payload[getCurrentWebviewWindow().label] ?? false);
 		});
 
 		const unlistenEdgeHover = listen<boolean>("dock-edge-hover", (event) => {
@@ -653,7 +647,6 @@ const Dock = memo(function Dock() {
 
 		return () => {
 			unlistenOverlap.then((f) => f());
-			unlistenSecondaryOverlap.then((f) => f());
 			unlistenInstalledApps.then((f) => f());
 			unlistenPinnedApps.then((f) => f());
 			unlistenCustomIcons.then((f) => f());
