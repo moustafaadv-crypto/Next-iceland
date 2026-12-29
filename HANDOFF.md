@@ -8,6 +8,13 @@
 - Watchdog independently registers Ctrl+Alt+Shift+F11 before readiness acknowledgement. Deliberate two-press confirmation arms one worker: initial journal-bound immutable owner capability, pinned process revalidation, process-specific graceful event, 500ms grace, revalidation before same-process termination. Existing watchdog alone performs exclusive verified recovery after observed exit. Startup reveals pass one backend gate; direct renderer show denied. Routine shell restoration no longer revokes emergency coverage; readiness-event collisions are rejected. Full details/limitations and isolated QA gates: `P0_RECOVERY.md`.
 - Added pure confirmation/identity tests and `scripts/p0-emergency.test.mjs` source contracts. They have NOT been compiled/run. Local validation remains formatting/static inspection only; GitHub-hosted CI is authorized for the complete existing suites and artifact packaging, including P0-A contracts. Windows API/type integration, registration/failure/recovery behavior and native UX remain unverified. No stability claim; review before further steps.
 
+## Window corners and the title bar beside the Notch: committed, not built or run in Bloom yet (2026-12-29)
+
+- Settings/Launcher corners: native acrylic fills the HWND, whose corner Windows caps at 8px, while the panel used 23px. Under `.native-frost` the panel now uses 8px and `frost.rs` asks for the round corner explicitly. Seen in an isolated Settings window; Launcher uses the same rule but was not photographed.
+- Light strips beside the Notch: undecorated Tauri windows keep WS_CAPTION; a window region turns off DWM frame rendering, so WM_NCACTIVATE made Windows paint a classic caption inside the region. `window_region.rs` subclasses Bloom windows that take a region (Notch, Dock, Overlay, both displays) and drops only that painting. It adds no input hook and does not touch `DOCK_RECT`.
+- Ignored test `no_title_bar_is_painted_on_a_clipped_window` reproduces the caption without the fix and finds none with it.
+- Passed: 337 Rust, 227 TypeScript, 137 node. Not done: test build, hosted hang run, owner trial.
+
 ## Batch 1: Dock look and everyday fixes — `feature/dock-file-drop`, `next.9-p0a.7` test build, owner trial passed 2026-12-29 (p0a.6 was superseded before its trial) (2026-12-29)
 
 - Plan: `../BLOOM_NEXT_BATCHES_AR.md` (six batches, order approved 2026-12-29). Designs: `v2.html`, `dock-windows.html`, `settings-ideas.html` in `../notch-language-review/`.
