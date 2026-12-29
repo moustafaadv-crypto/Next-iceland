@@ -8,15 +8,15 @@
 - Watchdog independently registers Ctrl+Alt+Shift+F11 before readiness acknowledgement. Deliberate two-press confirmation arms one worker: initial journal-bound immutable owner capability, pinned process revalidation, process-specific graceful event, 500ms grace, revalidation before same-process termination. Existing watchdog alone performs exclusive verified recovery after observed exit. Startup reveals pass one backend gate; direct renderer show denied. Routine shell restoration no longer revokes emergency coverage; readiness-event collisions are rejected. Full details/limitations and isolated QA gates: `P0_RECOVERY.md`.
 - Added pure confirmation/identity tests and `scripts/p0-emergency.test.mjs` source contracts. They have NOT been compiled/run. Local validation remains formatting/static inspection only; GitHub-hosted CI is authorized for the complete existing suites and artifact packaging, including P0-A contracts. Windows API/type integration, registration/failure/recovery behavior and native UX remain unverified. No stability claim; review before further steps.
 
-## Window peek from the Dock preview: `next.9-p0a.8` test build, not run in Bloom yet (2026-12-29)
+## Window peek from the Dock preview: `next.9-p0a.8` test build, owner trial passed (2026-12-29)
 
 - Resting 0.4 s on a card (or a row, or the large picture) shows that window at its own size and place; the next card follows at once; leaving, dragging, a menu or a file drag ends it. A click opens the window and no longer minimizes the one in front (`focus_window` with `open`); the Dock icon keeps its toggle.
 - `window_peek.rs`: live DWM thumbnails in one click-through, unfocusable window above ordinary windows and below topmost ones, on its own thread that lives only during a peek. The app's window is never touched. It closes by itself after 300 ms off the cards. `src/dockPeek.ts` holds the timing.
 - Windows keeps a full picture of minimized windows here; one without a picture of the right shape is not shown.
 - Seen on the real screen by the ignored test `a_covered_or_minimized_window_is_seen_and_nothing_else_changes`; the card wiring was tried in the isolated Dock page. Passed: 341 Rust, 231 TypeScript, 137 node.
-- Build run 52440692263, artifact 18110084851, zip SHA-256 `aaf26d3822f0776ad3544e426fbe98c3a02911530f1bcff04921732790ba212b`. Hosted run 52442072871 on it: hover, mixed and the new `peek` workload (77 real peeks in 240 s) all NO HANG with 0 stalls. Owner trial pending.
+- Build run 52440692263, artifact 18110084851, zip SHA-256 `aaf26d3822f0776ad3544e426fbe98c3a02911530f1bcff04921732790ba212b`. Hosted run 52442072871 on it: hover, mixed and the new `peek` workload (77 real peeks in 240 s) all NO HANG with 0 stalls. Owner trial passed the same day ("everything works").
 
-## Window corners and the title bar beside the Notch: in `next.9-p0a.8`, not run in Bloom yet (2026-12-29)
+## Window corners and the title bar beside the Notch: in `next.9-p0a.8`, owner trial passed (2026-12-29)
 
 - Settings/Launcher corners: native acrylic fills the HWND, whose corner Windows caps at 8px, while the panel used 23px. Under `.native-frost` the panel now uses 8px and `frost.rs` asks for the round corner explicitly. Seen in an isolated Settings window; Launcher uses the same rule but was not photographed.
 - Light strips beside the Notch: undecorated Tauri windows keep WS_CAPTION; a window region turns off DWM frame rendering, so WM_NCACTIVATE made Windows paint a classic caption inside the region. `window_region.rs` subclasses Bloom windows that take a region (Notch, Dock, Overlay, both displays) and drops only that painting. It adds no input hook and does not touch `DOCK_RECT`.
