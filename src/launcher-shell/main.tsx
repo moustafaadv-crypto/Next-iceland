@@ -19,7 +19,8 @@ import {
 	ArrowLeft,
 	Inbox,
 	MoreHorizontal,
-	Pin
+	Pin,
+	Settings
 } from "lucide-react";
 import { initTheme } from "../theme";
 import { canFocusSession, currentGeneration, shouldDismiss } from "./session";
@@ -33,6 +34,7 @@ import { PinsController, reorderedPins, type PinsState, type PinEntry } from "./
 import type { CatalogApp } from "./catalog";
 import { UsageController, usageSections, type UsageState } from "./usage";
 import { searchesShelf } from "../shelf";
+import { findSettings, pageLabel } from "../settings/catalog";
 import "../design-system/foundation.css";
 import "./shell.css";
 
@@ -109,6 +111,21 @@ export function LauncherShell() {
 			if (alive.current) {
 				closing.current = false;
 				setError("Could not open the Shelf. Try again.");
+			}
+		}
+	};
+	// Settings come after the apps, so an app is always the first choice.
+	const [settingAt, setSettingAt] = useState(-1);
+	const openSetting = async (id: string) => {
+		if (!generation || closing.current || launchBlocked) return;
+		closing.current = true;
+		launchController.current?.close();
+		try {
+			await invoke("launcher_open_setting", { generation, id });
+		} catch {
+			if (alive.current) {
+				closing.current = false;
+				setError("Could not open Settings. Try again.");
 			}
 		}
 	};
@@ -301,12 +318,25 @@ export function LauncherShell() {
 	}, []);
 	const searching = !!catalog?.query.trim();
 	const showShelf = searching && !adding && searchesShelf(catalog?.query ?? "");
-	const onShelfRow = showShelf && shelfChosen;
+	const query = catalog?.query.trim() ?? "";
+	const settingRows = useMemo(
+		() => (searching && !adding && query.length > 1 ? findSettings(query, 3) : []),
+		[searching, adding, query]
+	);
 	const resultApps = searching
 		? catalog?.results || []
 		: adding
 			? catalog?.entries.slice(0, limit) || []
 			: [];
+	// With no app to choose, the first setting is chosen.
+	const settingChosen =
+		settingAt >= 0
+			? Math.min(settingAt, settingRows.length - 1)
+			: resultApps.length === 0 && !(showShelf && shelfChosen)
+				? Math.min(0, settingRows.length - 1)
+				: -1;
+	const onShelfRow = showShelf && shelfChosen && settingChosen < 0;
+	const resultCount = resultApps.length + settingRows.length + Number(showShelf);
 	const blocked = launchBlocked || openingClipboard || pins.busy;
 	const closeMenu = (restore = true) => {
 		const anchor = menu?.anchor;
@@ -485,11 +515,13 @@ export function LauncherShell() {
 					aria-controls={searching || adding ? "launcher-catalog-results" : undefined}
 					aria-expanded={searching || adding ? resultApps.length > 0 : undefined}
 					aria-activedescendant={
-						onShelfRow
-							? "catalog-row-shelf"
-							: searching && catalog?.selectedId
-								? "catalog-row-" + catalog.selectedId
-								: undefined
+						settingChosen >= 0
+							? "setting-row-" + settingRows[settingChosen].id
+							: onShelfRow
+								? "catalog-row-shelf"
+								: searching && catalog?.selectedId
+									? "catalog-row-" + catalog.selectedId
+									: undefined
 					}
 					onCompositionStart={() => launchController.current?.composition(true)}
 					onCompositionEnd={() => launchController.current?.composition(false)}
@@ -498,6 +530,7 @@ export function LauncherShell() {
 						setMenu(null);
 						setLimit(20);
 						setShelfChosen(true);
+						setSettingAt(-1);
 						launchController.current?.clearError();
 						catalogController.current?.setQuery(e.target.value);
 					}}
@@ -524,6 +557,11 @@ export function LauncherShell() {
 								}
 								return;
 							}
+							if (settingChosen >= 0) {
+								e.preventDefault();
+								if (!e.repeat) void openSetting(settingRows[settingChosen].id);
+								return;
+							}
 							if (onShelfRow) {
 								e.preventDefault();
 								if (!e.repeat) void openShelf();
@@ -548,7 +586,16 @@ export function LauncherShell() {
 						if (e.repeat) return;
 						if (e.key === "ArrowDown" || e.key === "ArrowUp") {
 							e.preventDefault();
-							if (showShelf && shelfChosen) {
+							const down = e.key === "ArrowDown";
+							const lastApp =
+								resultApps.length === 0 ||
+								(!onShelfRow && catalog?.selectedId === resultApps[resultApps.length - 1]?.id);
+							if (settingChosen >= 0) {
+								if (down) setSettingAt(Math.min(settingRows.length - 1, settingChosen + 1));
+								else setSettingAt(settingChosen - 1);
+							} else if (down && settingRows.length > 0 && lastApp) {
+								setSettingAt(0);
+							} else if (showShelf && shelfChosen) {
 								// The Shelf is the first row; the first app is under it.
 								if (e.key === "ArrowDown" && resultApps.length > 0) setShelfChosen(false);
 							} else if (
@@ -704,9 +751,7 @@ export function LauncherShell() {
 								<span>
 									{adding
 										? "Choose apps to pin to this screen"
-										: resultApps.length +
-											Number(showShelf) +
-											(resultApps.length + Number(showShelf) === 1 ? " result" : " results")}
+										: resultCount + (resultCount === 1 ? " result" : " results")}
 								</span>
 							</div>
 							<div
@@ -739,7 +784,7 @@ export function LauncherShell() {
 								)}
 								{resultApps.map((app) => {
 									const pinned = pins.data?.entries.find((p) => p.catalog_id === app.id),
-										selected = !onShelfRow && catalog?.selectedId === app.id;
+										selected = !onShelfRow && settingChosen < 0 && catalog?.selectedId === app.id;
 									return (
 										<div
 											key={app.id}
@@ -760,11 +805,13 @@ export function LauncherShell() {
 												onFocus={() => {
 													selectedApp.current = null;
 													setShelfChosen(false);
+													setSettingAt(-1);
 													catalogController.current?.select(app.id);
 												}}
 												onMouseMove={() => {
 													if (blocked) return;
 													setShelfChosen(false);
+													setSettingAt(-1);
 													catalogController.current?.select(app.id);
 												}}
 												onKeyDown={(e) => {
@@ -823,8 +870,31 @@ export function LauncherShell() {
 										</div>
 									);
 								})}
+								{settingRows.map((setting, index) => (
+									<div
+										key={setting.id}
+										className={"catalog-row " + (index === settingChosen ? "selected" : "")}
+										role="option"
+										aria-selected={index === settingChosen}
+										id={"setting-row-" + setting.id}
+									>
+										<NotchButton
+											data-result-open
+											disabled={blocked}
+											onFocus={() => setSettingAt(index)}
+											onMouseMove={() => setSettingAt(index)}
+											onClick={() => void openSetting(setting.id)}
+										>
+											<span className="home-app-icon" aria-hidden="true">
+												<Settings size={18} />
+											</span>
+											<span className="catalog-name">{setting.label}</span>
+											<small className="catalog-note">Settings, {pageLabel(setting.page)}</small>
+										</NotchButton>
+									</div>
+								))}
 							</div>
-							{!resultApps.length && !showShelf && !catalog?.loading && (
+							{!resultCount && !catalog?.loading && (
 								<section className="shell-empty">
 									<h2>{searching ? "No apps found" : "No applications in the current catalog"}</h2>
 									<p>

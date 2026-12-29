@@ -86,6 +86,12 @@
 #root .command-shell .catalog-row:not(.selected):hover {
 	background: var(--ui-group);
 }
+#root .command-shell .catalog-note {
+	margin-inline-start: auto;
+	font-size: 12px;
+	color: var(--ui-helper);
+	white-space: nowrap;
+}
 
 /* Clipboard */
 #root .command-shell .clipboard-shell nav .bloom-navigation-item {
