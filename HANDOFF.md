@@ -8,6 +8,17 @@
 - Watchdog independently registers Ctrl+Alt+Shift+F11 before readiness acknowledgement. Deliberate two-press confirmation arms one worker: initial journal-bound immutable owner capability, pinned process revalidation, process-specific graceful event, 500ms grace, revalidation before same-process termination. Existing watchdog alone performs exclusive verified recovery after observed exit. Startup reveals pass one backend gate; direct renderer show denied. Routine shell restoration no longer revokes emergency coverage; readiness-event collisions are rejected. Full details/limitations and isolated QA gates: `P0_RECOVERY.md`.
 - Added pure confirmation/identity tests and `scripts/p0-emergency.test.mjs` source contracts. They have NOT been compiled/run. Local validation remains formatting/static inspection only; GitHub-hosted CI is authorized for the complete existing suites and artifact packaging, including P0-A contracts. Windows API/type integration, registration/failure/recovery behavior and native UX remain unverified. No stability claim; review before further steps.
 
+## Batch 3, first part: `next.9-p0a.12` test build, hosted tests NO HANG, owner trial pending (2026-12-29)
+
+- Split in two: p0a.12 is Smart hiding (6A) and one language plus Settings (5); p0a.13 is Smart Displays, not started in code. Its prototype `../notch-language-review/smart-displays.html` waits for the owner's approval.
+- `be51ef2`: Smart hiding answers per display for Notch and Dock, no new thread (`smart_overlap.rs`).
+- `b02a0fb`: Launcher and Clipboard in the Notch language; every surface now takes the saved theme colour and opacity, which the Notch and Dock ignored before; native Acrylic removed. The owner's saved opacity 0.5 and Windows accent will therefore show.
+- `9ce8f72`, `34d772f`: six-page Settings (`src/settings/catalog.ts` lists every row), search, Undo, dots, compare, reveal on the real surfaces, right click opens a setting, settings in Search. CPU/RAM/disk/network widgets and App Separator left. Edge delays default to 150 ms.
+- Deviations from the prototype: Start icon keeps its choices, Folders keep a side, a right click on the Notch opens the setting directly while the Dock uses its menu line.
+- Passed: 362 Rust (8 ignored), clippy, 268 TypeScript, 132 node, design guard, Vite build, 89 Settings and 96 command window checks in isolated pages. Not verified: anything inside Bloom, two real displays, the colour picker in WebView2, Windows units on the owner's machine.
+- `AGENTS.md` and `SETTINGS.md` still describe eight Settings categories, native Acrylic and the old keys; editing them was blocked by the permission mode and waits for the owner.
+- Build run 52559577716 on `e847d27`, artifact 18161267496, zip SHA-256 `f249ff32cc0e4a24395397589f1969c4bbb5fbef156757856df57c49d88fefd2`. Hosted run 52563209276: hover, mixed, peek and notch all NO HANG, 0 stalls (one display only).
+
 ## Batch 2 fixes from the owner's p0a.10 trial: `next.9-p0a.11` test build, hosted tests NO HANG, owner trial passed, batch 2 closed (2026-12-29)
 
 - Dock menu often ignored the pointer: with a Dock on a second display, that Dock's `set_menu_open(false)` on each app list change cleared the main Dock's MENU_IS_OPEN/MENU_RECT. `dock_menu.rs` keeps reports per window; menus on other displays are closed on an outside press by a short-lived polling thread. Hooks and `DOCK_RECT` untouched. The owner, who uses two displays, reported everything works.
