@@ -8,14 +8,16 @@
 - Watchdog independently registers Ctrl+Alt+Shift+F11 before readiness acknowledgement. Deliberate two-press confirmation arms one worker: initial journal-bound immutable owner capability, pinned process revalidation, process-specific graceful event, 500ms grace, revalidation before same-process termination. Existing watchdog alone performs exclusive verified recovery after observed exit. Startup reveals pass one backend gate; direct renderer show denied. Routine shell restoration no longer revokes emergency coverage; readiness-event collisions are rejected. Full details/limitations and isolated QA gates: `P0_RECOVERY.md`.
 - Added pure confirmation/identity tests and `scripts/p0-emergency.test.mjs` source contracts. They have NOT been compiled/run. Local validation remains formatting/static inspection only; GitHub-hosted CI is authorized for the complete existing suites and artifact packaging, including P0-A contracts. Windows API/type integration, registration/failure/recovery behavior and native UX remain unverified. No stability claim; review before further steps.
 
-## Batch 2: Notch and Shelf: `next.9-p0a.9` test build, hosted hang result NOT READ yet, owner trial pending (2026-12-29)
+## Batch 2: Notch and Shelf: `next.9-p0a.10` test build, hosted tests NO HANG, owner trial pending (2026-12-29)
+
+- `p0a.9` was superseded before any install: its hosted drag test failed. `85d7bd7` fixes both causes: a Shelf drop left the source's allowed effects untouched, so it could be read as a move (present since the first version, so also in p0a.8 and Bloom Custom's copy of `shelf.rs`); and `.shelf-capsule` was missing from the Notch window region, so Bloom neither drew it nor took clicks on it. The isolated Notch page now clips to the region as Windows does.
 
 - Commits: `897da4f` false "not responding" flag, `2001f67` bar, time and music together (their App.tsx parts were intertwined), `9ee0024` Settings removals, `27e8b57` Shelf, `50cca68` version.
 - Shelf: `src/shelf.ts` (model), `hooks/useShelf.ts`, `components/ShelfPanel.tsx`, `shelf_files.rs` (follows files by NTFS ID, off the UI thread), `shelf_actions.rs`. Everything dragged out is a copy.
 - Left out: dragging text out (the drag plugin cannot; a click copies it), "Put on Shelf" for Search files (Search lists apps only), "Add to Rebrand". "Find it..." opens a file picker.
 - Passed: 354 Rust, 250 TypeScript, 137 node, design guard, Vite build; bar, player, Shelf, light theme and the Search row seen in isolated pages. Not seen: Settings preview, the Dock and Clipboard "Put on Shelf" menus, anything inside Bloom.
-- Build run 52454080060, artifact 18117980751, zip SHA-256 `392edc0455e4e776366e87bb1c4a72cd2e0636a1a1257ff04761f3dcaa42d95a`.
-- Next: read the verdicts of the newest run on `investigation/p0-runtime-smoke` from the job annotations (hover, mixed, peek, and the new `notch` workload, which had only been compiled locally). Green alone proves nothing.
+- Build run 52526903560 on `2fb5b84`, artifact 18148325599, zip SHA-256 `2dea642f54578925df3b0b0294226871bc7e8788b219fc1642a44aacaf31c532`.
+- Hosted run 52528949940: hover, mixed, peek and the new `notch` workload all NO HANG with 0 stalls. `notch` really dragged files onto the Notch and out of its capsule: 25 of 25 both ways, copies only, originals kept. Handles rose 624 to 756 over that run, as they did in p0a.9 without working drags; not investigated.
 
 ## Window peek from the Dock preview: `next.9-p0a.8` test build, owner trial passed (2026-12-29)
 
