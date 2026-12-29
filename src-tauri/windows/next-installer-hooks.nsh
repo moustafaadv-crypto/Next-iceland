@@ -1,8 +1,7 @@
 ; Supported NSIS MUI settings. Included before Tauri creates its finish page.
-; Launch requires a deliberate checkbox click; never launch by default.
-!define MUI_FINISHPAGE_RUN_NOTCHECKED
+; "Run Bloom Next" is ticked; it starts only when Finish is pressed.
 !define MUI_FINISHPAGE_SHOWREADME_NOTCHECKED
-!define MUI_FINISHPAGE_TEXT "Bloom Next is installed.$\r$\n$\r$\nClose your running Bloom application from its tray before starting Bloom Next manually."
+!define MUI_FINISHPAGE_TEXT "Bloom Next is installed.$\r$\n$\r$\nIf another Bloom application is running, close it from its tray before you press Finish."
 
 !macro BLOOM_NEXT_CHECK_DIRECTORY
   ; Do not allow /D or the directory picker to target an existing Bloom folder.

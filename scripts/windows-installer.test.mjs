@@ -43,8 +43,9 @@ test("NSIS uses a separate per-user identity, no signing, and no downgrades", ()
   }
 });
 
-test("finish-page launch is opt-in and silent launch and alternate directories are rejected", () => {
-  assert.match(hooks, /^!define MUI_FINISHPAGE_RUN_NOTCHECKED\s*$/m);
+test("finish-page launch is ticked and silent launch and alternate directories are rejected", () => {
+  // The owner asked for it ticked (2026-12-29); /R stays refused below.
+  assert.doesNotMatch(hooks, /^\s*!define MUI_FINISHPAGE_RUN_NOTCHECKED/m);
   assert.match(hooks, /^!macro NSIS_HOOK_PREINSTALL\s*$/m);
   assert.match(hooks, /GetFullPathName \$1 "\$LOCALAPPDATA\\Bloom Next"/);
   assert.match(hooks, /\$0 != \$1[\s\S]*?Abort/);
