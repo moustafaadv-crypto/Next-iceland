@@ -139,6 +139,13 @@
 #root :is(.settings-container, .clipboard-shell, .command-shell, .launcher-shell) {
 	border-radius: var(--ui-radius-panel, 23px);
 }
+/* Native acrylic fills the whole window, whose corner Windows caps at 8px. A
+   rounder panel would leave the material showing as a second corner. */
+:root.native-frost
+	#root
+	:is(.settings-container, .clipboard-shell, .command-shell, .launcher-shell) {
+	border-radius: 8px;
+}
 
 :root:is(.theme-custom, .theme-adaptive) {
 	--frost-accent: color-mix(in srgb, var(--bloom-accent, #007aff) 20%, white);

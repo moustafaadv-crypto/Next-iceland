@@ -13,7 +13,31 @@ pub fn frost_material(window: tauri::WebviewWindow) -> Result<bool, String> {
     }
     #[cfg(not(test))]
     {
-        Ok(native_material_available() && window_vibrancy::apply_acrylic(&window, None).is_ok())
+        let applied =
+            native_material_available() && window_vibrancy::apply_acrylic(&window, None).is_ok();
+        if applied {
+            round_corners(&window);
+        }
+        Ok(applied)
+    }
+}
+
+/// Acrylic fills the window up to the corner Windows gives it, 8px at most.
+/// frost.css draws the panel with the same corner, so none shows outside it.
+#[cfg(not(test))]
+fn round_corners(window: &tauri::WebviewWindow) {
+    use windows::Win32::Graphics::Dwm::{
+        DwmSetWindowAttribute, DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUND,
+    };
+    if let Ok(hwnd) = window.hwnd() {
+        let _ = unsafe {
+            DwmSetWindowAttribute(
+                hwnd,
+                DWMWA_WINDOW_CORNER_PREFERENCE,
+                &DWMWCP_ROUND as *const _ as *const _,
+                std::mem::size_of_val(&DWMWCP_ROUND) as u32,
+            )
+        };
     }
 }
 
