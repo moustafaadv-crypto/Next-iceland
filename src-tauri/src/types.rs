@@ -20,7 +20,7 @@ pub struct AudioVisualizationData {
     pub frequencies: Vec<f32>,
 }
 
-#[derive(Serialize, Clone)]
+#[derive(Serialize, Clone, Default)]
 pub struct MediaInfo {
     pub title: String,
     pub artist: String,
@@ -35,14 +35,24 @@ pub struct MediaInfo {
     pub seek_enabled: bool,
     #[serde(default)]
     pub position_updated_at: u64,
+    /// The app it plays in; commands send it back.
+    pub source: String,
+    pub source_name: String,
+    /// How many players can be switched between.
+    pub source_count: u32,
+}
+
+pub enum MediaAction {
+    PlayPause,
+    Next,
+    Previous,
+    Seek(i64),
+    SwitchSource,
 }
 
 pub enum SystemCommand {
     SetVolume(f32),
-    MediaPlayPause,
-    MediaNext,
-    MediaPrevious,
-    MediaSeek(i64),
+    Media { source: String, action: MediaAction },
     ToggleVisibility(bool),
 }
 

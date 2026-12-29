@@ -164,13 +164,13 @@ const apps = Array.from({ length: 6 }, (_, i) => ({
 	qa.__notchState({ clock24: true, keyboard: true, scale: 1.5, width: 1.2 });
 	await sleep();
 	check(
-		Math.abs(report("update_notch_rect").spans[0].width - 273.6) < 0.001,
+		Math.abs(report("update_notch_rect").spans[0].width - 255.6) < 0.001,
 		"content, width preference and UI scale refresh natural geometry"
 	);
 	qa.__notchState({ music: true, mode: "music" });
 	await sleep();
 	check(
-		report("update_notch_rect").spans[0].width === 200,
+		report("update_notch_rect").spans[0].width === 378,
 		"live collapsed music has its own natural width"
 	);
 	const invalidated = metadataCount("update_notch_rect");

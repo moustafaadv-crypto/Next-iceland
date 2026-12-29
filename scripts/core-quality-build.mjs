@@ -78,7 +78,7 @@ const result = await Bun.build({
 				};
 				(window as any).__coreBattery = {batteryLevel, batteryPresent, isCharging, batteryMeasured};
 				(window as any).__coreRefresh = () => batteryRefreshRef.current?.();
-				(window as any).__coreTimer = {isEditingTimer, isTimerRunning, timerSeconds};
+				(window as any).__coreTimer = timer.timer;
 				${anchor}`
 						);
 					}

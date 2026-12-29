@@ -12,22 +12,6 @@ export function centeredActivationSpan(viewport: number, width: number) {
 	const bounded = Math.min(viewport, width);
 	return { x: (viewport - bounded) / 2, width: bounded };
 }
-export function restingNotchWidth(
-	clockTrim: number,
-	indicatorWidth: number,
-	keyboard: boolean,
-	music: boolean,
-	visualizerPlaying: boolean,
-	albumArt: boolean
-) {
-	return (
-		140 -
-		clockTrim +
-		indicatorWidth * 2 +
-		(keyboard ? 28 : 0) +
-		(music ? (visualizerPlaying ? 30 : 0) + (albumArt ? 30 : 0) : 0)
-	);
-}
 export function activationReport(
 	width: number,
 	enabled: boolean,

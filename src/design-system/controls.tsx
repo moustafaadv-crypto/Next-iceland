@@ -1,6 +1,7 @@
 import {
 	forwardRef,
 	type ButtonHTMLAttributes,
+	type CSSProperties,
 	type HTMLAttributes,
 	type InputHTMLAttributes,
 	type ReactNode,
@@ -117,6 +118,53 @@ export function BloomNotice({
 
 /** Behavior only: the Notch paints its own surface, so its buttons take their
  * look from the Notch styles instead of the panel controls. */
-export function NotchButton({ className = "", ...props }: ButtonHTMLAttributes<HTMLButtonElement>) {
-	return <button type="button" {...props} className={`notch-button ${className}`} />;
+export function NotchButton({
+	className = "",
+	onKeyDown,
+	...props
+}: ButtonHTMLAttributes<HTMLButtonElement>) {
+	return (
+		<button
+			type="button"
+			{...props}
+			className={`notch-button ${className}`}
+			onKeyDown={(event) => {
+				// A held Enter would press it again and again.
+				if (event.key === "Enter" && event.repeat) event.preventDefault();
+				onKeyDown?.(event);
+			}}
+		/>
+	);
 }
+
+/** A native slider with the Notch's line: a filled part and a round handle. */
+export function NotchSlider({
+	value,
+	max,
+	className = "",
+	...props
+}: Omit<InputHTMLAttributes<HTMLInputElement>, "type" | "value" | "max"> & {
+	value: number;
+	max: number;
+}) {
+	const part = max > 0 ? Math.min(1, value / max) : 0;
+	return (
+		<input
+			{...props}
+			type="range"
+			min={0}
+			max={max}
+			value={value}
+			className={`notch-slider ${className}`}
+			style={{ "--part": part } as CSSProperties}
+		/>
+	);
+}
+
+/** Typed text on the Notch, behavior only like NotchButton. */
+export const NotchField = forwardRef<
+	HTMLInputElement,
+	InputHTMLAttributes<HTMLInputElement> & { "aria-label": string }
+>(function NotchField({ className = "", ...props }, ref) {
+	return <input {...props} ref={ref} type="text" className={`notch-field ${className}`} />;
+});

@@ -1,0 +1,510 @@
+/* The closed Notch: three slots on one axis, the clock in the middle. */
+.notch-bar {
+	display: grid;
+	grid-template-columns: 1fr auto 1fr;
+	align-items: center;
+	width: calc(100% + 8px);
+	height: 36px;
+	margin: 0 -4px;
+}
+.bar-side {
+	display: flex;
+	min-width: 0;
+}
+.bar-side.right {
+	justify-content: flex-end;
+}
+.bar-side > div,
+.bar-clock,
+.bar-music,
+.bar-battery,
+.bar-battery > .passive-feature {
+	display: flex;
+	align-items: center;
+}
+.bar-side > div {
+	flex: none;
+	gap: 0;
+	height: 26px;
+}
+.bar-clock {
+	position: relative;
+}
+.bar-item,
+.bar-side .passive-feature {
+	display: flex;
+	flex: none;
+	align-items: center;
+	gap: 6px;
+	height: 26px;
+	padding: 0 8px;
+	box-sizing: border-box;
+	border-radius: 13px;
+	color: var(--bloom-text);
+	font-size: 11.5px;
+	font-weight: 600;
+	line-height: 1;
+	white-space: nowrap;
+}
+.notch-button.bar-item {
+	transition: background 0.12s;
+}
+.notch-button.bar-item:hover {
+	background: var(--bloom-border);
+}
+.bar-side .passive-feature .label {
+	margin: 0;
+	font-size: 11.5px;
+	font-weight: 600;
+	opacity: 1;
+}
+.bar-time {
+	font-size: 13px;
+	letter-spacing: 0.3px;
+}
+.digits {
+	font-variant-numeric: tabular-nums;
+}
+.bar-bluetooth {
+	padding: 0 4px;
+}
+.bar-bluetooth svg {
+	width: 13px;
+	height: 13px;
+}
+.bar-battery.low .label,
+.bar-item.soon {
+	color: var(--ui-warning);
+}
+.bar-battery.low .label,
+.tone-danger .bar-battery .label {
+	color: var(--ui-danger);
+}
+.tone-danger .bar-battery .label {
+	color: var(--bloom-text);
+}
+.bar-item.good {
+	color: var(--ui-success);
+}
+.bar-mini {
+	display: grid;
+	flex: none;
+	place-items: center;
+	width: 24px;
+	height: 24px;
+	margin-right: 4px;
+	border-radius: 50%;
+	background: var(--bloom-border);
+}
+.bar-mini:hover {
+	background: var(--bloom-text);
+	color: var(--notch-bg);
+}
+.bar-ring circle {
+	fill: none;
+	stroke: currentColor;
+	stroke-width: 2.4;
+}
+.bar-ring circle:first-child {
+	opacity: 0.28;
+}
+.bar-music img {
+	width: 20px;
+	height: 20px;
+	border-radius: 6px;
+	object-fit: cover;
+}
+.bar-music .bar-item {
+	padding: 0 6px 0 3px;
+}
+.bar-music.paused .bar-item {
+	opacity: 0.72;
+}
+.bar-music .visualizer-horizontal {
+	width: 14px !important;
+	gap: 2px;
+}
+.bar-title {
+	max-width: 84px;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	line-height: 1.4;
+}
+
+/* One line of news */
+.notch-notice {
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	gap: 9px;
+	width: 100%;
+	height: 36px;
+	color: var(--bloom-text);
+	font-size: 13px;
+	font-weight: 600;
+	white-space: nowrap;
+}
+.notch-notice-action {
+	height: 24px;
+	padding: 0 12px;
+	border-radius: 12px;
+	background: var(--bloom-border);
+	font-size: 12px;
+}
+.notch-notice-action:hover {
+	background: var(--bloom-text);
+	color: var(--notch-bg);
+}
+
+/* Shared by the timer, the player and the Shelf */
+.notch-row {
+	display: flex;
+	gap: 8px;
+	width: 100%;
+}
+.notch-pill {
+	display: flex;
+	flex: 1;
+	align-items: center;
+	justify-content: center;
+	gap: 6px;
+	min-width: 0;
+	height: 34px;
+	border-radius: 17px;
+	background: var(--bloom-border);
+	font-size: 12.5px;
+	font-weight: 600;
+	white-space: nowrap;
+}
+.notch-pill small {
+	color: var(--bloom-text-muted);
+	font-size: 11px;
+}
+.notch-pill:hover,
+.notch-pill.primary {
+	background: var(--bloom-text);
+	color: var(--notch-bg);
+}
+.notch-pill:hover small {
+	color: inherit;
+}
+.notch-pill.primary:hover {
+	opacity: 0.88;
+}
+.notch-pill:disabled {
+	opacity: 0.45;
+	cursor: default;
+}
+.notch-segments {
+	display: flex;
+	width: 100%;
+	padding: 3px;
+	box-sizing: border-box;
+	border-radius: 16px;
+	background: var(--bloom-group-bg);
+}
+.notch-segments > .notch-button {
+	flex: 1;
+	height: 26px;
+	border-radius: 13px;
+	color: var(--bloom-text-muted);
+	font-size: 12px;
+	font-weight: 600;
+}
+.notch-segments > .notch-button:hover {
+	color: var(--bloom-text);
+}
+.notch-segments > .notch-button[aria-selected="true"] {
+	background: var(--bloom-border);
+	color: var(--bloom-text);
+}
+
+/* Timer and stopwatch */
+.timer-view,
+.music-player {
+	position: absolute;
+	top: 36px;
+	left: 0;
+	z-index: 2;
+	width: 100%;
+	padding: 6px 16px 0;
+	box-sizing: border-box;
+	color: var(--bloom-text);
+}
+.timer-panel {
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	min-height: 0;
+	color: var(--bloom-text);
+}
+.timer-big {
+	width: 100%;
+	height: 50px;
+	margin-top: 10px;
+	border-radius: 16px;
+	font-size: 46px;
+	font-weight: 600;
+	font-variant-numeric: tabular-nums;
+	letter-spacing: -0.5px;
+	line-height: 50px;
+	text-align: center;
+}
+.timer-big small {
+	color: var(--bloom-text-muted);
+	font-size: 24px;
+}
+.timer-big.soon {
+	color: var(--ui-warning);
+}
+.timer-big[aria-invalid="true"] {
+	color: var(--ui-danger);
+}
+.timer-sub {
+	display: flex;
+	justify-content: center;
+	gap: 8px;
+	width: 100%;
+	height: 18px;
+	margin: 2px 0 12px;
+	color: var(--bloom-text-muted);
+	font-size: 12px;
+	font-weight: 500;
+	line-height: 18px;
+	white-space: nowrap;
+}
+.timer-sub > span:first-child:not(:last-child) {
+	max-width: 50%;
+	overflow: hidden;
+	color: var(--bloom-text);
+	text-overflow: ellipsis;
+}
+.timer-sub .notch-field {
+	width: 100%;
+	border-radius: 6px;
+	color: var(--bloom-text);
+	text-align: center;
+}
+.timer-question {
+	display: grid;
+	place-items: center;
+	height: 82px;
+	font-size: 14px;
+	font-weight: 600;
+	text-align: center;
+	text-wrap: balance;
+	white-space: normal;
+}
+.timer-laps {
+	width: 100%;
+	max-height: 112px;
+	margin: 10px 0 0;
+	padding: 0;
+	overflow-y: auto;
+	list-style: none;
+	scrollbar-width: none;
+}
+.timer-laps li {
+	display: flex;
+	align-items: center;
+	height: 28px;
+	padding: 0 6px;
+	color: var(--bloom-text-muted);
+	font-size: 12px;
+	font-variant-numeric: tabular-nums;
+}
+.timer-laps li.fastest {
+	color: var(--bloom-text);
+}
+.timer-laps strong {
+	flex: 1;
+	font-weight: 600;
+}
+.timer-laps li > span {
+	width: 72px;
+	text-align: right;
+}
+.timer-done {
+	width: 100%;
+	padding: 12px 4px 0;
+	align-self: flex-start;
+	color: var(--bloom-text);
+}
+.timer-done-head {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	height: 20px;
+	margin-bottom: 12px;
+	font-size: 14px;
+}
+.timer-done-head > span {
+	overflow: hidden;
+	color: var(--bloom-text-muted);
+	font-size: 12px;
+	font-weight: 500;
+	text-overflow: ellipsis;
+}
+.timer-done-head > .digits {
+	flex: none;
+	margin-left: auto;
+}
+
+/* In the calendar page the same panel is half as wide. */
+.timer-column .timer-panel {
+	align-self: stretch;
+	height: 100%;
+}
+.timer-column .timer-big {
+	height: 42px;
+	font-size: 36px;
+	line-height: 42px;
+}
+.timer-column .timer-sub {
+	margin-bottom: 10px;
+}
+.timer-column .notch-row {
+	flex-wrap: wrap;
+	gap: 6px;
+}
+.timer-column .notch-pill {
+	flex: 1 1 28%;
+	height: 30px;
+	font-size: 12px;
+}
+.timer-column .timer-laps {
+	flex: 1;
+	min-height: 0;
+	max-height: none;
+}
+.timer-column .timer-laps li > span {
+	width: 46px;
+}
+
+/* The one music player */
+.music-head {
+	display: flex;
+	align-items: center;
+	gap: 12px;
+	margin-bottom: 10px;
+}
+.music-cover {
+	display: grid;
+	flex: none;
+	place-items: center;
+	width: 64px;
+	height: 64px;
+	overflow: hidden;
+	border-radius: 14px;
+	background: var(--bloom-border);
+}
+.music-cover:hover {
+	opacity: 0.88;
+}
+.music-cover img {
+	width: 100%;
+	height: 100%;
+	object-fit: cover;
+}
+.music-names {
+	flex: 1;
+	min-width: 0;
+}
+.music-names > * {
+	display: block;
+	overflow: hidden;
+	line-height: 1.4;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+.music-names strong {
+	font-size: 15px;
+	font-weight: 600;
+}
+.music-names span {
+	color: var(--bloom-text-muted);
+	font-size: 12px;
+	font-weight: 500;
+}
+.music-source {
+	display: flex;
+	flex: none;
+	align-items: center;
+	align-self: flex-start;
+	gap: 4px;
+	max-width: 110px;
+	height: 26px;
+	padding: 0 10px;
+	box-sizing: border-box;
+	border-radius: 13px;
+	color: var(--bloom-text-muted);
+	font-size: 11.5px;
+	font-weight: 600;
+}
+.music-source > span {
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+.notch-button.music-source {
+	background: var(--bloom-border);
+	color: var(--bloom-text);
+}
+.notch-button.music-source:hover {
+	background: var(--bloom-text);
+	color: var(--notch-bg);
+}
+.music-line {
+	display: flex;
+	align-items: center;
+	gap: 10px;
+	height: 24px;
+	color: var(--bloom-text-muted);
+	font-size: 11px;
+}
+.music-line > span {
+	flex: none;
+	min-width: 32px;
+}
+.music-line > span:last-child {
+	text-align: right;
+}
+.music-mute {
+	display: flex;
+	align-items: center;
+	width: 32px;
+	height: 24px;
+	color: var(--bloom-text);
+}
+.music-mute:hover {
+	opacity: 0.7;
+}
+.music-buttons {
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	gap: 10px;
+	margin: 6px 0;
+}
+.music-buttons > .notch-button {
+	display: grid;
+	place-items: center;
+	width: 38px;
+	height: 38px;
+	border-radius: 50%;
+	background: var(--bloom-group-bg);
+	font-size: 11px;
+	font-weight: 600;
+}
+.music-buttons > .notch-button:hover {
+	background: var(--bloom-border);
+}
+.music-buttons > .main,
+.music-buttons > .main:hover {
+	width: 48px;
+	height: 48px;
+	background: var(--bloom-text);
+	color: var(--notch-bg);
+}
+.music-buttons > .main:hover {
+	opacity: 0.88;
+}

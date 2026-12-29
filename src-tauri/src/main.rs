@@ -34,6 +34,7 @@ mod launcher_native;
 mod launcher_pins;
 mod launcher_usage;
 mod launcher_window;
+mod media;
 mod multi_monitor;
 mod native_frame;
 mod runtime_identity;
@@ -223,6 +224,7 @@ fn main() {
                     media_next,
                     media_previous,
                     media_seek,
+                    media_switch_source,
                     open_media_source_app,
                     init_dock,
                     toggle_dock,

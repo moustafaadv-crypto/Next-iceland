@@ -194,3 +194,24 @@
 		--surface-bg: Canvas;
 	}
 }
+
+/* News on the Notch's own surface: one colour, one meaning, changed once.
+   Green is done, red is danger; amber (--ui-warning) only colours a number. */
+#root .bloom.tone-good {
+	--notch-bg: #0d6b39;
+}
+#root .bloom.tone-danger {
+	--notch-bg: #a5121f;
+}
+@media (forced-colors: none) {
+	:root:root #root :is(.tone-good, .tone-danger) > .edge-surface {
+		--surface-bg: var(--notch-bg);
+	}
+}
+.bloom.tone-good,
+.bloom.tone-danger {
+	--bloom-text: #fff;
+	--bloom-text-muted: rgb(255 255 255 / 0.82);
+	--bloom-border: rgb(255 255 255 / 0.22);
+	--bloom-group-bg: rgb(255 255 255 / 0.13);
+}

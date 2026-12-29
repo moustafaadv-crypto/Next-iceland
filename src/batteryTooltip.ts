@@ -70,3 +70,7 @@ export function batteryIsLow(level: number, seconds: number | null, threshold: n
 	if (seconds === null || seconds <= 0) return level <= threshold;
 	return seconds <= LOW_BATTERY_SECONDS && level <= 50;
 }
+
+/** Five minutes left, or 5% when Windows gives no estimate: the Notch stays red. */
+export const batteryIsCritical = (level: number, seconds: number | null) =>
+	seconds === null ? level <= 5 : seconds <= 5 * 60;

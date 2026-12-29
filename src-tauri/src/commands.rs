@@ -2593,38 +2593,41 @@ pub fn open_system_tray() {
     });
 }
 
-#[tauri::command]
-pub fn media_play_pause() {
+fn send_media(source: String, action: crate::types::MediaAction) {
     if let Some(sender) = COMMAND_SENDER.get() {
-        let _ = sender.send(crate::types::SystemCommand::MediaPlayPause);
+        let _ = sender.send(crate::types::SystemCommand::Media { source, action });
     }
 }
 
 #[tauri::command]
-pub fn media_next() {
-    if let Some(sender) = COMMAND_SENDER.get() {
-        let _ = sender.send(crate::types::SystemCommand::MediaNext);
-    }
+pub fn media_play_pause(source: String) {
+    send_media(source, crate::types::MediaAction::PlayPause);
 }
 
 #[tauri::command]
-pub fn media_previous() {
-    if let Some(sender) = COMMAND_SENDER.get() {
-        let _ = sender.send(crate::types::SystemCommand::MediaPrevious);
-    }
+pub fn media_next(source: String) {
+    send_media(source, crate::types::MediaAction::Next);
 }
 
 #[tauri::command]
-pub fn media_seek(position_ms: f64) {
-    if let Some(sender) = COMMAND_SENDER.get() {
-        let _ = sender.send(crate::types::SystemCommand::MediaSeek(position_ms as i64));
-    }
+pub fn media_previous(source: String) {
+    send_media(source, crate::types::MediaAction::Previous);
 }
 
 #[tauri::command]
-pub fn open_media_source_app() {
+pub fn media_seek(source: String, position_ms: f64) {
+    send_media(source, crate::types::MediaAction::Seek(position_ms as i64));
+}
+
+/// Shows the next player when several are open.
+#[tauri::command]
+pub fn media_switch_source(source: String) {
+    send_media(source, crate::types::MediaAction::SwitchSource);
+}
+
+#[tauri::command]
+pub async fn open_media_source_app(source: String) {
     unsafe {
-        use windows::Media::Control::GlobalSystemMediaTransportControlsSessionManager;
         use windows::Win32::Foundation::{HWND, LPARAM};
         use windows::Win32::System::Threading::OpenProcess;
         use windows::Win32::UI::WindowsAndMessaging::{
@@ -2632,20 +2635,7 @@ pub fn open_media_source_app() {
             SetForegroundWindow, ShowWindow, SW_RESTORE,
         };
 
-        let mgr = match GlobalSystemMediaTransportControlsSessionManager::RequestAsync()
-            .and_then(|op| op.get())
-        {
-            Ok(m) => m,
-            Err(_) => return,
-        };
-        let session = match mgr.GetCurrentSession() {
-            Ok(s) => s,
-            Err(_) => return,
-        };
-        let app_id = match session.SourceAppUserModelId() {
-            Ok(id) => id.to_string(),
-            Err(_) => return,
-        };
+        let app_id = source;
         if app_id.is_empty() {
             return;
         }
@@ -2663,10 +2653,10 @@ pub fn open_media_source_app() {
         }
 
         // Second try: find window by process name extracted from app_id
-        let process_name = app_id.split('.').next().unwrap_or(&app_id).to_lowercase();
+        let process_names = crate::media::process_names(&app_id);
 
         struct EnumData {
-            process_name: String,
+            process_names: Vec<String>,
             found_hwnd: Option<HWND>,
         }
 
@@ -2703,7 +2693,7 @@ pub fn open_media_source_app() {
                         .unwrap_or("")
                         .to_lowercase()
                         .replace(".exe", "");
-                    if file_name == data.process_name {
+                    if data.process_names.contains(&file_name) {
                         data.found_hwnd = Some(hwnd);
                         return windows::core::BOOL(0);
                     }
@@ -2713,7 +2703,7 @@ pub fn open_media_source_app() {
         }
 
         let mut data = EnumData {
-            process_name,
+            process_names,
             found_hwnd: None,
         };
         let callback: unsafe extern "system" fn(HWND, LPARAM) -> windows::core::BOOL =

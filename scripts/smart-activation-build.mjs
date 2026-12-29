@@ -71,7 +71,7 @@ const result = await Bun.build({
         setBloomMode(v.mode||'status');setIsOpen(!!v.open);setScale(v.scale||1);setTimeFormat24h(!!v.clock24);
         setNotchWidths({resting:v.width||1,music:1,device:1});setKeyboardIndicator(!!v.keyboard);
         setBatteryPresent(false);setNotchBluetoothIndicator(false);
-        setMusicActivityVisible(!!v.music);setMediaInfo({title:'Synthetic',artist:'QA',has_media:!!v.music,is_playing:!!v.music});setIsPlaying(!!v.music);
+        setMediaInfo({title:'Synthetic',artist:'QA',has_media:!!v.music,is_playing:!!v.music});
        };
        (window as any).__notchReport=()=>{reportNotchRect.current();return naturalActivation.current();};
        (window as any).__notchHidden=isHidden;

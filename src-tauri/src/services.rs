@@ -973,12 +973,7 @@ pub fn setup_system_worker(app_handle: AppHandle) -> Sender<SystemCommand> {
     let (tx, rx) = channel::<SystemCommand>();
     let handle_system = app_handle.clone();
     std::thread::spawn(move || {
-        use base64::{engine::general_purpose, Engine as _};
-        use windows::Media::Control::{
-            GlobalSystemMediaTransportControlsSessionManager,
-            GlobalSystemMediaTransportControlsSessionPlaybackStatus,
-        };
-        use windows::Storage::Streams::DataReader;
+        use windows::Media::Control::GlobalSystemMediaTransportControlsSessionManager;
         use windows::Win32::Media::Audio::Endpoints::IAudioEndpointVolume;
         use windows::Win32::Media::Audio::{eConsole, eRender, IMMDeviceEnumerator};
         use windows::Win32::System::Com::{
@@ -1015,16 +1010,9 @@ pub fn setup_system_worker(app_handle: AppHandle) -> Sender<SystemCommand> {
                 .ok();
             let mut last_processed_media = std::time::Instant::now();
             let mut last_device_check = std::time::Instant::now();
-            #[allow(clippy::type_complexity)]
-            let mut last_emitted_info: Option<(
-                String,
-                String,
-                bool,
-                bool,
-                Option<String>,
-                i64,
-                i64,
-            )> = None;
+            let mut media = crate::media::MediaState::default();
+            // Set after a command: the app needs a moment before it shows.
+            let mut media_answer_due: Option<std::time::Instant> = None;
             let mut last_volume: f32 = -1.0;
             let mut last_muted: bool = false;
 
@@ -1086,33 +1074,17 @@ pub fn setup_system_worker(app_handle: AppHandle) -> Sender<SystemCommand> {
                             hide_osd("bloom-volume-overlay-enabled");
                         }
                         (SystemCommand::SetVolume(_), None) => {}
-                        (SystemCommand::MediaPlayPause, _) => {
+                        (SystemCommand::Media { source, action }, _) => {
                             if let Some(ref mgr) = manager {
-                                if let Ok(session) = mgr.GetCurrentSession() {
-                                    let _ = session.TryTogglePlayPauseAsync();
-                                }
-                            }
-                        }
-                        (SystemCommand::MediaNext, _) => {
-                            if let Some(ref mgr) = manager {
-                                if let Ok(session) = mgr.GetCurrentSession() {
-                                    let _ = session.TrySkipNextAsync();
-                                }
-                            }
-                        }
-                        (SystemCommand::MediaPrevious, _) => {
-                            if let Some(ref mgr) = manager {
-                                if let Ok(session) = mgr.GetCurrentSession() {
-                                    let _ = session.TrySkipPreviousAsync();
-                                }
-                            }
-                        }
-                        (SystemCommand::MediaSeek(position_ms), _) => {
-                            if let Some(ref mgr) = manager {
-                                if let Ok(session) = mgr.GetCurrentSession() {
-                                    let ticks = position_ms * 10_000;
-                                    let _ = session.TryChangePlaybackPositionAsync(ticks);
-                                }
+                                let wait = match action {
+                                    crate::types::MediaAction::SwitchSource => 0,
+                                    _ => 600,
+                                };
+                                media.act(mgr, &source, action);
+                                media_answer_due = Some(
+                                    std::time::Instant::now()
+                                        + std::time::Duration::from_millis(wait),
+                                );
                             }
                         }
                         (SystemCommand::ToggleVisibility(visible), _) => {
@@ -1147,178 +1119,16 @@ pub fn setup_system_worker(app_handle: AppHandle) -> Sender<SystemCommand> {
                         }
                     }
                 }
-                if last_processed_media.elapsed().as_millis() >= 2000 {
+                let answer = media_answer_due.is_some_and(|due| due <= std::time::Instant::now());
+                if answer
+                    || (media_answer_due.is_none()
+                        && last_processed_media.elapsed().as_millis() >= 2000)
+                {
+                    media_answer_due = None;
                     last_processed_media = std::time::Instant::now();
-                    let mut best_info: Option<MediaInfo> = None;
-                    if let Some(ref mgr) = manager {
-                        if let Ok(sessions) = mgr.GetSessions() {
-                            for i in 0..sessions.Size().unwrap_or(0) {
-                                if let Ok(session) = sessions.GetAt(i) {
-                                    let is_playing = session
-										.GetPlaybackInfo()
-										.ok()
-										.and_then(|p| p.PlaybackStatus().ok())
-										== Some(GlobalSystemMediaTransportControlsSessionPlaybackStatus::Playing);
-                                    if let Ok(props) =
-                                        session.TryGetMediaPropertiesAsync().and_then(|op| op.get())
-                                    {
-                                        let title = props.Title().unwrap_or_default().to_string();
-                                        if !title.is_empty() {
-                                            let artist =
-                                                props.Artist().unwrap_or_default().to_string();
-                                            let mut artwork = None;
-                                            let mut got_art_from_cache = false;
-                                            if let Some((
-                                                ref last_title,
-                                                ref last_artist,
-                                                _,
-                                                _,
-                                                ref last_art,
-                                                _,
-                                                _,
-                                            )) = last_emitted_info
-                                            {
-                                                if last_title == &title && last_artist == &artist {
-                                                    artwork = last_art
-                                                        .as_ref()
-                                                        .map(|art| vec![art.clone()]);
-                                                    got_art_from_cache = true;
-                                                }
-                                            }
-
-                                            if !got_art_from_cache {
-                                                artwork = (|| -> Option<Vec<String>> {
-                                                    let stream = props
-                                                        .Thumbnail()
-                                                        .ok()?
-                                                        .OpenReadAsync()
-                                                        .ok()?
-                                                        .get()
-                                                        .ok()?;
-                                                    let content_type = stream
-                                                        .ContentType()
-                                                        .ok()?
-                                                        .to_string()
-                                                        .split(',')
-                                                        .next()
-                                                        .unwrap_or("image/jpeg")
-                                                        .trim()
-                                                        .to_string();
-                                                    let reader =
-                                                        DataReader::CreateDataReader(&stream)
-                                                            .ok()?;
-                                                    let mut all_bytes = Vec::new();
-                                                    let chunk_size = 65536u32;
-                                                    loop {
-                                                        let loaded = reader
-                                                            .LoadAsync(chunk_size)
-                                                            .ok()?
-                                                            .get()
-                                                            .ok()?;
-                                                        if loaded == 0 {
-                                                            break;
-                                                        }
-                                                        let mut chunk = vec![0u8; loaded as usize];
-                                                        reader.ReadBytes(&mut chunk).ok()?;
-                                                        all_bytes.extend_from_slice(&chunk);
-                                                    }
-                                                    if all_bytes.is_empty() {
-                                                        return None;
-                                                    }
-                                                    Some(vec![format!(
-                                                        "data:{};base64,{}",
-                                                        content_type,
-                                                        general_purpose::STANDARD.encode(all_bytes)
-                                                    )])
-                                                })(
-                                                );
-                                            }
-
-                                            // Extract timeline properties for progress bar
-                                            let (position_ms, duration_ms, seek_enabled) = {
-                                                let defaults = (0i64, 0i64, false);
-                                                match session.GetTimelineProperties() {
-                                                    Ok(timeline) => {
-                                                        let start = timeline
-                                                            .StartTime()
-                                                            .map(|t| t.Duration / 10_000)
-                                                            .unwrap_or(0);
-                                                        let end = timeline
-                                                            .EndTime()
-                                                            .map(|t| t.Duration / 10_000)
-                                                            .unwrap_or(0);
-                                                        let pos = timeline
-                                                            .Position()
-                                                            .map(|t| t.Duration / 10_000)
-                                                            .unwrap_or(0);
-                                                        let dur = (end - start).max(0);
-                                                        // If duration is 0 but position > 0, some players don't report start/end
-                                                        // but still track position — use position as fallback duration indicator
-                                                        let effective_dur =
-                                                            if dur > 0 { dur } else { 0 };
-                                                        // Check if seeking is supported
-                                                        let seek = session
-                                                            .GetPlaybackInfo()
-                                                            .ok()
-                                                            .and_then(|pi| pi.Controls().ok())
-                                                            .map(|c| {
-                                                                c.IsPlaybackPositionEnabled()
-                                                                    .unwrap_or(false)
-                                                            })
-                                                            .unwrap_or(false);
-                                                        (pos, effective_dur, seek)
-                                                    }
-                                                    Err(_) => defaults,
-                                                }
-                                            };
-
-                                            let now_ms = std::time::SystemTime::now()
-                                                .duration_since(std::time::UNIX_EPOCH)
-                                                .map(|d| d.as_millis() as u64)
-                                                .unwrap_or(0);
-                                            let info = MediaInfo {
-                                                title,
-                                                artist,
-                                                is_playing,
-                                                has_media: true,
-                                                artwork,
-                                                position_ms,
-                                                duration_ms,
-                                                seek_enabled,
-                                                position_updated_at: now_ms,
-                                            };
-                                            if is_playing {
-                                                best_info = Some(info);
-                                                break;
-                                            } else if best_info.is_none() {
-                                                best_info = Some(info);
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                    let current = best_info.unwrap_or(MediaInfo {
-                        title: "".into(),
-                        artist: "".into(),
-                        is_playing: false,
-                        has_media: false,
-                        artwork: None,
-                        position_ms: 0,
-                        duration_ms: 0,
-                        seek_enabled: false,
-                        position_updated_at: 0,
-                    });
-                    let art_str = current.artwork.as_ref().and_then(|a| a.first()).cloned();
-                    if last_emitted_info.as_ref().is_none_or(|(t, a, p, h, art, pos, _dur)| {
-                        t != &current.title || a != &current.artist || p != &current.is_playing || h != &current.has_media || art != &art_str ||
-                        // For position: emit if >1s difference (avoid spamming on every poll)
-                        (*pos - current.position_ms).abs() > 1000
-                    }) {
-                        let _ = handle_system.emit("media-update", current.clone());
-                        ANY_MEDIA_PLAYING.store(current.is_playing, Ordering::Relaxed);
-                        last_emitted_info = Some((current.title, current.artist, current.is_playing, current.has_media, art_str, current.position_ms, current.duration_ms));
+                    if let Some(info) = media.update(manager.as_ref(), answer) {
+                        ANY_MEDIA_PLAYING.store(info.is_playing, Ordering::Relaxed);
+                        let _ = handle_system.emit("media-update", info);
                     }
                 }
                 std::thread::sleep(std::time::Duration::from_millis(64));

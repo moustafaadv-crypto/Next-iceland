@@ -1,16 +1,9 @@
 import { test, expect } from "bun:test";
 import {
 	centeredActivationSpan,
-	restingNotchWidth,
 	changedActivation
 } from "../src/activationGeometry";
 import { dockOverlapSpan } from "../src/dockGeometry";
-test("resting widths preserve clock, indicators, keyboard and live music factors", () => {
-	expect(restingNotchWidth(0, 0, false, false, false, false)).toBe(140);
-	expect(restingNotchWidth(16, 67, true, false, false, false)).toBe(286);
-	expect(restingNotchWidth(0, 0, false, true, true, true)).toBe(200);
-	expect(restingNotchWidth(0, 0, false, false, true, true)).toBe(140);
-});
 test("stable centered footprint clips only oversized content and rejects invalid geometry", () => {
 	expect(centeredActivationSpan(1920, 140)).toEqual({ x: 890, width: 140 });
 	for (const width of [0, -1, NaN, Infinity])

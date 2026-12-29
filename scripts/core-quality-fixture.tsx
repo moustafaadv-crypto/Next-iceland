@@ -251,7 +251,7 @@ const compositionKeys = (target: EventTarget, name: string) => {
 	(window as any).__coreApp("status");
 	await tick();
 	check(
-		!document.querySelector(".notch-clock-battery") && !document.body.textContent?.includes("100%"),
+		!document.querySelector(".bar-battery") && !document.body.textContent?.includes("100%"),
 		"unknown battery has no measured indicator"
 	);
 	resolveBattery();
@@ -269,45 +269,45 @@ const compositionKeys = (target: EventTarget, name: string) => {
 		"actual App clears percentage on native absence"
 	);
 	check(
-		!document.querySelector(".notch-clock-battery"),
+		!document.querySelector(".bar-battery"),
 		"absent battery is not rendered as a measurement"
 	);
 
 	(window as any).__coreApp("calendar");
 	await tick();
-	document.querySelector<HTMLElement>(".timer-clock")!.click();
+	document.querySelector<HTMLElement>(".timer-big")!.click();
 	await tick();
-	let timer = document.querySelector<HTMLInputElement>(".timer-edit-input")!;
-	fill(timer, "130");
+	let timer = document.querySelector<HTMLInputElement>("input.timer-big")!;
+	fill(timer, "1:30");
 	await tick();
 	compositionKeys(timer, "Enter");
 	await tick();
 	check(
-		(window as any).__coreTimer.isEditingTimer && !(window as any).__coreTimer.isTimerRunning,
+		!!document.querySelector("input.timer-big") && !(window as any).__coreTimer,
 		"Timer composition/229/repeat do not start or dismiss editing"
 	);
 	compositionKeys(timer, "Escape");
 	await tick();
-	check(!!document.querySelector(".timer-edit-input"), "Timer IME Escape stays in the editor");
+	check(!!document.querySelector("input.timer-big"), "Timer IME Escape stays in the editor");
 	key(timer, "Escape");
 	await tick();
 	check(
-		!document.querySelector(".timer-edit-input") && !(window as any).__coreTimer.isTimerRunning,
+		!document.querySelector("input.timer-big") && !(window as any).__coreTimer,
 		"Timer deliberate Escape cancels without starting"
 	);
-	document.querySelector<HTMLElement>(".timer-clock")!.click();
+	document.querySelector<HTMLElement>(".timer-big")!.click();
 	await tick();
-	timer = document.querySelector<HTMLInputElement>(".timer-edit-input")!;
-	fill(timer, "130");
+	timer = document.querySelector<HTMLInputElement>("input.timer-big")!;
+	fill(timer, "1:30");
 	await tick();
 	key(timer, "Enter");
 	await tick();
 	check(
-		(window as any).__coreTimer.isTimerRunning && (window as any).__coreTimer.timerSeconds === 90,
+		(window as any).__coreTimer?.endsAt > Date.now() && (window as any).__coreTimer.total === 90_000,
 		"Timer commits one valid unchanged duration"
 	);
 	check(
-		key(document.querySelector(".timer-btn-play")!, "Enter", { repeat: true }).defaultPrevented,
+		key(document.querySelector(".timer-panel .notch-pill.primary")!, "Enter", { repeat: true }).defaultPrevented,
 		"Timer action prevents the native repeated-Enter click default without blocking normal buttons"
 	);
 

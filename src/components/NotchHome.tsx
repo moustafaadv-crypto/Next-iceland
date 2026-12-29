@@ -2,6 +2,9 @@ import type { ReactNode } from "react";
 import { Music, Pause, Play, Type } from "lucide-react";
 import { NotchButton } from "../design-system/controls";
 import { homeCards } from "../notchPages";
+import { useNow } from "../hooks/useNow";
+import type { NotchTimer } from "../hooks/useNotchTimer";
+import { LAST_MINUTE, MINUTE, TIMER_PRESETS, elapsed, formatClock, timerLeft } from "../timer";
 import { ShelfTypeIcon } from "./ShelfTypeIcon";
 
 export interface HomeFile {
@@ -14,19 +17,14 @@ export interface HomeFile {
 
 interface NotchHomeProps {
 	music: { title: string; artist: string; art: string | null; playing: boolean } | null;
-	timer: {
-		state: "idle" | "running" | "paused" | "finished";
-		text: string;
-		ends: string | null;
-		soon: boolean;
-	};
+	timer: NotchTimer;
+	use24h: boolean;
 	files: HomeFile[];
 	onMusic: () => void;
 	onPlayPause: () => void;
-	/** Opens the full timer; absent when its page is turned off. */
-	onTimer?: () => void;
-	onTimerAction: () => void;
-	onStartTimer: (minutes: number) => void;
+	/** Opens the full timer and stopwatch. */
+	onTimer: () => void;
+	onStartTimer: (length: number) => void;
 	onShelf: () => void;
 }
 
@@ -77,21 +75,91 @@ function Card({
 	);
 }
 
+/** The timer or the stopwatch, whichever is in use; else a timer ready to start. */
+function TimeCard({
+	timer,
+	use24h,
+	onOpen,
+	onStart
+}: {
+	timer: NotchTimer;
+	use24h: boolean;
+	onOpen: () => void;
+	onStart: (length: number) => void;
+}) {
+	const { timer: run, stopwatch, done } = timer;
+	const moving = !done && (run ? run.endsAt !== null : stopwatch?.startedAt != null);
+	const now = useNow(moving);
+	if (stopwatch)
+		return (
+			<Card
+				open={onOpen}
+				label="Open stopwatch"
+				head="Stopwatch"
+				title={formatClock(elapsed(stopwatch, now))}
+				time
+				detail={moving ? `Lap ${stopwatch.laps.length + 1}` : "Paused"}
+				action={{
+					label: moving ? "Pause stopwatch" : "Resume stopwatch",
+					pause: moving,
+					run: timer.toggle
+				}}
+			/>
+		);
+	const left = run ? timerLeft(run, now) : timer.lastLength;
+	return (
+		<Card
+			open={onOpen}
+			label="Open timer"
+			head={<span dir="auto">{run?.name || "Timer"}</span>}
+			title={done ? "0:00" : formatClock(left, "up")}
+			time
+			soon={!!run && !done && left <= LAST_MINUTE}
+			detail={
+				done
+					? "Time’s up"
+					: !run
+						? "Ready"
+						: run.endsAt === null
+							? "Paused"
+							: `Ends ${new Date(run.endsAt).toLocaleTimeString([], {
+									hour: use24h ? "2-digit" : "numeric",
+									minute: "2-digit",
+									hour12: !use24h
+								})}`
+			}
+			action={{
+				label: moving
+					? "Pause timer"
+					: run && !done
+						? "Resume timer"
+						: `Start ${formatClock(timer.lastLength)} timer`,
+				pause: moving,
+				run: run && !done ? timer.toggle : () => onStart(timer.lastLength)
+			}}
+		/>
+	);
+}
+
 /** What is running now. A card exists only while there is something to show. */
 export function NotchHome({
 	music,
 	timer,
+	use24h,
 	files,
 	onMusic,
 	onPlayPause,
 	onTimer,
-	onTimerAction,
 	onStartTimer,
 	onShelf
 }: NotchHomeProps) {
 	return (
 		<div className="home-content" onClick={(e) => e.stopPropagation()}>
-			{homeCards(music !== null, timer.state !== "idle", files.length).map((card) => {
+			{homeCards(
+				music !== null,
+				timer.timer !== null || timer.stopwatch !== null,
+				files.length
+			).map((card) => {
 				if (card === "music" && music)
 					return (
 						<Card
@@ -116,40 +184,16 @@ export function NotchHome({
 							}}
 						/>
 					);
-				if (card === "timer") {
-					const running = timer.state === "running";
+				if (card === "timer")
 					return (
-						<Card
+						<TimeCard
 							key={card}
-							open={onTimer}
-							label="Open timer"
-							head="Timer"
-							title={timer.text}
-							time
-							soon={timer.soon}
-							detail={
-								timer.state === "finished"
-									? "Time’s up"
-									: timer.state === "paused"
-										? "Paused"
-										: running
-											? `Ends ${timer.ends}`
-											: "Ready"
-							}
-							action={{
-								label: running
-									? "Pause timer"
-									: timer.state === "paused"
-										? "Resume timer"
-										: timer.state === "finished"
-											? "Restart timer"
-											: "Start 25 minute timer",
-								pause: running,
-								run: onTimerAction
-							}}
+							timer={timer}
+							use24h={use24h}
+							onOpen={onTimer}
+							onStart={onStartTimer}
 						/>
 					);
-				}
 				if (card === "shelf")
 					return (
 						<Card
@@ -177,16 +221,14 @@ export function NotchHome({
 					);
 				return (
 					<div key={card} className="home-card wide">
-						{onTimer && (
-							<NotchButton className="home-card-open" aria-label="Open timer" onClick={onTimer} />
-						)}
+						<NotchButton className="home-card-open" aria-label="Open timer" onClick={onTimer} />
 						<div className="home-card-head">Start a timer</div>
 						<div className="home-presets">
-							{[5, 15, 25, 50].map((minutes) => (
+							{TIMER_PRESETS.map((minutes) => (
 								<NotchButton
 									key={minutes}
 									className="home-preset"
-									onClick={() => onStartTimer(minutes)}
+									onClick={() => onStartTimer(minutes * MINUTE)}
 								>
 									{minutes} min
 								</NotchButton>

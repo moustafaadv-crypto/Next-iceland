@@ -337,3 +337,58 @@
 	outline: 2px solid var(--bloom-text);
 	outline-offset: 2px;
 }
+
+/* The handle's centre travels 7px short of both ends, so the filled part does too. */
+.notch-slider {
+	flex: 1;
+	min-width: 0;
+	height: 24px;
+	margin: 0;
+	background: none;
+	appearance: none;
+	cursor: pointer;
+	--filled: calc(7px + var(--part) * (100% - 14px));
+}
+.notch-slider::-webkit-slider-runnable-track {
+	height: 6px;
+	border-radius: 3px;
+	background: linear-gradient(
+		90deg,
+		var(--bloom-text) var(--filled),
+		var(--bloom-border) var(--filled)
+	);
+}
+.notch-slider::-webkit-slider-thumb {
+	width: 14px;
+	height: 14px;
+	margin-top: -4px;
+	border-radius: 50%;
+	background: var(--bloom-text);
+	appearance: none;
+}
+.notch-slider:disabled {
+	cursor: default;
+}
+.notch-slider:disabled::-webkit-slider-thumb {
+	visibility: hidden;
+}
+.notch-slider:hover {
+	opacity: 0.88;
+}
+.notch-slider:focus-visible,
+.notch-field:focus-visible {
+	outline: 2px solid var(--bloom-text);
+	outline-offset: 2px;
+}
+:where(.notch-field) {
+	min-width: 0;
+	margin: 0;
+	padding: 0;
+	border: 0;
+	background: none;
+	color: inherit;
+	font: inherit;
+}
+.notch-field::placeholder {
+	color: var(--bloom-text-muted);
+}

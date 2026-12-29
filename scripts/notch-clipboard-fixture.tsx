@@ -269,24 +269,24 @@ w.__qa = {
 				"six neighboring actions retain original mocked dispatch"
 			);
 			for (const [mode, width, height] of [
-				["resting", 248, 36],
+				["resting", 280, 36],
 				["calendar", 480, 262 + 42],
-				["music", 340, 120],
+				["music", 360, 242],
 				["devices", 350, 150 + 42],
-				["peek", 280, 36],
-				["music-resting", 308, 36]
+				["peek", 300, 36],
+				["music-resting", 378, 36]
 			] as const) {
 				await w.__qa.configure(mode);
 				m = w.__qa.measure();
 				check(
 					close(m.notch.width, width) && close(m.notch.height, height) && !m.action,
-					"expected geometry and no Clipboard over " + mode
+					"expected geometry and no Clipboard over " + mode + ": " + m.notch.width + "x" + m.notch.height
 				);
 			}
 			await w.__qa.configure("resting", 1, "main", 0.7);
 			m = w.__qa.measure();
 			check(
-				close(m.notch.width, 173.6) && m.notch.height === 36 && !m.action,
+				close(m.notch.width, 196) && m.notch.height === 36 && !m.action,
 				"custom resting width preserved"
 			);
 			await w.__qa.configure("command-center", 1, "main-secondary");

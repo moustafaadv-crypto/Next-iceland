@@ -100,8 +100,7 @@ const result = await Bun.build({
 						setCalendarMonth(new Date(2026,11,1));
 						setWifiStatus({enabled:true,connected:true,ssid:'Synthetic network'} as any);
 						setBtConnectedNames(['Synthetic headphones']);
-						setMediaInfo({title:'Synthetic soundtrack',artist:'QA sample',has_media:true,is_playing:true,duration_ms:180000,position_ms:42000});
-						setIsPlaying(true);
+						setMediaInfo({title:'Synthetic soundtrack',artist:'QA sample',has_media:mode.startsWith('music'),is_playing:true,duration_ms:180000,position_ms:42000});
 						notchPinnedRef.current = true; // Keep fixture open while CDP moves the mouse.
 					};
 					document.documentElement.style.setProperty('--qa-width', pillTargetWidth+'px');
