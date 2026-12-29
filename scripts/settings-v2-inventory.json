@@ -252,27 +252,6 @@
 		"source": "src/settings/NotchTab.tsx"
 	},
 	{
-		"id": "NotchTab:365",
-		"label": "Media Layout",
-		"keys": ["bloom-media-layout"],
-		"page": "notch",
-		"source": "src/settings/NotchTab.tsx"
-	},
-	{
-		"id": "NotchTab:382",
-		"label": "Ambient Glow",
-		"keys": ["bloom-media-ambience-enabled"],
-		"page": "notch",
-		"source": "src/settings/NotchTab.tsx"
-	},
-	{
-		"id": "NotchTab:393",
-		"label": "Compact Glow",
-		"keys": ["bloom-media-compact-glow-enabled"],
-		"page": "notch",
-		"source": "src/settings/NotchTab.tsx"
-	},
-	{
 		"id": "NotchTab:414",
 		"label": "Keep Items",
 		"keys": ["bloom-shelf-persist"],

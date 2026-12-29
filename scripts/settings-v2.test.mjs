@@ -11,9 +11,9 @@ const files = fs
 		.filter((n) => /\.tsx?$/.test(n))
 		.map((n) => ["src/settings/" + n, fs.readFileSync("src/settings/" + n, "utf8")]),
 	current = contract(files);
-test("all 87 audited entries have a unique identity, source and approved destination", () => {
-	assert.equal(inventory.length, 87);
-	assert.equal(new Set(inventory.map((r) => r.id)).size, 87);
+test("all 84 audited entries have a unique identity, source and approved destination", () => {
+	assert.equal(inventory.length, 84);
+	assert.equal(new Set(inventory.map((r) => r.id)).size, 84);
 	for (const r of inventory) {
 		assert.ok(fs.existsSync(r.source), r.id);
 		assert.ok(

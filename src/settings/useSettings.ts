@@ -96,11 +96,6 @@ export function useSettings() {
 	const [overlayEdgeDelay, setOverlayEdgeDelay] = useState(() =>
 		Number(localStorage.getItem("bloom-overlay-edge-delay") ?? 0)
 	);
-	const [mediaAmbienceEnabled, setMediaAmbienceEnabled] = useState(true);
-	const [mediaCompactGlowEnabled, setMediaCompactGlowEnabled] = useState(true);
-	const [mediaLayout, setMediaLayout] = useState<"classic" | "compact">(
-		() => (localStorage.getItem("bloom-media-layout") as "classic" | "compact") || "classic"
-	);
 	const [cornersEnabled, setCornersEnabled] = useState(
 		() => localStorage.getItem("bloom-corners-enabled") === "true"
 	);
@@ -289,8 +284,6 @@ export function useSettings() {
 			apply(getVal("bloom-brightness-overlay-enabled"), setBrightnessOverlayEnabled, readBool);
 			setVolumeSide(getVal("bloom-volume-side") === "left" ? "left" : "right");
 			apply(getVal("bloom-overlay-displays"), setOverlayDisplays, (v) => v);
-			apply(getVal("bloom-media-ambience-enabled"), setMediaAmbienceEnabled, readBool);
-			apply(getVal("bloom-media-compact-glow-enabled"), setMediaCompactGlowEnabled, readBool);
 			apply(getVal("bloom-corners-enabled"), setCornersEnabled, readBool);
 			setNotchBatteryIndicator(getVal("bloom-notch-battery-indicator") !== "false");
 			setNotchBatteryPercentage(getVal("bloom-notch-battery-percentage") === "true");
@@ -533,9 +526,6 @@ export function useSettings() {
 			() => setNotchDefaultPanel(asPanelChoice(null))
 		),
 		"bloom-music-compact-notch": settingState(setMusicCompactNotch, true),
-		"bloom-media-ambience-enabled": settingState(setMediaAmbienceEnabled, true),
-		"bloom-media-compact-glow-enabled": settingState(setMediaCompactGlowEnabled, true),
-		"bloom-media-layout": settingState(setMediaLayout, "classic"),
 		"bloom-corners-enabled": settingState(setCornersEnabled, false),
 		[GLOBAL_RADIUS_KEY]: settingHandler(
 			(value: unknown) => setRadii(allRadii(value)),
@@ -771,11 +761,6 @@ export function useSettings() {
 		saveSetting("bloom-shelf-persist", String(next));
 	};
 
-	const toggleMediaLayout = (layout: "classic" | "compact") => {
-		setMediaLayout(layout);
-		saveSetting("bloom-media-layout", layout);
-	};
-
 	const toggleVolumeOverlay = () => {
 		const next = !volumeOverlayEnabled;
 		setVolumeOverlayEnabled(next);
@@ -798,18 +783,6 @@ export function useSettings() {
 		const next = !brightnessEdgeEnabled;
 		setBrightnessEdgeEnabled(next);
 		saveSetting("bloom-brightness-edge-enabled", String(next));
-	};
-
-	const toggleAmbience = () => {
-		const next = !mediaAmbienceEnabled;
-		setMediaAmbienceEnabled(next);
-		saveSetting("bloom-media-ambience-enabled", String(next));
-	};
-
-	const toggleCompactGlow = () => {
-		const next = !mediaCompactGlowEnabled;
-		setMediaCompactGlowEnabled(next);
-		saveSetting("bloom-media-compact-glow-enabled", String(next));
 	};
 
 	const toggleEdgeShine = () => {
@@ -1291,12 +1264,6 @@ export function useSettings() {
 		toggleMusicCompactNotch,
 		shelfPersist,
 		toggleShelfPersist,
-		mediaLayout,
-		toggleMediaLayout,
-		mediaAmbienceEnabled,
-		toggleAmbience,
-		mediaCompactGlowEnabled,
-		toggleCompactGlow,
 
 		// Weather
 		weatherEnabled,

@@ -93,17 +93,6 @@
 			"options": []
 		},
 		{
-			"label": "\"Ambient Glow\"",
-			"controls": [
-				{
-					"checked": "{mediaAmbienceEnabled}",
-					"onChange": "{toggleAmbience}"
-				}
-			],
-			"conditions": ["musicModeEnabled"],
-			"options": []
-		},
-		{
 			"label": "\"App Separator\"",
 			"controls": [
 				{
@@ -224,17 +213,6 @@
 				}
 			],
 			"conditions": [],
-			"options": []
-		},
-		{
-			"label": "\"Compact Glow\"",
-			"controls": [
-				{
-					"checked": "{mediaCompactGlowEnabled}",
-					"onChange": "{toggleCompactGlow}"
-				}
-			],
-			"conditions": ["musicModeEnabled"],
 			"options": []
 		},
 		{
@@ -482,12 +460,6 @@
 				}
 			],
 			"conditions": [],
-			"options": []
-		},
-		{
-			"label": "\"Media Layout\"",
-			"controls": [],
-			"conditions": ["musicModeEnabled"],
 			"options": []
 		},
 		{
@@ -824,20 +796,6 @@
 		{
 			"state": "[overlayEdgeDelay, setOverlayEdgeDelay]",
 			"args": ["() => Number(localStorage.getItem(\"bloom-overlay-edge-delay\") ?? 0)"]
-		},
-		{
-			"state": "[mediaAmbienceEnabled, setMediaAmbienceEnabled]",
-			"args": ["true"]
-		},
-		{
-			"state": "[mediaCompactGlowEnabled, setMediaCompactGlowEnabled]",
-			"args": ["true"]
-		},
-		{
-			"state": "[mediaLayout, setMediaLayout]",
-			"args": [
-				"() => (localStorage.getItem(\"bloom-media-layout\") as \"classic\" | \"compact\") || \"classic\""
-			]
 		},
 		{
 			"state": "[cornersEnabled, setCornersEnabled]",

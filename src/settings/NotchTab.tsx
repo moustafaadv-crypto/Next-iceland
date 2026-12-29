@@ -4,9 +4,6 @@ import {
 	BellRing,
 	Music,
 	Minimize2,
-	LayoutList,
-	Sparkles,
-	Circle,
 	CloudSun,
 	Timer,
 	Archive,
@@ -73,12 +70,6 @@ interface NotchTabProps {
 	toggleMusicCompactNotch: () => void;
 	shelfPersist: boolean;
 	toggleShelfPersist: () => void;
-	mediaLayout: "classic" | "compact";
-	toggleMediaLayout: (layout: "classic" | "compact") => void;
-	mediaAmbienceEnabled: boolean;
-	toggleAmbience: () => void;
-	mediaCompactGlowEnabled: boolean;
-	toggleCompactGlow: () => void;
 	weatherEnabled: boolean;
 	toggleWeather: () => void;
 	tempUnitFahrenheit: boolean;
@@ -142,12 +133,6 @@ export function NotchTab({
 	toggleMusicCompactNotch,
 	shelfPersist,
 	toggleShelfPersist,
-	mediaLayout,
-	toggleMediaLayout,
-	mediaAmbienceEnabled,
-	toggleAmbience,
-	mediaCompactGlowEnabled,
-	toggleCompactGlow,
 	weatherEnabled,
 	toggleWeather,
 	tempUnitFahrenheit,
@@ -367,12 +352,13 @@ export function NotchTab({
 				{musicModeEnabled && (
 					<details className="settings-disclosure">
 						<summary>
-							Music options <span>Layout and visual effects</span>
+							Music options <span>What the closed Notch shows</span>
 						</summary>
 						<SettingRow
 							icon={Minimize2}
 							label="Compact Mode"
 							desc="Show visualizer & artwork when collapsed"
+							divider={false}
 						>
 							<label className="toggle-switch">
 								<input
@@ -384,51 +370,6 @@ export function NotchTab({
 							</label>
 						</SettingRow>
 
-						<SettingRow icon={LayoutList} label="Media Layout" desc="Choose expanded player style">
-							<div className="unit-toggle-minimal wide">
-								<button
-									type="button"
-									className={mediaLayout === "classic" ? "active" : ""}
-									onClick={() => toggleMediaLayout("classic")}
-								>
-									Classic
-								</button>
-								<button
-									type="button"
-									className={mediaLayout === "compact" ? "active" : ""}
-									onClick={() => toggleMediaLayout("compact")}
-								>
-									Compact
-								</button>
-							</div>
-						</SettingRow>
-
-						<SettingRow
-							icon={Sparkles}
-							label="Ambient Glow"
-							desc="Colored glow behind expanded album art"
-						>
-							<label className="toggle-switch">
-								<input type="checkbox" checked={mediaAmbienceEnabled} onChange={toggleAmbience} />
-								<span className="slider"></span>
-							</label>
-						</SettingRow>
-
-						<SettingRow
-							icon={Circle}
-							label="Compact Glow"
-							desc="Glow around collapsed thumbnail"
-							divider={false}
-						>
-							<label className="toggle-switch">
-								<input
-									type="checkbox"
-									checked={mediaCompactGlowEnabled}
-									onChange={toggleCompactGlow}
-								/>
-								<span className="slider"></span>
-							</label>
-						</SettingRow>
 					</details>
 				)}
 			</div>

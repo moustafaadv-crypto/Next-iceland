@@ -100,9 +100,6 @@ function NotchPreview({
 	revealed: boolean;
 }) {
 	const [musicOpen, setMusicOpen] = useState(feature === "music");
-	const [previewLayout, setPreviewLayout] = useState(settings.mediaLayout);
-	const [volumeExpanded, setVolumeExpanded] = useState(false);
-	useEffect(() => setPreviewLayout(settings.mediaLayout), [settings.mediaLayout]);
 	const isDevice = feature === "device";
 	const isBattery = feature === "battery";
 	const isMusic = feature === "music";
@@ -119,9 +116,7 @@ function NotchPreview({
 			? 235
 			: isMusic
 				? musicOpen
-					? previewLayout === "compact"
-						? 300
-						: 340
+					? 360
 					: settings.musicCompactNotch
 						? 230
 						: 270
@@ -198,13 +193,7 @@ function NotchPreview({
 					y: isPeek && !revealed ? -27 : 0,
 					opacity: 1,
 					width,
-					height: isDevice
-						? 76
-						: isMusic && musicOpen
-							? previewLayout === "compact"
-								? 132 + (volumeExpanded ? 36 : 0)
-								: 120
-							: 36,
+					height: isDevice ? 76 : isMusic && musicOpen ? 206 : 36,
 					scale: feature === "theme" ? settings.scale : 1
 				}}
 				transition={{ type: "spring", stiffness: 450, damping: 32 }}
@@ -212,12 +201,7 @@ function NotchPreview({
 			>
 				<EdgeSurface edge="top" flares />
 				{isMusic && musicOpen ? (
-					<PreviewMediaPlayer
-						layout={previewLayout}
-						onLayoutChange={setPreviewLayout}
-						volumeExpanded={volumeExpanded}
-						onVolumeExpandedChange={setVolumeExpanded}
-					/>
+					<PreviewMediaPlayer />
 				) : isDevice ? (
 					<motion.div
 						className="device-alert"
@@ -263,9 +247,6 @@ function NotchPreview({
 							<div className="side-content right">
 								{albumArtEnabled && (
 									<div className="album-art-glow-wrapper">
-										{settings.mediaCompactGlowEnabled && (
-											<span className="settings-preview-album-glow" />
-										)}
 										<span className="album-art">
 											<span className="album-art-inner">
 												<span className="album-art-placeholder">
@@ -325,10 +306,7 @@ function NotchPreview({
 				<button
 					type="button"
 					className="settings-preview-player-toggle"
-					onClick={() => {
-						setMusicOpen((open) => !open);
-						setVolumeExpanded(false);
-					}}
+					onClick={() => setMusicOpen((open) => !open)}
 				>
 					{musicOpen ? "Collapse notch" : "Open player"}
 				</button>
@@ -520,11 +498,7 @@ function previewDescription(feature: Feature, settings: Settings, fallback: stri
 				"Music mode " +
 				(settings.musicModeEnabled ? "on" : "off") +
 				" · Compact " +
-				(settings.musicCompactNotch ? "on" : "off") +
-				" · Saved layout: " +
-				settings.mediaLayout +
-				" · Glow " +
-				(settings.mediaCompactGlowEnabled ? "on" : "off")
+				(settings.musicCompactNotch ? "on" : "off")
 			);
 		case "dock":
 			return (
@@ -608,10 +582,7 @@ export function FeaturePreview({ tab, settings, focus }: FeaturePreviewProps) {
 				"Weather Status": "resting",
 				"Status Widgets": "resting",
 				"Music Mode": "music",
-				"Compact Mode": "music",
-				"Media Layout": "music",
-				"Ambient Glow": "music",
-				"Compact Glow": "music"
+				"Compact Mode": "music"
 			},
 			dock: {
 				"Bloom Dock": "dock",
