@@ -578,7 +578,7 @@ export function FeaturePreview({ tab, settings, focus }: FeaturePreviewProps) {
 				"Default Panel": "resting",
 				"Calendar & Timer": "resting",
 				"Timer Sound": "resting",
-				"Keep Items": "resting",
+				"Keep Shelf items": "resting",
 				"Weather Status": "resting",
 				"Status Widgets": "resting",
 				"Music Mode": "music",

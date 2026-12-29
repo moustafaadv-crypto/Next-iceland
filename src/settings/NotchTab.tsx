@@ -507,8 +507,8 @@ export function NotchTab({
 			<div className="setting-group">
 				<SettingRow
 					icon={Archive}
-					label="Keep Items"
-					desc="Keep shelf items after Bloom closes"
+					label="Keep Shelf items"
+					desc="Files stay on the Shelf after Bloom closes"
 					divider={false}
 				>
 					<label className="toggle-switch">

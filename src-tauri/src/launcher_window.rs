@@ -483,6 +483,22 @@ pub fn launcher_shell_dismiss(window: WebviewWindow, generation: u64) -> Result<
     coordinator(&window, generation)?.dispatch(Event::Dismiss(generation, true));
     Ok(())
 }
+/// Closes Search and opens the Shelf in the Notch, ready for the keyboard.
+#[tauri::command]
+pub fn launcher_open_shelf(
+    app: AppHandle,
+    window: WebviewWindow,
+    generation: u64,
+) -> Result<(), String> {
+    use tauri::Emitter;
+    let coordinator = coordinator(&window, generation)?;
+    if !coordinator.current(generation, Phase::Open) {
+        return Err("Launcher is closing or closed.".into());
+    }
+    coordinator.dispatch(Event::Dismiss(generation, false));
+    app.emit_to("main", "shelf-open", ())
+        .map_err(|error| error.to_string())
+}
 #[tauri::command]
 pub fn launcher_shell_input_ready(window: WebviewWindow, generation: u64) -> Result<(), String> {
     let coordinator = coordinator(&window, generation)?;

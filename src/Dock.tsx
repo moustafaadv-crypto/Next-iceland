@@ -7,6 +7,7 @@ import {
 	Eye,
 	EyeOff,
 	Image as ImageIcon,
+	Inbox,
 	Menu,
 	Monitor,
 	Pin,
@@ -2090,7 +2091,12 @@ const Dock = memo(function Dock() {
 							label: "Eject",
 							icon: AppWindow,
 							run: () => ejectExtra(extra)
-						}
+						},
+					(extra.kind === "folder" || extra.kind === "custom") && {
+						label: "Put on Shelf",
+						icon: Inbox,
+						run: run(() => invoke("shelf_put", { paths: [extra.path] }).catch(showActionError))
+					}
 				],
 				[
 					(extra.kind === "drive" || extra.kind === "custom") && {

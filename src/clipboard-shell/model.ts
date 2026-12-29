@@ -22,7 +22,7 @@ export interface Snapshot {
 	items: Clip[];
 }
 export type Action =
-	| { kind: "copy" | "paste" | "pin" | "delete" | "save"; id: number }
+	| { kind: "copy" | "paste" | "pin" | "delete" | "save" | "shelf"; id: number }
 	| { kind: "undo" | "dismissUndo"; id: number }
 	| { kind: "clear" | "clearAndStop"; confirmed: boolean; revision: number };
 export const normalize = (text: string) =>

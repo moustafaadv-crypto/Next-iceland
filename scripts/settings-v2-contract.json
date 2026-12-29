@@ -416,7 +416,7 @@
 			]
 		},
 		{
-			"label": "\"Keep Items\"",
+			"label": "\"Keep Shelf items\"",
 			"controls": [
 				{
 					"checked": "{shelfPersist}",
@@ -765,7 +765,7 @@
 		},
 		{
 			"state": "[shelfPersist, setShelfPersist]",
-			"args": ["() => localStorage.getItem(\"bloom-shelf-persist\") === \"true\""]
+			"args": ["() => localStorage.getItem(\"bloom-shelf-persist\") !== \"false\""]
 		},
 		{
 			"state": "[volumeOverlayEnabled, setVolumeOverlayEnabled]",

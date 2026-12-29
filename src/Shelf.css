@@ -1,0 +1,323 @@
+/* The Shelf in the open Notch, and its capsule beside the closed one. Every
+   size here is fixed: shelfHeight() in ShelfPanel.tsx counts on them. */
+.shelf-content {
+	position: absolute;
+	top: 36px;
+	left: 0;
+	z-index: 2;
+	width: 100%;
+	color: var(--bloom-text);
+}
+.shelf-panel {
+	box-sizing: border-box;
+	padding: 6px 16px 8px;
+}
+.shelf-head {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	height: 28px;
+	margin-bottom: 6px;
+	white-space: nowrap;
+}
+.shelf-head strong {
+	font-size: 14px;
+	font-weight: 600;
+}
+.shelf-head > span {
+	flex: 1;
+	overflow: hidden;
+	color: var(--bloom-text-muted);
+	font-size: 12px;
+	font-weight: 500;
+	text-overflow: ellipsis;
+}
+.shelf-back {
+	display: grid;
+	flex: none;
+	place-items: center;
+	width: 24px;
+	height: 24px;
+	border-radius: 50%;
+	background: var(--bloom-group-bg);
+}
+.shelf-take {
+	display: flex;
+	flex: none;
+	align-items: center;
+	gap: 5px;
+	height: 26px;
+	padding: 0 11px 0 8px;
+	border-radius: 13px;
+	background: var(--bloom-group-bg);
+	font-size: 12px;
+	font-weight: 600;
+	touch-action: none;
+}
+.shelf-back:hover,
+.shelf-take:hover,
+.shelf-foot .notch-button:hover,
+.shelf-empty .notch-button:hover {
+	background: var(--bloom-text);
+	color: var(--notch-bg);
+}
+.shelf-row {
+	display: flex;
+	gap: 6px;
+	height: 98px;
+	margin: 0 -16px;
+	padding: 0 16px;
+	overflow: auto hidden;
+	scrollbar-width: none;
+}
+.shelf-tile {
+	position: relative;
+	box-sizing: border-box;
+	flex: none;
+	width: 80px;
+	padding: 4px;
+	border-radius: 14px;
+	outline-offset: -2px;
+	cursor: pointer;
+	touch-action: none;
+	user-select: none;
+}
+.shelf-tile:focus-visible {
+	outline: 2px solid currentColor;
+}
+.shelf-tile:hover {
+	background: var(--bloom-group-bg);
+}
+.shelf-tile.selected {
+	background: var(--bloom-text);
+	color: var(--notch-bg);
+}
+.shelf-thumb {
+	position: relative;
+	display: grid;
+	place-items: center;
+	height: 68px;
+	overflow: hidden;
+	border-radius: 10px;
+	background: var(--bloom-group-bg);
+}
+.shelf-slot .shelf-thumb {
+	background: var(--bloom-border);
+}
+.shelf-thumb > img {
+	width: 100%;
+	height: 100%;
+	object-fit: cover;
+}
+.shelf-stack {
+	position: relative;
+	display: block;
+	width: 52px;
+	height: 46px;
+}
+.shelf-stack > span {
+	position: absolute;
+	top: 4px;
+	left: 7px;
+	z-index: 3;
+	display: grid;
+	place-items: center;
+	width: 38px;
+	height: 38px;
+	overflow: hidden;
+	border-radius: 8px;
+	background: color-mix(in srgb, var(--bloom-text) 18%, var(--notch-bg));
+	box-shadow: 0 0 0 1px var(--notch-bg);
+}
+.shelf-stack > span:nth-child(2) {
+	z-index: 2;
+	transform: translate(-8px, 4px) rotate(-9deg);
+}
+.shelf-stack > span:nth-child(3) {
+	z-index: 1;
+	transform: translate(8px, 4px) rotate(9deg);
+}
+.shelf-stack img {
+	width: 100%;
+	height: 100%;
+	object-fit: cover;
+}
+.shelf-words {
+	box-sizing: border-box;
+	width: 100%;
+	height: 100%;
+	padding: 7px 8px;
+	overflow: hidden;
+	font-size: 10px;
+	line-height: 1.4;
+	text-align: start;
+	white-space: normal;
+	word-break: break-word;
+}
+.shelf-name {
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	gap: 3px;
+	height: 22px;
+	font-size: 10.5px;
+	font-weight: 500;
+	white-space: nowrap;
+}
+.shelf-tile.missing :is(img, .shelf-name) {
+	opacity: 0.35;
+}
+.shelf-tile.missing .shelf-thumb > svg {
+	display: none;
+}
+.shelf-missing {
+	position: absolute;
+	font-size: 11px;
+	font-weight: 600;
+}
+.shelf-remove {
+	position: absolute;
+	top: 0;
+	right: 0;
+	display: none;
+	place-items: center;
+	width: 22px;
+	height: 22px;
+	border-radius: 50%;
+	background: var(--bloom-text);
+	color: var(--notch-bg);
+}
+.shelf-tile:hover .shelf-remove,
+.shelf-tile:focus-visible .shelf-remove {
+	display: grid;
+}
+.shelf-tile.selected .shelf-remove {
+	background: var(--notch-bg);
+	color: var(--bloom-text);
+}
+.shelf-empty {
+	display: flex;
+	flex: 1;
+	flex-direction: column;
+	align-items: center;
+	justify-content: center;
+	gap: 10px;
+	border-radius: 14px;
+	background: var(--bloom-group-bg);
+	color: var(--bloom-text-muted);
+	font-size: 13px;
+	font-weight: 500;
+}
+.shelf-foot {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	height: 28px;
+	margin-top: 4px;
+	white-space: nowrap;
+}
+.shelf-foot > span {
+	flex: 1;
+	overflow: hidden;
+	color: var(--bloom-text-muted);
+	font-size: 12px;
+	font-weight: 500;
+	text-overflow: ellipsis;
+}
+.shelf-foot .notch-button,
+.shelf-empty .notch-button {
+	height: 26px;
+	padding: 0 12px;
+	border-radius: 13px;
+	background: var(--bloom-group-bg);
+	color: var(--bloom-text);
+	font-size: 11.5px;
+	font-weight: 600;
+}
+.shelf-menu-head {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	height: 28px;
+	margin-bottom: 8px;
+	white-space: nowrap;
+}
+.shelf-menu-head strong {
+	flex: 1;
+	overflow: hidden;
+	font-size: 14px;
+	font-weight: 600;
+	text-overflow: ellipsis;
+}
+.shelf-menu-head span {
+	color: var(--bloom-text-muted);
+	font-size: 12px;
+	font-weight: 500;
+}
+.shelf-menu-row {
+	display: flex;
+	align-items: center;
+	gap: 10px;
+	width: 100%;
+	height: 34px;
+	padding: 0 14px;
+	border-radius: 12px;
+	font-size: 13px;
+	font-weight: 500;
+}
+.shelf-menu-row:hover {
+	background: var(--bloom-group-bg);
+}
+.shelf-menu-row.primary {
+	margin-bottom: 0;
+	border-radius: 17px;
+	background: var(--bloom-text);
+	color: var(--notch-bg);
+	font-weight: 600;
+}
+.shelf-menu-row.primary:hover {
+	opacity: 0.88;
+}
+.shelf-menu-row.quiet {
+	margin-top: 6px;
+	color: var(--bloom-text-muted);
+}
+.shelf-menu-row.quiet svg {
+	margin-left: auto;
+}
+
+.shelf-capsule-place {
+	position: absolute;
+	top: 3px;
+}
+.shelf-capsule {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	height: 30px;
+	padding: 0 10px 0 4px;
+	border-radius: 15px;
+	background: var(--bloom-bg);
+	color: var(--bloom-text);
+	font-size: 12px;
+	font-weight: 600;
+	touch-action: none;
+}
+.shelf-capsule-art {
+	display: grid;
+	place-items: center;
+	width: 22px;
+	height: 22px;
+	overflow: hidden;
+	border-radius: 7px;
+	background: var(--bloom-group-bg);
+}
+.shelf-capsule-art img {
+	width: 100%;
+	height: 100%;
+	object-fit: cover;
+}
+.shelf-capsule-art svg {
+	width: 14px;
+	height: 14px;
+}

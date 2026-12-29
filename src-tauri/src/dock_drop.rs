@@ -543,7 +543,7 @@ pub async fn dock_drop_support(window: WebviewWindow, drag: u64, target: DropApp
     .unwrap_or(DropSupport::Hold)
 }
 
-fn data_object(files: &[String]) -> windows::core::Result<IDataObject> {
+pub(crate) fn data_object(files: &[String]) -> windows::core::Result<IDataObject> {
     unsafe {
         let mut ids = Vec::with_capacity(files.len());
         let mut failed = None;

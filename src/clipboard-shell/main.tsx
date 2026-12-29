@@ -614,6 +614,14 @@ export function ClipboardApp() {
 								>
 									Paste
 								</BloomButton>
+								{!item.image && (
+									<BloomButton
+										disabled={busy}
+										onClick={() => void act({ kind: "shelf", id: item.id })}
+									>
+										Put on Shelf
+									</BloomButton>
+								)}
 								{item.image && (
 									<BloomButton
 										disabled={busy}

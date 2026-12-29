@@ -45,8 +45,23 @@ const answers: Record<string, (args: any) => unknown> = {
 	keyboard_layouts: () =>
 		["EN", "AR"].map((label) => ({ id: label, label, active: label === layout })),
 	select_keyboard_layout: ({ id }) => void (layout = id),
-	shelf_prune: ({ paths }) => paths,
-	shelf_thumbnail: () => ({ thumb: null, text: null, folder: false }),
+	shelf_locate: ({ files }) =>
+		files.map(({ path, key }: any) => ({
+			state: /lost/.test(path) ? "missing" : "here",
+			path,
+			key,
+			size: 2_400_000
+		})),
+	shelf_thumbnail: ({ path }) => ({
+		thumb: /\.(png|jpg)$/.test(path)
+			? "data:image/svg+xml," +
+				encodeURIComponent(
+					`<svg xmlns="http://www.w3.org/2000/svg" width="80" height="68"><rect width="80" height="68" fill="hsl(${(path.length * 47) % 360} 60% 45%)"/><circle cx="40" cy="34" r="16" fill="white"/></svg>`
+				)
+			: null,
+		text: /\.txt$/.test(path) ? "Client call, Monday. Send three options by Thursday." : null,
+		folder: false
+	}),
 	shelf_drag_icon: () => "data:image/png;base64,iVBORw0KGgo=",
 	"plugin:app|version": () => "0.0.0",
 	"plugin:window|is_visible": () => true,

@@ -253,7 +253,7 @@
 	},
 	{
 		"id": "NotchTab:414",
-		"label": "Keep Items",
+		"label": "Keep Shelf items",
 		"keys": ["bloom-shelf-persist"],
 		"page": "notch",
 		"source": "src/settings/NotchTab.tsx"

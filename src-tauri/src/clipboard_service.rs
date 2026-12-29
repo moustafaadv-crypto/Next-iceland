@@ -342,6 +342,8 @@ pub enum Action {
     Copy { id: u64 },
     Paste { id: u64 },
     Save { id: u64 },
+    /// Puts a copied text on the Shelf.
+    Shelf { id: u64 },
     Pin { id: u64 },
     Delete { id: u64 },
     Undo { id: u64 },
@@ -444,6 +446,16 @@ pub fn clipboard_action(
             h.changed();
         }
         Action::Save { .. } => unreachable!(),
+        Action::Shelf { id } => {
+            let text = h
+                .snapshot()
+                .items
+                .into_iter()
+                .find(|item| item.id == id && item.image.is_none())
+                .map(|item| item.text)
+                .ok_or("Only text can go on the Shelf from here.")?;
+            crate::shelf_actions::put(&app, Vec::new(), Some(text));
+        }
         Action::Pin { id } => h.pin(id)?,
         Action::Delete { id } => {
             h.delete(id)?;

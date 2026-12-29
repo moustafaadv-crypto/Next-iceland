@@ -17,6 +17,7 @@ import {
 	ClipboardList,
 	Grid2X2,
 	ArrowLeft,
+	Inbox,
 	MoreHorizontal,
 	Pin
 } from "lucide-react";
@@ -26,11 +27,12 @@ import { CatalogController } from "./catalog";
 import type { CatalogState } from "./catalog";
 import { LaunchController } from "./launch";
 import type { LaunchState } from "./launch";
-import { BloomButton, BloomNotice } from "../design-system/controls";
+import { BloomButton, BloomNotice, NotchButton } from "../design-system/controls";
 import { LauncherHome, AppIcon, AppMenu, type AppMenuAction } from "./home";
 import { PinsController, reorderedPins, type PinsState, type PinEntry } from "./pins";
 import type { CatalogApp } from "./catalog";
 import { UsageController, usageSections, type UsageState } from "./usage";
+import { searchesShelf } from "../shelf";
 import "../design-system/foundation.css";
 import "./shell.css";
 
@@ -93,6 +95,21 @@ export function LauncherShell() {
 		} finally {
 			destinationPending.current = false;
 			if (alive.current) setOpeningClipboard(false);
+		}
+	};
+	// Its name typed in Search opens the Shelf in the Notch, keyboard and all.
+	const [shelfChosen, setShelfChosen] = useState(true);
+	const openShelf = async () => {
+		if (!generation || closing.current || launchBlocked) return;
+		closing.current = true;
+		launchController.current?.close();
+		try {
+			await invoke("launcher_open_shelf", { generation });
+		} catch {
+			if (alive.current) {
+				closing.current = false;
+				setError("Could not open the Shelf. Try again.");
+			}
 		}
 	};
 	const dismiss = async () => {
@@ -283,6 +300,8 @@ export function LauncherShell() {
 		return () => observer.disconnect();
 	}, []);
 	const searching = !!catalog?.query.trim();
+	const showShelf = searching && !adding && searchesShelf(catalog?.query ?? "");
+	const onShelfRow = showShelf && shelfChosen;
 	const resultApps = searching
 		? catalog?.results || []
 		: adding
@@ -466,7 +485,11 @@ export function LauncherShell() {
 					aria-controls={searching || adding ? "launcher-catalog-results" : undefined}
 					aria-expanded={searching || adding ? resultApps.length > 0 : undefined}
 					aria-activedescendant={
-						searching && catalog?.selectedId ? "catalog-row-" + catalog.selectedId : undefined
+						onShelfRow
+							? "catalog-row-shelf"
+							: searching && catalog?.selectedId
+								? "catalog-row-" + catalog.selectedId
+								: undefined
 					}
 					onCompositionStart={() => launchController.current?.composition(true)}
 					onCompositionEnd={() => launchController.current?.composition(false)}
@@ -474,6 +497,7 @@ export function LauncherShell() {
 						selectedApp.current = null;
 						setMenu(null);
 						setLimit(20);
+						setShelfChosen(true);
 						launchController.current?.clearError();
 						catalogController.current?.setQuery(e.target.value);
 					}}
@@ -500,6 +524,11 @@ export function LauncherShell() {
 								}
 								return;
 							}
+							if (onShelfRow) {
+								e.preventDefault();
+								if (!e.repeat) void openShelf();
+								return;
+							}
 							if (searching) {
 								e.preventDefault();
 								selectedApp.current = null;
@@ -519,7 +548,16 @@ export function LauncherShell() {
 						if (e.repeat) return;
 						if (e.key === "ArrowDown" || e.key === "ArrowUp") {
 							e.preventDefault();
-							if (searching) {
+							if (showShelf && shelfChosen) {
+								// The Shelf is the first row; the first app is under it.
+								if (e.key === "ArrowDown" && resultApps.length > 0) setShelfChosen(false);
+							} else if (
+								showShelf &&
+								e.key === "ArrowUp" &&
+								catalog?.selectedId === resultApps[0]?.id
+							) {
+								setShelfChosen(true);
+							} else if (searching) {
 								selectedApp.current = null;
 								catalogController.current?.move(e.key === "ArrowDown" ? 1 : -1);
 							} else
@@ -666,7 +704,9 @@ export function LauncherShell() {
 								<span>
 									{adding
 										? "Choose apps to pin to this screen"
-										: resultApps.length + (resultApps.length === 1 ? " result" : " results")}
+										: resultApps.length +
+											Number(showShelf) +
+											(resultApps.length + Number(showShelf) === 1 ? " result" : " results")}
 								</span>
 							</div>
 							<div
@@ -676,9 +716,30 @@ export function LauncherShell() {
 								aria-label={adding ? "Applications to pin" : "Search results"}
 								aria-busy={catalog?.loading ?? true}
 							>
+								{showShelf && (
+									<div
+										className={"catalog-row " + (onShelfRow ? "selected" : "")}
+										role="option"
+										aria-selected={onShelfRow}
+										id="catalog-row-shelf"
+									>
+										<NotchButton
+											data-result-open
+											disabled={blocked}
+											onFocus={() => setShelfChosen(true)}
+											onMouseMove={() => setShelfChosen(true)}
+											onClick={() => void openShelf()}
+										>
+											<span className="home-app-icon" aria-hidden="true">
+												<Inbox size={18} />
+											</span>
+											<span className="catalog-name">Open Shelf</span>
+										</NotchButton>
+									</div>
+								)}
 								{resultApps.map((app) => {
 									const pinned = pins.data?.entries.find((p) => p.catalog_id === app.id),
-										selected = catalog?.selectedId === app.id;
+										selected = !onShelfRow && catalog?.selectedId === app.id;
 									return (
 										<div
 											key={app.id}
@@ -698,10 +759,13 @@ export function LauncherShell() {
 												}
 												onFocus={() => {
 													selectedApp.current = null;
+													setShelfChosen(false);
 													catalogController.current?.select(app.id);
 												}}
 												onMouseMove={() => {
-													if (!blocked) catalogController.current?.select(app.id);
+													if (blocked) return;
+													setShelfChosen(false);
+													catalogController.current?.select(app.id);
 												}}
 												onKeyDown={(e) => {
 													if (e.key === "Enter" && (e.repeat || e.nativeEvent.isComposing))
@@ -760,7 +824,7 @@ export function LauncherShell() {
 									);
 								})}
 							</div>
-							{!resultApps.length && !catalog?.loading && (
+							{!resultApps.length && !showShelf && !catalog?.loading && (
 								<section className="shell-empty">
 									<h2>{searching ? "No apps found" : "No applications in the current catalog"}</h2>
 									<p>

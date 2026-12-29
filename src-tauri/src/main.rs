@@ -41,6 +41,8 @@ mod runtime_identity;
 mod services;
 mod settings_window;
 mod shelf;
+mod shelf_actions;
+mod shelf_files;
 mod shelf_preview;
 mod startup_gate;
 mod state;
@@ -244,6 +246,14 @@ fn main() {
                     shelf_thumbnail,
                     shelf_drag_icon,
                     shelf_prune,
+                    shelf_actions::shelf_locate,
+                    shelf_actions::shelf_put,
+                    shelf_actions::shelf_copy_files,
+                    shelf_actions::shelf_paste,
+                    shelf_actions::shelf_make_smaller,
+                    shelf_actions::shelf_undo_smaller,
+                    shelf_actions::shelf_find,
+                    launcher_window::launcher_open_shelf,
                     shelf_open,
                     get_active_windows,
                     get_tray_apps,
