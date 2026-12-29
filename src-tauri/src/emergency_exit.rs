@@ -202,7 +202,7 @@ pub fn wait(parent: HANDLE, authority: Authority) -> bool {
     let clock = Instant::now();
     let mut confirm = Confirm::default();
     let mut last_probe = Instant::now();
-    let mut was_hung = false;
+    let mut last_hung = crate::hang_capture::HungWindows::default();
     loop {
         let result =
             unsafe { MsgWaitForMultipleObjects(Some(&[parent]), false, 1000, QS_ALLINPUT) };
@@ -271,7 +271,9 @@ pub fn wait(parent: HANDLE, authority: Authority) -> bool {
         if last_probe.elapsed() >= Duration::from_secs(1) {
             let windows = crate::hang_capture::hung_windows(pid);
             let hung = windows.any();
-            if hung != was_hung {
+            // A second thread that stops while one is already reported is news too.
+            if hung != last_hung.any() || windows.adds_to(&last_hung) {
+                last_hung = windows.clone();
                 if !logging.swap(true, Ordering::AcqRel) {
                     let flag = logging.clone();
                     let spawned = std::thread::Builder::new()
@@ -294,7 +296,6 @@ pub fn wait(parent: HANDLE, authority: Authority) -> bool {
                         logging.store(false, Ordering::Release);
                     }
                 }
-                was_hung = hung;
             }
             last_probe = Instant::now();
         }

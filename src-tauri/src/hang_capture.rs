@@ -28,7 +28,7 @@ pub struct WindowThread {
     hwnd: isize,
     tid: u32,
 }
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub struct HungWindows {
     threads: Vec<WindowThread>,
 }
@@ -43,6 +43,12 @@ impl HungWindows {
     }
     pub fn any(&self) -> bool {
         !self.threads.is_empty()
+    }
+    /// Whether a thread is hung now that was not hung in `before`.
+    pub fn adds_to(&self, before: &Self) -> bool {
+        self.threads
+            .iter()
+            .any(|now| !before.threads.iter().any(|then| then.tid == now.tid))
     }
 }
 pub fn hung_windows(pid: u32) -> HungWindows {
@@ -283,6 +289,19 @@ mod tests {
             w.threads.iter().map(|t| t.tid).collect::<Vec<_>>(),
             [10, 11]
         );
+    }
+    #[test]
+    fn a_second_hung_thread_is_news_and_the_same_one_is_not() {
+        let hung = |tids: &[u32]| {
+            let mut w = HungWindows::default();
+            tids.iter().for_each(|tid| w.add(1, *tid));
+            w
+        };
+        assert!(hung(&[10]).adds_to(&hung(&[])));
+        assert!(!hung(&[10]).adds_to(&hung(&[10])));
+        assert!(hung(&[10, 11]).adds_to(&hung(&[10])));
+        assert!(hung(&[11]).adds_to(&hung(&[10])));
+        assert!(!hung(&[]).adds_to(&hung(&[10])));
     }
     #[test]
     fn identity_requires_exact_live_creation_time() {

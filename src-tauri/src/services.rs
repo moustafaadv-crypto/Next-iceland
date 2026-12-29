@@ -4829,17 +4829,27 @@ pub fn setup_display_change_monitor(app_handle: AppHandle) {
             None,
         );
 
-        let hwnd = match hwnd {
-            Ok(h) => h,
-            Err(_) => return,
-        };
-
-        let mut msg = MSG::default();
-        while GetMessageW(&mut msg, Some(hwnd), 0, 0).as_bool() {
-            let _ = TranslateMessage(&msg);
-            DispatchMessageW(&msg);
+        if hwnd.is_err() {
+            return;
         }
+        pump_thread_messages();
     });
+}
+
+/// Serves every window of the calling thread, not only the one it created.
+/// Windows adds a hidden IME window beside it; asking for one window's
+/// messages leaves that one unserved, and Windows then reports it, and so the
+/// whole app, as not responding for as long as Bloom runs.
+unsafe fn pump_thread_messages() {
+    use windows::Win32::UI::WindowsAndMessaging::{
+        DispatchMessageW, GetMessageW, TranslateMessage, MSG,
+    };
+    let mut msg = MSG::default();
+    // 0 is WM_QUIT and -1 an error; as_bool would take the error for a message.
+    while GetMessageW(&mut msg, None, 0, 0).0 > 0 {
+        let _ = TranslateMessage(&msg);
+        DispatchMessageW(&msg);
+    }
 }
 
 unsafe extern "system" fn display_monitor_proc(
@@ -5151,6 +5161,53 @@ mod tests {
         assert_eq!(win_number_index(0x30), None);
         assert_eq!(win_number_index(0x41), None);
         assert_eq!(win_number_index(0x61), None);
+    }
+
+    /// Windows puts a hidden IME window beside the display monitor's own one.
+    /// Serving only one of them made Windows call Bloom not responding forever.
+    #[test]
+    fn every_window_of_a_pumped_thread_keeps_responding() {
+        use windows::core::w;
+        use windows::Win32::{
+            Foundation::{HWND, LPARAM, WPARAM},
+            UI::WindowsAndMessaging::{
+                CreateWindowExW, IsHungAppWindow, PostMessageW, WINDOW_EX_STYLE, WINDOW_STYLE,
+                WM_APP, WM_QUIT,
+            },
+        };
+        let (tx, rx) = std::sync::mpsc::channel();
+        let pump = std::thread::spawn(move || unsafe {
+            let window = || {
+                CreateWindowExW(
+                    WINDOW_EX_STYLE(0),
+                    w!("STATIC"),
+                    None,
+                    WINDOW_STYLE(0),
+                    0,
+                    0,
+                    0,
+                    0,
+                    None,
+                    None,
+                    None,
+                    None,
+                )
+                .unwrap()
+                .0 as isize
+            };
+            tx.send([window(), window()]).unwrap();
+            super::pump_thread_messages();
+        });
+        let windows = rx.recv().unwrap();
+        let post = |window: isize, message| unsafe {
+            PostMessageW(Some(HWND(window as _)), message, WPARAM(0), LPARAM(0)).unwrap()
+        };
+        windows.iter().for_each(|window| post(*window, WM_APP + 1));
+        std::thread::sleep(std::time::Duration::from_secs(7));
+        let hung = windows.map(|window| unsafe { IsHungAppWindow(HWND(window as _)) }.as_bool());
+        post(windows[0], WM_QUIT);
+        pump.join().unwrap();
+        assert_eq!(hung, [false, false]);
     }
 
     #[test]
