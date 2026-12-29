@@ -12,13 +12,33 @@ public static class P0Notch {
  }
  [DllImport("user32.dll",SetLastError=true)] static extern uint SendInput(uint count,Mouse[] inputs,int size);
  static void Send(uint flags,int data){if(SendInput(1,new[]{new Mouse{type=0,flags=flags,data=data}},40)!=1)throw new Exception("Pointer input refused");}
+ [DllImport("user32.dll")] static extern int GetWindowRgn(IntPtr h,IntPtr region);
+ [DllImport("gdi32.dll")] static extern IntPtr CreateRectRgn(int l,int t,int r,int b);
+ [DllImport("gdi32.dll")] static extern bool PtInRegion(IntPtr region,int x,int y);
+ [DllImport("gdi32.dll")] static extern bool DeleteObject(IntPtr h);
+ [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr h,out P0Guest.Rect r);
+ // Screen x of the capsule's middle, read from the region Windows really clips
+ // the closed Notch to: the part that sticks out on the left. -1 while the Notch is
+ // open or nothing stands beside it.
+ static int Capsule(IntPtr notch,int centre) {
+   P0Guest.Rect box;if(!GetWindowRect(notch,out box))return -1;
+   var region=CreateRectRgn(0,0,0,0);
+   try {
+     if(GetWindowRgn(notch,region)==0)return -1;
+     int c=centre-box.left;if(!PtInRegion(region,c,18)||PtInRegion(region,c,110))return -1;
+     // The pill's part is even around the centre; the capsule makes the left side longer.
+     int left=c,right=c;while(left>0&&PtInRegion(region,left,18))left--;while(right<box.right-box.left&&PtInRegion(region,right,18))right++;
+     int width=(c-left)-(right-c);
+     return width<30||width>90?-1:box.left+left+4+width/2;
+   } finally {DeleteObject(region);}
+ }
  static void Down(){Send(2,0);}
  static void Up(){Send(4,0);}
  static void Wheel(int turn){Send(0x800,turn*120);}
  static void Move(int x,int y){if(!P0Guest.MoveTo(x,y))throw new Exception("Pointer input refused");}
  public sealed class Run {
-   public long elapsedMs,rounds,drops,refused,taken,takenFiles,wrongEffect,homeOpens,recoveredStalls,maxStallMs,blockedAtMs=-1;
-   public bool blocked,ownerExited,originalsKept;public string lastStep="start";
+   public long elapsedMs,rounds,drops,refused,taken,takenFiles,wrongEffect,homeOpens,capsules,recoveredStalls,maxStallMs,blockedAtMs=-1;
+   public long capsuleX;public bool blocked,ownerExited,originalsKept;public string lastStep="start";
  }
  // A small window of our own that files are dragged from and dropped back on.
  sealed class Desk:Form {
@@ -70,9 +90,17 @@ public static class P0Notch {
        Down();held=true;if(!watch(120)||!glide(230,490,centre,18)||!watch(350))break;
        Up();held=false;if(!watch(300))break;
        run.lastStep="leave";if(!glide(centre,18,centre+260,330)||!watch(2200))break;
-       run.lastStep="take-all";Move(centre-124,18);if(!watch(200))break;
-       Down();held=true;if(!watch(80)||!glide(centre-124,18,230,490)||!watch(250))break;
-       Up();held=false;if(!watch(500))break;
+       run.lastStep="wait-capsule";int capsule=-1;
+       for(int i=0;i<40&&capsule<0&&!stop;i++){capsule=Capsule(new IntPtr(notch.hwnd),centre);if(capsule<0&&!watch(150))break;}
+       if(stop)break;
+       if(capsule>0) {
+         run.capsules++;run.capsuleX=capsule-centre;
+         run.lastStep="take-all";Move(capsule,18);if(!watch(300))break;
+         capsule=Capsule(new IntPtr(notch.hwnd),centre);if(capsule<0)capsule=(int)run.capsuleX+centre;
+         Move(capsule,18);if(!watch(100))break;
+         Down();held=true;if(!watch(80)||!glide(capsule,18,230,490)||!watch(400))break;
+         Up();held=false;if(!watch(500))break;
+       }
        run.lastStep="home";Move(centre,18);if(!watch(200))break;
        Down();Up();if(!watch(500))break;run.homeOpens++;
        bool paged=true;for(int i=0;i<4&&paged;i++){Move(centre+i,60);Wheel(-1);paged=watch(330);}if(!paged)break;
