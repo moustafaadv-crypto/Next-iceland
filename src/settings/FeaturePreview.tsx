@@ -529,8 +529,8 @@ function previewDescription(feature: Feature, settings: Settings, fallback: stri
 		case "dock":
 			return (
 				(settings.dockEnabled ? settings.dockMode + " mode" : "Dock off") +
-				" · Icon only " +
-				(settings.dockIconOnly ? "on" : "off") +
+				" · Cards " +
+				settings.dockCards +
 				" · Extras " +
 				settings.dockExtrasPosition +
 				" · Previews " +
@@ -619,7 +619,7 @@ export function FeaturePreview({ tab, settings, focus }: FeaturePreviewProps) {
 				Behavior: "dock",
 				"Peek Delay": "dock",
 				"Show App Previews": "dock",
-				"Icon Only": "dock",
+				"Dock Cards": "dock",
 				"Task View": "dock",
 				"App Separator": "dock",
 				"Win+Number Shortcuts": "dock",

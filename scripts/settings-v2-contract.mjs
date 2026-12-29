@@ -19,7 +19,7 @@ export function contract(files) {
 					function child(x) {
 						if (ts.isJsxElement(x) || ts.isJsxSelfClosingElement(x)) {
 							const e = ts.isJsxElement(x) ? x.openingElement : x;
-							if (["input", "select", "DisplaySelector"].includes(e.tagName.getText(sf)))
+							if (["input", "select", "BloomSelect", "DisplaySelector"].includes(e.tagName.getText(sf)))
 								controls.push(
 									Object.fromEntries(
 										e.attributes.properties

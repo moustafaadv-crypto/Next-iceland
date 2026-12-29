@@ -326,6 +326,20 @@
 			"options": []
 		},
 		{
+			"label": "\"Dock Cards\"",
+			"controls": [
+				{
+					"value": "{dockCards}",
+					"onChange": "{(e) => changeDockCards(e.target.value)}"
+				}
+			],
+			"conditions": ["dockEnabled"],
+			"options": [
+				"<option value=\"attached\">Attached</option>",
+				"<option value=\"detached\">Detached</option>"
+			]
+		},
+		{
 			"label": "\"Dock Extras\"",
 			"controls": [
 				{
@@ -422,17 +436,6 @@
 				"<option value=\"left\">Volume left, brightness right</option>",
 				"<option value=\"right\">Volume right, brightness left</option>"
 			]
-		},
-		{
-			"label": "\"Icon Only\"",
-			"controls": [
-				{
-					"checked": "{dockIconOnly}",
-					"onChange": "{toggleDockIconOnly}"
-				}
-			],
-			"conditions": ["dockEnabled"],
-			"options": []
 		},
 		{
 			"label": "\"Keep Items\"",
@@ -706,20 +709,6 @@
 			"options": []
 		},
 		{
-			"label": "\"Volume wheel step\"",
-			"controls": [
-				{
-					"min": "\"1\"",
-					"max": "\"10\"",
-					"step": "\"1\"",
-					"value": "{volumeWheelStep}",
-					"onChange": "{(event) => handleVolumeWheelStepChange(Number(event.target.value))}"
-				}
-			],
-			"conditions": [],
-			"options": []
-		},
-		{
 			"label": "\"Weather Status\"",
 			"controls": [
 				{
@@ -825,7 +814,7 @@
 		{
 			"state": "[volumeSide, setVolumeSide]",
 			"args": [
-				"() => localStorage.getItem(\"bloom-volume-side\") === \"right\" ? \"right\" : \"left\""
+				"() => localStorage.getItem(\"bloom-volume-side\") === \"left\" ? \"left\" : \"right\""
 			]
 		},
 		{
@@ -835,10 +824,6 @@
 		{
 			"state": "[overlayEdgeDelay, setOverlayEdgeDelay]",
 			"args": ["() => Number(localStorage.getItem(\"bloom-overlay-edge-delay\") ?? 0)"]
-		},
-		{
-			"state": "[volumeWheelStep, setVolumeWheelStep]",
-			"args": ["() => Number(localStorage.getItem(\"bloom-volume-wheel-step\") ?? 2)"]
 		},
 		{
 			"state": "[mediaAmbienceEnabled, setMediaAmbienceEnabled]",
@@ -919,8 +904,8 @@
 			"args": ["true"]
 		},
 		{
-			"state": "[dockIconOnly, setDockIconOnly]",
-			"args": ["() => localStorage.getItem(\"bloom-dock-icon-only\") === \"true\""]
+			"state": "[dockCards, setDockCards]",
+			"args": ["() => localStorage.getItem(\"bloom-dock-cards\") || \"attached\""]
 		},
 		{
 			"state": "[dockSeparatorEnabled, setDockSeparatorEnabled]",

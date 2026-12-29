@@ -88,16 +88,13 @@ export function useSettings() {
 		() => localStorage.getItem("bloom-brightness-edge-enabled") !== "false"
 	);
 	const [volumeSide, setVolumeSide] = useState(() =>
-		localStorage.getItem("bloom-volume-side") === "right" ? "right" : "left"
+		localStorage.getItem("bloom-volume-side") === "left" ? "left" : "right"
 	);
 	const [overlayDisplays, setOverlayDisplays] = useState(
 		() => localStorage.getItem("bloom-overlay-displays") ?? "primary"
 	);
 	const [overlayEdgeDelay, setOverlayEdgeDelay] = useState(() =>
 		Number(localStorage.getItem("bloom-overlay-edge-delay") ?? 0)
-	);
-	const [volumeWheelStep, setVolumeWheelStep] = useState(() =>
-		Number(localStorage.getItem("bloom-volume-wheel-step") ?? 2)
 	);
 	const [mediaAmbienceEnabled, setMediaAmbienceEnabled] = useState(true);
 	const [mediaCompactGlowEnabled, setMediaCompactGlowEnabled] = useState(true);
@@ -141,8 +138,8 @@ export function useSettings() {
 	});
 	const [dockEnabled, setDockEnabled] = useState(true);
 	const [dockPreviewEnabled, setDockPreviewEnabled] = useState(true);
-	const [dockIconOnly, setDockIconOnly] = useState(
-		() => localStorage.getItem("bloom-dock-icon-only") === "true"
+	const [dockCards, setDockCards] = useState(
+		() => localStorage.getItem("bloom-dock-cards") || "attached"
 	);
 	const [dockSeparatorEnabled, setDockSeparatorEnabled] = useState(
 		() => localStorage.getItem("bloom-dock-separator-enabled") !== "false"
@@ -290,7 +287,7 @@ export function useSettings() {
 			apply(getVal("bloom-shelf-persist"), setShelfPersist, readBool);
 			apply(getVal("bloom-volume-overlay-enabled"), setVolumeOverlayEnabled, readBool);
 			apply(getVal("bloom-brightness-overlay-enabled"), setBrightnessOverlayEnabled, readBool);
-			setVolumeSide(getVal("bloom-volume-side") === "right" ? "right" : "left");
+			setVolumeSide(getVal("bloom-volume-side") === "left" ? "left" : "right");
 			apply(getVal("bloom-overlay-displays"), setOverlayDisplays, (v) => v);
 			apply(getVal("bloom-media-ambience-enabled"), setMediaAmbienceEnabled, readBool);
 			apply(getVal("bloom-media-compact-glow-enabled"), setMediaCompactGlowEnabled, readBool);
@@ -301,7 +298,6 @@ export function useSettings() {
 			setKeyboardIndicator(getVal("bloom-keyboard-indicator") !== "false");
 			setRadii(allRadii(getVal(GLOBAL_RADIUS_KEY) ?? getVal("bloom-notch-radius")));
 			setOverlayEdgeDelay(Number(getVal("bloom-overlay-edge-delay") ?? 0));
-			setVolumeWheelStep(Number(getVal("bloom-volume-wheel-step") ?? 2));
 			setEdgeShineEnabled(getVal("bloom-edge-shine-enabled") !== "false");
 			apply(getVal("bloom-time-format-24h"), setTimeFormat24h, readBool);
 			apply(getVal("bloom-show-update-indicator"), setShowUpdateIndicator, readBool);
@@ -310,7 +306,7 @@ export function useSettings() {
 			apply(getVal("bloom-brightness-edge-enabled"), setBrightnessEdgeEnabled, readBool);
 			apply(getVal("bloom-dock-enabled"), setDockEnabled, readBool);
 			apply(getVal("bloom-dock-preview-enabled"), setDockPreviewEnabled, readBool);
-			apply(getVal("bloom-dock-icon-only"), setDockIconOnly, readBool);
+			apply(getVal("bloom-dock-cards"), setDockCards, String);
 			apply(getVal("bloom-dock-separator-enabled"), setDockSeparatorEnabled, readBool);
 			apply(getVal("bloom-start-icon"), setStartIcon, (v) => v);
 			apply(getVal("bloom-dock-adaptive"), setDockAdaptive, readBool);
@@ -478,8 +474,7 @@ export function useSettings() {
 		"bloom-keyboard-indicator": settingState(setKeyboardIndicator, true),
 		"bloom-overlay-displays": settingState(setOverlayDisplays, "primary"),
 		"bloom-overlay-edge-delay": settingState(setOverlayEdgeDelay, 0),
-		"bloom-volume-wheel-step": settingState(setVolumeWheelStep, 2),
-		"bloom-volume-side": settingState(setVolumeSide, "left"),
+		"bloom-volume-side": settingState(setVolumeSide, "right"),
 		"bloom-notch-fullscreen-autohide": settingState(setNotchFullscreenAutoHide, true),
 		"bloom-notch-edge-delay": settingState(setNotchEdgeDelay, 200),
 		...Object.fromEntries(
@@ -510,7 +505,7 @@ export function useSettings() {
 			])
 		),
 		"bloom-dock-enabled": settingState(setDockEnabled, true),
-		"bloom-dock-icon-only": settingState(setDockIconOnly, false),
+		"bloom-dock-cards": settingHandler(setDockCards, () => setDockCards("attached")),
 		"bloom-dock-separator-enabled": settingState(setDockSeparatorEnabled, true),
 		"bloom-start-icon": settingState(setStartIcon, "default"),
 		"bloom-dock-preview-enabled": settingState(setDockPreviewEnabled, true),
@@ -858,10 +853,9 @@ export function useSettings() {
 		saveSetting("bloom-dock-preview-enabled", String(next));
 	};
 
-	const toggleDockIconOnly = () => {
-		const next = !dockIconOnly;
-		setDockIconOnly(next);
-		saveSetting("bloom-dock-icon-only", String(next));
+	const changeDockCards = (cards: string) => {
+		setDockCards(cards);
+		saveSetting("bloom-dock-cards", cards);
 	};
 
 	const toggleDockSeparator = () => {
@@ -1022,11 +1016,6 @@ export function useSettings() {
 		setOverlayEdgeDelay(value);
 		saveSetting("bloom-overlay-edge-delay", String(value));
 	};
-	const handleVolumeWheelStepChange = (value: number) => {
-		setVolumeWheelStep(value);
-		saveSetting("bloom-volume-wheel-step", String(value));
-	};
-
 	const handleThresholdChange = (val: number) => {
 		setLowBatteryThreshold(val);
 		saveSetting("bloom-low-battery-threshold", val.toString());
@@ -1339,8 +1328,8 @@ export function useSettings() {
 		handleDockEdgeDelayChange,
 		dockPreviewEnabled,
 		toggleDockPreview,
-		dockIconOnly,
-		toggleDockIconOnly,
+		dockCards,
+		changeDockCards,
 		dockSeparatorEnabled,
 		toggleDockSeparator,
 		startIcon,
@@ -1369,8 +1358,6 @@ export function useSettings() {
 		overlayDisplays,
 		overlayEdgeDelay,
 		handleOverlayEdgeDelayChange,
-		volumeWheelStep,
-		handleVolumeWheelStepChange,
 		setOverlayDisplaysValue,
 		volumeSide,
 		setVolumeSideValue,

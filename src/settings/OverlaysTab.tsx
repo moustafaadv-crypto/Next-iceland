@@ -17,8 +17,6 @@ interface OverlaysTabProps {
 	toggleBrightnessEdge: () => void;
 	overlayEdgeDelay: number;
 	handleOverlayEdgeDelayChange: (value: number) => void;
-	volumeWheelStep: number;
-	handleVolumeWheelStepChange: (value: number) => void;
 }
 
 export function OverlaysTab({
@@ -35,9 +33,7 @@ export function OverlaysTab({
 	brightnessEdgeEnabled,
 	toggleBrightnessEdge,
 	overlayEdgeDelay,
-	handleOverlayEdgeDelayChange,
-	volumeWheelStep,
-	handleVolumeWheelStepChange
+	handleOverlayEdgeDelayChange
 }: OverlaysTabProps) {
 	return (
 		<>
@@ -93,21 +89,6 @@ export function OverlaysTab({
 						<input type="checkbox" checked={volumeOverlayEnabled} onChange={toggleVolumeOverlay} />
 						<span className="slider"></span>
 					</label>
-				</SettingRow>
-				<SettingRow
-					icon={Volume2}
-					label="Volume wheel step"
-					desc={`${volumeWheelStep}% per wheel notch`}
-				>
-					<input
-						className="settings-slider"
-						type="range"
-						min="1"
-						max="10"
-						step="1"
-						value={volumeWheelStep}
-						onChange={(event) => handleVolumeWheelStepChange(Number(event.target.value))}
-					/>
 				</SettingRow>
 
 				{volumeOverlayEnabled && (

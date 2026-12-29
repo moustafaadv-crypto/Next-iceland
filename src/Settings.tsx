@@ -347,8 +347,8 @@ function SettingsApp() {
 							handleDockEdgeDelayChange={settings.handleDockEdgeDelayChange}
 							dockPreviewEnabled={settings.dockPreviewEnabled}
 							toggleDockPreview={settings.toggleDockPreview}
-							dockIconOnly={settings.dockIconOnly}
-							toggleDockIconOnly={settings.toggleDockIconOnly}
+							dockCards={settings.dockCards}
+							changeDockCards={settings.changeDockCards}
 							dockSeparatorEnabled={settings.dockSeparatorEnabled}
 							toggleDockSeparator={settings.toggleDockSeparator}
 							dockAdaptive={settings.dockAdaptive}
@@ -389,8 +389,6 @@ function SettingsApp() {
 							brightnessEdgeEnabled={settings.brightnessEdgeEnabled}
 							overlayEdgeDelay={settings.overlayEdgeDelay}
 							handleOverlayEdgeDelayChange={settings.handleOverlayEdgeDelayChange}
-							volumeWheelStep={settings.volumeWheelStep}
-							handleVolumeWheelStepChange={settings.handleVolumeWheelStepChange}
 							toggleBrightnessEdge={settings.toggleBrightnessEdge}
 						/>
 					)}

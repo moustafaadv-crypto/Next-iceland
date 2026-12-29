@@ -351,8 +351,8 @@
 	},
 	{
 		"id": "DockTab:259",
-		"label": "Icon Only",
-		"keys": ["bloom-dock-icon-only"],
+		"label": "Dock Cards",
+		"keys": ["bloom-dock-cards"],
 		"page": "dock",
 		"source": "src/settings/DockTab.tsx"
 	},
@@ -428,10 +428,10 @@
 	},
 	{
 		"id": "OverlaysTab:61",
-		"label": "Volume wheel step",
-		"keys": ["bloom-volume-wheel-step"],
-		"page": "overlays",
-		"source": "src/settings/OverlaysTab.tsx"
+		"label": "Hide Clipboard in screen sharing",
+		"keys": ["bloom-clipboard-hide-in-capture"],
+		"page": "clipboard",
+		"source": "src/settings/ClipboardCaptureSettings.tsx"
 	},
 	{
 		"id": "OverlaysTab:66",

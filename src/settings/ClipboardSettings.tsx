@@ -1,4 +1,5 @@
 import { ClipboardPasteSettings } from "./ClipboardPasteSettings";
+import { ClipboardCaptureSettings } from "./ClipboardCaptureSettings";
 import { trackSettingsSave } from "./pendingSaves";
 import { ClipboardShortcutSettings } from "./ClipboardShortcutSettings";
 import { useEffect, useRef, useState } from "react";
@@ -166,6 +167,7 @@ export function ClipboardSettings() {
 					</BloomButton>
 				</BloomNotice>
 			)}
+			<ClipboardCaptureSettings />
 			<ClipboardPasteSettings />
 			<ClipboardShortcutSettings />
 		</section>

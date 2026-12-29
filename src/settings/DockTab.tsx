@@ -4,7 +4,7 @@ import {
 	Monitor,
 	Eye,
 	EyeOff,
-	Circle,
+	PanelBottom,
 	Columns2,
 	Maximize2,
 	Keyboard,
@@ -20,6 +20,7 @@ import {
 	Plus,
 	X
 } from "lucide-react";
+import { BloomSelect } from "../design-system/controls";
 import { SettingRow } from "./SettingRow";
 import { DisplaySelector } from "./DisplaySelector";
 import {
@@ -115,8 +116,8 @@ interface DockTabProps {
 	handleDockEdgeDelayChange: (val: number) => void;
 	dockPreviewEnabled: boolean;
 	toggleDockPreview: () => void;
-	dockIconOnly: boolean;
-	toggleDockIconOnly: () => void;
+	dockCards: string;
+	changeDockCards: (cards: string) => void;
 	dockSeparatorEnabled: boolean;
 	toggleDockSeparator: () => void;
 	dockAdaptive: boolean;
@@ -155,8 +156,8 @@ export function DockTab({
 	handleDockEdgeDelayChange,
 	dockPreviewEnabled,
 	toggleDockPreview,
-	dockIconOnly,
-	toggleDockIconOnly,
+	dockCards,
+	changeDockCards,
 	dockSeparatorEnabled,
 	toggleDockSeparator,
 	dockAdaptive,
@@ -285,17 +286,21 @@ export function DockTab({
 							</label>
 						</SettingRow>
 
-						<SettingRow icon={Circle} label="Icon Only" desc="Remove icon background and padding">
-							<label className="toggle-switch">
-								<input type="checkbox" checked={dockIconOnly} onChange={toggleDockIconOnly} />
-								<span className="slider"></span>
-							</label>
+						<SettingRow
+							icon={PanelBottom}
+							label="Dock Cards"
+							desc="Open previews and menus from the Dock, or floating above it"
+						>
+							<BloomSelect value={dockCards} onChange={(e) => changeDockCards(e.target.value)}>
+								<option value="attached">Attached</option>
+								<option value="detached">Detached</option>
+							</BloomSelect>
 						</SettingRow>
 
 						<SettingRow
 							icon={Columns2}
 							label="App Separator"
-							desc="Show a divider before unpinned apps"
+							desc="Leave a gap before unpinned apps"
 						>
 							<label className="toggle-switch">
 								<input

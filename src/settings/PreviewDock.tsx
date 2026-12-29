@@ -121,7 +121,6 @@ export function PreviewDock({ settings, revealed }: { settings: Settings; reveal
 			<motion.div
 				className={
 					"dock dock-impacted dock-expanded settings-preview-dock" +
-					(settings.dockIconOnly ? " dock-icon-only" : "") +
 					(settings.dockAdaptive && settings.dockMode === "fixed" ? " dock-adaptive" : "")
 				}
 				initial={{ y: settings.dockMode === "fixed" ? 20 : 75, opacity: 0 }}
