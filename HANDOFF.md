@@ -8,7 +8,15 @@
 - Watchdog independently registers Ctrl+Alt+Shift+F11 before readiness acknowledgement. Deliberate two-press confirmation arms one worker: initial journal-bound immutable owner capability, pinned process revalidation, process-specific graceful event, 500ms grace, revalidation before same-process termination. Existing watchdog alone performs exclusive verified recovery after observed exit. Startup reveals pass one backend gate; direct renderer show denied. Routine shell restoration no longer revokes emergency coverage; readiness-event collisions are rejected. Full details/limitations and isolated QA gates: `P0_RECOVERY.md`.
 - Added pure confirmation/identity tests and `scripts/p0-emergency.test.mjs` source contracts. They have NOT been compiled/run. Local validation remains formatting/static inspection only; GitHub-hosted CI is authorized for the complete existing suites and artifact packaging, including P0-A contracts. Windows API/type integration, registration/failure/recovery behavior and native UX remain unverified. No stability claim; review before further steps.
 
-## Batch 2: Notch and Shelf: `next.9-p0a.10` test build, hosted tests NO HANG, owner trial pending (2026-12-29)
+## Batch 2 fixes from the owner's p0a.10 trial: `next.9-p0a.11` test build, hosted tests NO HANG, owner trial pending (2026-12-29)
+
+- Dock menu often ignored the pointer: with a Dock on a second display, that Dock's `set_menu_open(false)` on each app list change cleared the main Dock's MENU_IS_OPEN/MENU_RECT. `dock_menu.rs` keeps reports per window; menus on other displays are closed on an outside press by a short-lived polling thread. Hooks and `DOCK_RECT` untouched. Not seen on two real displays yet.
+- Clipboard items have a right-click menu with Put on Shelf (texts). The Dock's own Put on Shelf is for folders, not the File Explorer app.
+- Installer: Run Bloom Next is ticked on the last page at the owner's request; `/R` stays refused.
+- Dock cards already default to Attached; the owner's machine has Detached saved from before p0a.8.
+- Build run 52537283305 on `34312c6`, artifact 18149764978, zip SHA-256 `464f255c31a3a98a0ad09ae945ec31814d1a9592d014cb92406c0f70c3a883a2`. Hosted run 52539496627: hover, mixed, peek and notch all NO HANG, 0 stalls (one display only).
+
+## Batch 2: Notch and Shelf: first tried by the owner as `next.9-p0a.10` (2026-12-29)
 
 - `p0a.9` was superseded before any install: its hosted drag test failed. `85d7bd7` fixes both causes: a Shelf drop left the source's allowed effects untouched, so it could be read as a move (present since the first version, so also in p0a.8 and Bloom Custom's copy of `shelf.rs`); and `.shelf-capsule` was missing from the Notch window region, so Bloom neither drew it nor took clicks on it. The isolated Notch page now clips to the region as Windows does.
 
