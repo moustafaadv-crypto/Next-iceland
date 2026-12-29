@@ -110,6 +110,58 @@ public static class P0Guest {
    }
    result.elapsedMs=clock.ElapsedMilliseconds;return result;
  }
+ public sealed class PeekRun {
+   public long elapsedMs,rounds,shown,peekPings,peekPingMisses,maxShowMs,maxHideMs,recoveredStalls,maxStallMs,blockedAtMs=-1;
+   public int firstX=-1;public bool blocked,ownerExited,stuck;
+ }
+ static IntPtr PeekWindow(uint owner){var h=FindWindowW("BloomNextWindowPeek",null);if(h==IntPtr.Zero)return h;uint pid;GetWindowThreadProcessId(h,out pid);return pid==owner&&IsWindowVisible(h)?h:IntPtr.Zero;}
+ // Rest on a Dock icon, move up to its card, rest there until the window is shown
+ // in full, then leave and require it gone. Positions are found by trying along the
+ // Dock; the ones that worked are used again. The pointer never stops trembling.
+ public static PeekRun Peek(long hwnd,uint owner,long created,int ms,int confirmMs) {
+   if(ms<1000||ms>300000||confirmMs<5000||confirmMs>15000)throw new Exception("Peek bounds refused");
+   if(Identity((int)owner)!=created)throw new Exception("Peek identity refused");
+   Rect r;if(!GetWindowRect(new IntPtr(hwnd),out r)||r.right-r.left<200)throw new Exception("Dock rectangle refused");
+   int centre=(r.left+r.right)/2,span=Math.Min(360,(r.right-r.left)/2-20),scan=centre-span,x=scan,tick=0;
+   var good=new List<int>();var result=new PeekRun();var clock=Stopwatch.StartNew();
+   long nextPing=0,began=0;int state=0;bool seen=false;
+   while(clock.ElapsedMilliseconds<ms) {
+     if(WaitEnded((int)owner,created,0)){result.ownerExited=true;break;}
+     long now=clock.ElapsedMilliseconds,at=now-began;int shake=(tick++/4)%2*2;
+     int y=state==0?r.bottom-26:state==1?r.bottom-26-(int)Math.Min(104,at):GetSystemMetrics(1)/2-60;
+     if(!PointerInput(x+shake,y))throw new Exception("Pointer input refused");
+     if(state==0&&at>=400){state=1;began=now;seen=false;}
+     else if(state==1) {
+       var peek=PeekWindow(owner);
+       if(peek!=IntPtr.Zero) {
+         if(!seen){seen=true;result.shown++;result.maxShowMs=Math.Max(result.maxShowMs,at);if(!good.Contains(x)){good.Add(x);if(result.firstX<0)result.firstX=x-centre;}}
+         if(tick%16==0){result.peekPings++;if(!Ping(peek.ToInt64(),owner))result.peekPingMisses++;}
+       }
+       if(at>=(seen?1300:900)){state=2;began=now;}
+     } else if(state==2) {
+       bool gone=PeekWindow(owner)==IntPtr.Zero;
+       if(!gone&&at>3000){result.stuck=true;break;}
+       if(gone&&seen){result.maxHideMs=Math.Max(result.maxHideMs,at);seen=false;}
+       if(gone&&at>=450) {
+         result.rounds++;
+         if(good.Count>0&&result.rounds%4!=0)x=good[(int)(result.rounds%good.Count)];
+         else {scan+=24;if(scan>centre+span)scan=centre-span;x=scan;}
+         state=0;began=now;
+       }
+     }
+     if(clock.ElapsedMilliseconds>=nextPing) {
+       if(!Ping(hwnd,owner)) {
+         long start=clock.ElapsedMilliseconds;bool back=false;
+         while(clock.ElapsedMilliseconds-start<confirmMs){if(Ping(hwnd,owner)){back=true;break;}Thread.Sleep(100);}
+         if(!back){result.ownerExited=WaitEnded((int)owner,created,0);result.blocked=!result.ownerExited;result.blockedAtMs=start;break;}
+         long stall=clock.ElapsedMilliseconds-start;result.recoveredStalls++;result.maxStallMs=Math.Max(result.maxStallMs,stall);began+=stall;
+       }
+       nextPing=clock.ElapsedMilliseconds+250;
+     }
+     Thread.Sleep(8);
+   }
+   result.elapsedMs=clock.ElapsedMilliseconds;return result;
+ }
  public static Window NamedWindow(uint owner,string title) {
    foreach(var w in OwnedWindows(owner)){var t=new StringBuilder(64);GetWindowTextW(new IntPtr(w.hwnd),t,64);if(w.visible&&t.ToString()==title)return w;}
    return null;

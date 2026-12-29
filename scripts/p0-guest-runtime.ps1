@@ -117,6 +117,25 @@ function Run-HoverScenario {
  Quit-Event
  if(!(Wait-Until {$ownerProcess.HasExited} 8) -or !(Wait-Until {Shell-Restored} 12)){throw 'Hover scenario failed graceful exit/restoration'}
 }
+# Full-size window peek from a Dock card. Without enough real peeks it is NOT EXERCISED.
+function Run-PeekScenario {
+ $window=Start-Bloom $true 'fixed' 'fixed'
+ if(!(Wait-Until {$null -ne [P0Guest]::DockWindow([uint32]$ownerProcess.Id)} 15)){throw 'Dock window did not become visible'}
+ [void](Message $fixtureWindow 0x8003)
+ if(![P0Guest]::IsWindowVisible($fixtureWindow)){throw 'Visible fixture prerequisite failed'}
+ Start-Sleep -Seconds 10
+ $dockWindow=[P0Guest]::DockWindow([uint32]$ownerProcess.Id)
+ $before=Owner-Resources
+ $run=[P0Guest]::Peek($dockWindow.hwnd,[uint32]$ownerProcess.Id,$ownerCreated,240000,7000)
+ $after=if($run.ownerExited){$null}else{Owner-Resources}
+ $status=if($run.ownerExited){'OWNER EXITED'}elseif($run.blocked){'HANG'}elseif($run.stuck){'PEEK STUCK'}elseif($run.shown -lt 20){'NOT EXERCISED'}elseif($run.peekPingMisses){'NO HANG WITH MISSES'}else{'NO HANG'}
+ Record 'peek-workload' $status ([ordered]@{run=$run;resourcesBefore=$before;resourcesAfter=$after}|ConvertTo-Json -Depth 4 -Compress)
+ if($status -eq 'HANG'){Confirm-Emergency 'natural-hang-containment';return}
+ if($status -eq 'OWNER EXITED'){throw 'Owner exited during workload'}
+ Quit-Event
+ if(!(Wait-Until {$ownerProcess.HasExited} 8) -or !(Wait-Until {Shell-Restored} 12)){throw 'Peek scenario failed graceful exit/restoration'}
+ Record 'peek-graceful-exit' 'PASS' 'Exact owner exited; original shell state restored'
+}
 function Owner-Resources {
  $ownerProcess.Refresh()
  return [ordered]@{handles=$ownerProcess.HandleCount;threads=$ownerProcess.Threads.Count;privateMB=[math]::Round($ownerProcess.PrivateMemorySize64/1MB,1)}
@@ -158,10 +177,11 @@ $target=@{
  'p0a.4'=@{artifact=18084435510;zip='824FCE06FC95176F850AB8BF23040ACD6D8B72A0909306BA2DAFCD2C4B9D4E18';commit='4caf89f3bfa019456a7df2dacd85aa5935a7e50a'}
  'p0a.5'=@{artifact=18104559057;zip='F64257A87C3B3ACF0950130E3831AE9CD198341DF3892648B7F7069C17FE1C1C';commit='058005e790d710f1a1c036122b8899a78efe200c'}
  'p0a.7'=@{artifact=18108269023;zip='E540C3783763E6CDB22793BFD5480785C404F8A1CDB3821ADB3870D840C95A85';commit='2d43d8c4a148a931f23f270d74df5a5623f80b81'}
+ 'p0a.8'=@{artifact=18110084851;zip='AAF26D3822F0776AD3544E426FBE98C3A02911530F1BCFF04921732790BA212B';commit='fb5b09f60d830e70d7217d263a00b84b11c985e4'}
 }[[string]$env:P0_PACKAGE]
 try {
  if(!$target){throw 'Unknown package'}
- if($env:P0_SCENARIO -cnotin @('hover','emergency','long-hang','mixed')){throw 'Unknown scenario'}
+ if($env:P0_SCENARIO -cnotin @('hover','emergency','long-hang','mixed','peek')){throw 'Unknown scenario'}
  # The workflow token reads this repository artifact only; never emitted or saved.
  $package=Join-Path $env:RUNNER_TEMP 'p0-verified-package';New-Item -ItemType Directory $package | Out-Null
  $zip=Join-Path $package 'artifact.zip'
@@ -206,6 +226,7 @@ try {
  Record 'fixture-independent-suspend-resume' 'PASS' 'Blocked heartbeat observed; independent controller resumed its exact suspension'
  if($env:P0_SCENARIO -ceq 'hover'){[void](Message $fixtureWindow 0x8002);Run-HoverScenario}
  elseif($env:P0_SCENARIO -ceq 'long-hang'){[void](Message $fixtureWindow 0x8002);Run-LongHangScenario}
+ elseif($env:P0_SCENARIO -ceq 'peek'){[void](Message $fixtureWindow 0x8002);Run-PeekScenario}
  elseif($env:P0_SCENARIO -ceq 'mixed'){[void](Message $fixtureWindow 0x8002);Run-MixedScenario}
  else {
  # Collision: fixture still owns the emergency chord. Bloom must remain hidden.
@@ -269,7 +290,7 @@ try {
  }
  $final=[P0Guest]::ShellState()
  $survivors=@($baseProcesses|Where-Object {$_.ProcessName -in @('explorer','Runner.Worker','Runner.Listener','pwsh')}|ForEach-Object {$p=Get-Process -Id $_.Id -ErrorAction SilentlyContinue;[pscustomobject]@{pid=$_.Id;name=$_.ProcessName;sameIdentity=($p -and $p.StartTime -eq $_.StartTime)}})
- $expected=if($env:P0_SCENARIO -ceq 'hover'){@('dock-idle-control','dock-hover-workload','natural-hang-containment')}elseif($env:P0_SCENARIO -ceq 'long-hang'){@('long-ui-hang','long-hang-containment','suspension-outlasted-input')}elseif($env:P0_SCENARIO -ceq 'mixed'){@('mixed-workload','mixed-graceful-exit','natural-hang-containment')}else{@('fixture-system-hotkey-delivery','fixture-independent-suspend-resume','startup-shortcut-collision','normal-quit','dock-disabled-fixed-notch-authority','dock-disabled-authority','actual-owned-ui-hang','hung-owner-containment','graceful-cleanup-stall-authority')}
+ $expected=if($env:P0_SCENARIO -ceq 'hover'){@('dock-idle-control','dock-hover-workload','natural-hang-containment')}elseif($env:P0_SCENARIO -ceq 'long-hang'){@('long-ui-hang','long-hang-containment','suspension-outlasted-input')}elseif($env:P0_SCENARIO -ceq 'peek'){@('peek-workload','peek-graceful-exit','natural-hang-containment')}elseif($env:P0_SCENARIO -ceq 'mixed'){@('mixed-workload','mixed-graceful-exit','natural-hang-containment')}else{@('fixture-system-hotkey-delivery','fixture-independent-suspend-resume','startup-shortcut-collision','normal-quit','dock-disabled-fixed-notch-authority','dock-disabled-authority','actual-owned-ui-hang','hung-owner-containment','graceful-cleanup-stall-authority')}
  foreach($name in $expected) {
    if(!@($cases | Where-Object {$_.case -eq $name}).Count){Record $name 'NOT RUN' 'Not reached on this path; no retry'}
  }
