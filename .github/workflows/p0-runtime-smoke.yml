@@ -14,10 +14,10 @@ jobs:
       matrix:
         # hover: sustained Dock hover. mixed: overlapping Dock, Notch, Launcher and Clipboard use.
         include:
-          - {scenario: hover, package: p0a.11, copy: a}
-          - {scenario: mixed, package: p0a.11, copy: a}
-          - {scenario: peek, package: p0a.11, copy: a}
-          - {scenario: notch, package: p0a.11, copy: a}
+          - {scenario: hover, package: p0a.12, copy: a}
+          - {scenario: mixed, package: p0a.12, copy: a}
+          - {scenario: peek, package: p0a.12, copy: a}
+          - {scenario: notch, package: p0a.12, copy: a}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
