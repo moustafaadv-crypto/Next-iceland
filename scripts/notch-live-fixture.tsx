@@ -67,9 +67,16 @@ const answers: Record<string, (args: any) => unknown> = {
 	"plugin:window|is_visible": () => true,
 	"plugin:webview|is_visible": () => true
 };
+// Windows neither draws nor takes clicks outside the region Bloom sends, so a
+// part missing from it must be missing here too.
+function clipLikeWindows(rects: { x: number; y: number; width: number; height: number }[]) {
+	const path = rects.map((r) => `M${r.x} ${r.y}h${r.width}v${r.height}h${-r.width}z`).join("");
+	document.getElementById("root")!.style.clipPath = path ? `path("${path}")` : "inset(50%)";
+}
 mockWindows("main");
 mockIPC(
 	async (cmd, args) => {
+		if (cmd === "set_window_region") clipLikeWindows((args as any).rects);
 		if (!/keyboard_layouts|update_notch_rect|set_window_region/.test(cmd)) calls.push([cmd, args]);
 		return (w.__notch.answers[cmd] ?? answers[cmd])?.(args) ?? null;
 	},

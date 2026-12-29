@@ -844,6 +844,7 @@ function App() {
 		wanted.push(
 			...measureElements([
 				[".activity-bubble", 16],
+				[".shelf-capsule", 4],
 				[".status-tooltip", 28],
 				[".screen-corner", 0],
 				[".keyboard-layout-menu", 8]
@@ -2777,6 +2778,10 @@ function App() {
 	useLayoutEffect(() => {
 		reportNotchRect.current();
 	}, [naturalWidth, scale, notchMode, isReady, isVisible]);
+	// The capsule comes, goes and changes size on its own beside a still pill.
+	useLayoutEffect(() => {
+		reportNotchRect.current();
+	}, [showShelfBubble, shelf.slots]);
 	useEffect(() => {
 		const pending = listen("activation-geometry-invalidated", () => {
 			activationSignature.current = "";

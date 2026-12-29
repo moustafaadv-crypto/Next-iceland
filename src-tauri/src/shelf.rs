@@ -205,13 +205,20 @@ impl IDropTarget_Impl for ShelfDropTarget_Impl {
         pdata: Ref<'_, IDataObject>,
         _keys: MODIFIERKEYS_FLAGS,
         _pt: &POINTL,
-        _effect: *mut DROPEFFECT,
+        effect: *mut DROPEFFECT,
     ) -> windows::core::Result<()> {
+        // `effect` arrives holding everything the source allows, moving
+        // included. Left as it is, the source is told its files were moved
+        // and may delete the originals.
+        unsafe { *effect = DROPEFFECT_NONE };
         if unsafe { *self.enter_valid.get() } {
             unsafe { *self.enter_valid.get() = false };
             let payload = pdata
                 .as_ref()
                 .and_then(|data| unsafe { ShelfDropTarget::extract(data) });
+            if payload.is_some() {
+                unsafe { *effect = DROPEFFECT_COPY };
+            }
             match payload {
                 Some(DragPayload::Files(paths, hdrop)) => {
                     let _ = self
