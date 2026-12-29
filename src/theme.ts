@@ -5,7 +5,6 @@ import { reloadIfMirrorWasStale } from "./hooks/settingsMirror";
 import { mirrorSetting } from "./hooks/settingsEvents";
 
 let themeRevision = 0;
-let frostMaterial: Promise<boolean> | undefined;
 
 // Convert a hex color string to rgba with a specified alpha
 function hexToRgba(hex: string, alpha: number): string {
@@ -112,6 +111,23 @@ function hslToHex(h: number, s: number, l: number): string {
 	return `#${toHex(r)}${toHex(g)}${toHex(b)}`;
 }
 
+/** The picked colour itself, unless its tone was changed separately. */
+export function surfaceColor(hex: string, saturation: number, brightness: number): string {
+	const hsl = hexToHsl(hex);
+	return Math.round(saturation * 100) === hsl.s && Math.round(brightness * 100) === hsl.l
+		? hex
+		: hslToHex(hsl.h, saturation * 100, brightness * 100);
+}
+
+/** Text turns dark on a light colour, by how light it looks: yellow is, blue is not. */
+export function needsDarkText(hex: string): boolean {
+	const [r, g, b] = [1, 3, 5].map((at) => {
+		const part = parseInt(hex.slice(at, at + 2), 16) / 255;
+		return part <= 0.04045 ? part / 12.92 : ((part + 0.055) / 1.055) ** 2.4;
+	});
+	return 0.2126 * r + 0.7152 * g + 0.0722 * b > 0.22;
+}
+
 export async function applyTheme(
 	mode: string,
 	customColor: string,
@@ -122,8 +138,6 @@ export async function applyTheme(
 	const revision = ++themeRevision;
 	const root = document.documentElement;
 	root.dataset.visualStyle = "frost";
-	frostMaterial ??= invoke<boolean>("frost_material").catch(() => false);
-	void frostMaterial.then((supported) => root.classList.toggle("native-frost", supported === true));
 
 	if (opacity === undefined || opacity === null) {
 		const cachedOpacity = localStorage.getItem("bloom-theme-opacity");
@@ -142,7 +156,6 @@ export async function applyTheme(
 
 	const op = Number.isFinite(opacity) ? Math.max(0.1, Math.min(1, opacity)) : 0.8;
 	const opExpanded = Math.min(1.0, op + 0.12);
-	root.style.setProperty("--frost-alpha", String(opExpanded));
 
 	if (mode === "light") {
 		root.style.setProperty("--bloom-bg", `rgba(248, 251, 255, ${op})`);
@@ -158,11 +171,8 @@ export async function applyTheme(
 		root.classList.add("theme-light");
 		root.classList.remove("theme-dark", "theme-custom", "theme-adaptive");
 	} else if (mode === "custom") {
-		const hsl = hexToHsl(customColor);
-		hsl.s = saturation * 100;
-		hsl.l = brightness * 100;
-		const finalBgColor = hslToHex(hsl.h, hsl.s, hsl.l);
-		const isLight = brightness > 0.55;
+		const finalBgColor = surfaceColor(customColor, saturation, brightness);
+		const isLight = needsDarkText(finalBgColor);
 
 		root.style.setProperty("--bloom-bg", hexToRgba(finalBgColor, op));
 		root.style.setProperty("--bloom-bg-expanded", hexToRgba(finalBgColor, opExpanded));
@@ -197,11 +207,8 @@ export async function applyTheme(
 		try {
 			const accentHex = await invoke<string>("get_system_accent_color");
 			if (revision !== themeRevision) return;
-			const hsl = hexToHsl(accentHex);
-			hsl.s = saturation * 100;
-			hsl.l = brightness * 100;
-			const finalBgColor = hslToHex(hsl.h, hsl.s, hsl.l);
-			const isLight = brightness > 0.55;
+			const finalBgColor = surfaceColor(accentHex, saturation, brightness);
+			const isLight = needsDarkText(finalBgColor);
 
 			root.style.setProperty("--bloom-bg", hexToRgba(finalBgColor, op));
 			root.style.setProperty("--bloom-bg-expanded", hexToRgba(finalBgColor, opExpanded));

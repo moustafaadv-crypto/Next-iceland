@@ -49,17 +49,18 @@ test("hotkey reuses the existing owner and cannot enable or overwrite Launcher p
 	assert.match(worker, /Action::Clipboard/);
 	assert.match(worker, /clipboard_hotkey::shutdown/);
 });
-test("Frost has an explicit native capability and solid/accessibility fallback", () => {
+test("every surface follows the chosen opacity, with a solid accessibility fallback", () => {
 	const css = read("src/design-system/frost.css");
 	for (const s of [
 		"prefers-reduced-transparency",
 		"forced-colors",
-		"prefers-reduced-motion",
-		"native-frost"
+		"prefers-reduced-motion"
 	])
 		assert.ok(css.includes(s), s);
-	assert.match(read("src/theme.ts"), /frost_material/);
-	assert.match(read("src-tauri/src/frost.rs"), /apply_acrylic/);
+	// A native backdrop paints the whole window and caps its corners at 8px.
+	assert.doesNotMatch(css + read("src/theme.ts") + read("src/Dock.css"), /native-frost|frost_material/);
+	assert.doesNotMatch(read("src-tauri/Cargo.toml"), /window-vibrancy/);
+	assert.match(css, /--frost-surface: var\(--bloom-bg-expanded/);
 	const html = read("clipboard.html");
 	assert.match(html, /lang="en" dir="ltr"/);
 	assert.match(html, /img-src data:/);

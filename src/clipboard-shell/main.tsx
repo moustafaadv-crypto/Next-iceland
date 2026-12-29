@@ -20,7 +20,19 @@ import { useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
-import { MoreHorizontal, Copy, Pin, Trash2, Undo2, X, Search, Eye, Download } from "lucide-react";
+import {
+	MoreHorizontal,
+	ClipboardPaste,
+	Copy,
+	Pin,
+	Trash2,
+	Undo2,
+	X,
+	Search,
+	Eye,
+	Download,
+	Inbox
+} from "lucide-react";
 import { ClipboardController, move, filteredResults, selection, reveal } from "./model";
 import type { Action, Snapshot, Status, ClipFilter } from "./model";
 import { initClipboardTheme } from "./theme";
@@ -458,10 +470,10 @@ export function ClipboardApp() {
 						<MoreHorizontal size={18} />
 					</BloomIconButton>
 				</nav>
-				<p className="privacy">
-					May include passwords. No automatic detection or uploads. Images save only with Save As.
-				</p>
-				<div role="status" className="session-status">
+				<div
+					role="status"
+					className={snapshot && !snapshot.status.enabled ? "session-status" : "sr-only"}
+				>
 					{snapshot
 						? `${snapshot.status.enabled ? "Monitoring on" : "Monitoring off — enable it in Settings → Clipboard"} · ${rows.length} results / ${snapshot.status.count}`
 						: error
@@ -522,12 +534,13 @@ export function ClipboardApp() {
 									) : (
 										<bdi>{row.text.slice(0, 240)}</bdi>
 									)}
-									{row.image && (
-										<small>
-											{row.image.width} × {row.image.height} · {Math.round(row.image.bytes / 1024)}{" "}
-											KiB
-										</small>
-									)}
+									<small>
+										{row.image
+											? "Image"
+											: /^https?:\/\/\S+$/.test(row.text.trim())
+												? "Link"
+												: "Text"}
+									</small>
 									{row.timestamp && (
 										<time dateTime={new Date(row.timestamp).toISOString()}>
 											{new Date(row.timestamp).toLocaleTimeString("en", {
@@ -616,44 +629,6 @@ export function ClipboardApp() {
 									<X size={14} />
 								</button>
 							</header>
-							<div className="preview-actions">
-								<BloomButton
-									disabled={busy}
-									onClick={() => void act({ kind: "copy", id: item.id })}
-								>
-									Copy
-								</BloomButton>
-								<BloomButton
-									variant="primary"
-									disabled={busy}
-									onClick={() => void act({ kind: "paste", id: item.id })}
-								>
-									Paste
-								</BloomButton>
-								{!item.image && (
-									<BloomButton
-										disabled={busy}
-										onClick={() => void act({ kind: "shelf", id: item.id })}
-									>
-										Put on Shelf
-									</BloomButton>
-								)}
-								{item.image && (
-									<BloomButton
-										disabled={busy}
-										onClick={() => void act({ kind: "save", id: item.id })}
-									>
-										Save As…
-									</BloomButton>
-								)}
-							</div>
-							{item.image && (
-								<p className="image-metadata">
-									{item.image.width} × {item.image.height} · {Math.round(item.image.bytes / 1024)}{" "}
-									KiB RGBA
-								</p>
-							)}
-
 							{item.image ? (
 								<img
 									className="clip-large-image"
@@ -666,11 +641,57 @@ export function ClipboardApp() {
 									{item.text}
 								</pre>
 							)}
+							<p className="image-metadata">
+								{item.image
+									? `Image, ${item.image.width} × ${item.image.height}`
+									: `Text, ${item.text.length} characters`}
+							</p>
+							<BloomButton
+								variant="primary"
+								className="preview-paste"
+								disabled={busy}
+								onClick={() => void act({ kind: "paste", id: item.id })}
+							>
+								<ClipboardPaste size={15} /> Paste
+							</BloomButton>
+							<div className="preview-actions">
+								<BloomButton
+									disabled={busy}
+									onClick={() => void act({ kind: "copy", id: item.id })}
+								>
+									<Copy size={13} /> Copy
+								</BloomButton>
+								<BloomButton disabled={busy} onClick={() => void act({ kind: "pin", id: item.id })}>
+									<Pin size={13} /> {item.pinned ? "Unpin" : "Pin"}
+								</BloomButton>
+								{item.image ? (
+									<BloomButton
+										disabled={busy}
+										onClick={() => void act({ kind: "save", id: item.id })}
+									>
+										<Download size={13} /> Save As…
+									</BloomButton>
+								) : (
+									<BloomButton
+										disabled={busy}
+										onClick={() => void act({ kind: "shelf", id: item.id })}
+									>
+										<Inbox size={13} /> Put on Shelf
+									</BloomButton>
+								)}
+								<BloomButton
+									disabled={busy}
+									onClick={() => void act({ kind: "delete", id: item.id })}
+								>
+									<Trash2 size={13} /> Delete
+								</BloomButton>
+							</div>
 						</BloomPreviewPanel>
 					)}
 				</div>
 				<CommandFooter>
-					Arrows Navigate · Enter Paste · Ctrl+C Copy · Space Image preview · Escape Back
+					Stays on this PC. May include passwords. Arrows Navigate · Enter Paste · Ctrl+C Copy ·
+					Space Image preview · Escape Back
 				</CommandFooter>
 			</div>
 			{menuRow && itemMenu && confirmation === null && (

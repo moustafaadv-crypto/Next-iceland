@@ -347,8 +347,8 @@ const apps = Array.from({ length: 6 }, (_, i) => ({
 		"no host clipboard, app launch or desktop ownership operation"
 	);
 	check(
-		calls.some((c) => c.cmd === "frost_material"),
-		"Frost capability is requested with no renderer-supplied target"
+		!calls.some((c) => c.cmd === "frost_material"),
+		"no window asks for a native backdrop"
 	);
 	check(calls.some((c) => c.cmd === "startup_show"), "Overlay uses the target-free backend readiness gate");
 	check(

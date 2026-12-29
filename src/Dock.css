@@ -525,10 +525,6 @@ body {
 	border-radius: 22px;
 	box-shadow: inset 0 0 0 1px var(--bloom-border);
 }
-/* The same material as the Dock itself wherever transparency is off. */
-:root:not(.native-frost) #root .dock-container {
-	--card-surface: var(--frost-solid);
-}
 @media (prefers-reduced-transparency: reduce) {
 	#root .dock-container {
 		--card-surface: var(--frost-solid);

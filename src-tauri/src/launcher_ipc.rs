@@ -22,7 +22,6 @@ pub fn allowed(label: &str, command: &str) -> bool {
                 | "launcher_catalog_icons"
                 | "launcher_pins_snapshot"
                 | "launcher_pins_mutate"
-                | "frost_material"
                 | "launcher_usage_snapshot"
                 | "launcher_launch_selected"
                 | "load_settings"

@@ -263,9 +263,9 @@ try {
 		)
 	);
 	check(
-		"one material initialization and one catalog snapshot",
+		"one catalog snapshot and no native material",
 		await evaluate(
-			"window.__launcherFixture.calls.filter(c=>c.cmd==='frost_material').length===1 && window.__launcherFixture.calls.filter(c=>c.cmd==='launcher_catalog_snapshot').length===1"
+			"window.__launcherFixture.calls.filter(c=>c.cmd==='frost_material').length===0 && window.__launcherFixture.calls.filter(c=>c.cmd==='launcher_catalog_snapshot').length===1"
 		)
 	);
 	check(

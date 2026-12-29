@@ -22,7 +22,6 @@ mod dock_window_drag;
 mod dock_extras;
 mod dock_menu;
 mod emergency_exit;
-mod frost;
 mod hang_capture;
 mod hotkey;
 mod hotkey_service;
@@ -175,7 +174,6 @@ fn main() {
             clipboard_service::handle(
                 invoke,
                 tauri::generate_handler![
-                    frost::frost_material,
                     startup_gate::startup_show,
                     launcher_window::command_view,
                     clipboard_service::clipboard_status,

@@ -15,7 +15,6 @@ import {
 	BloomSearchField,
 	BloomNavigationItem,
 	BloomIconButton,
-	BloomShortcutBadge,
 	BloomNotice
 } from "../design-system/controls";
 import { initTheme } from "../theme";
@@ -174,15 +173,12 @@ export function CommandShell() {
 					{...search}
 					ref={input}
 					className="command-search"
-					icon={<Search size={21} />}
+					icon={<Search size={18} />}
 					aria-label={view === "apps" ? "Search applications" : "Search clipboard history"}
 					placeholder={view === "apps" ? "Search apps…" : "Search clipboard…"}
 					value={search?.value ?? ""}
 				>
 					{search?.children}
-					<BloomIconButton aria-label="Close command window" onClick={dismiss}>
-						<X size={17} />
-					</BloomIconButton>
 				</BloomSearchField>
 				<nav className="command-navigation" aria-label="Command views">
 					{(["apps", "clipboard"] as const).map((tab) => (
@@ -192,11 +188,13 @@ export function CommandShell() {
 							onClick={() => void switchView(tab)}
 							aria-keyshortcuts={tab === "apps" ? "Control+1" : "Control+2"}
 						>
-							{tab === "apps" ? "Apps" : "Clipboard"}{" "}
-							<BloomShortcutBadge>{tab === "apps" ? "Ctrl+1" : "Ctrl+2"}</BloomShortcutBadge>
+							{tab === "apps" ? "Apps" : "Clipboard"}
 						</BloomNavigationItem>
 					))}
 				</nav>
+				<BloomIconButton aria-label="Close command window" onClick={dismiss}>
+					<X size={15} />
+				</BloomIconButton>
 			</header>
 			{error && (
 				<BloomNotice tone="danger" role="alert">
@@ -224,8 +222,13 @@ export function CommandShell() {
 				)}
 			</div>
 			<footer className="command-footer">
-				<span>Arrows Navigate · Enter {view === "apps" ? "Open" : "Paste"}</span>
-				<span>Ctrl+←/→ Switch · Esc Back</span>
+				<span>
+					<b>Arrows</b> Move <b>Enter</b> {view === "apps" ? "Open" : "Paste"} <b>Esc</b> Back
+				</span>
+				{view === "clipboard" && <span>Stays on this PC. May include passwords.</span>}
+				<span>
+					<b>{view === "apps" ? "Ctrl+2" : "Ctrl+1"}</b> {view === "apps" ? "Clipboard" : "Apps"}
+				</span>
 			</footer>
 		</main>
 	);

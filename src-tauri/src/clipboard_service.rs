@@ -564,7 +564,6 @@ pub fn allowed(label: &str, command: &str) -> bool {
         return matches!(
             command,
             "clipboard_theme"
-                | "frost_material"
                 | "get_system_accent_color"
                 | "clipboard_snapshot"
                 | "clipboard_action"

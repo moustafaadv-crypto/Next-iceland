@@ -27,9 +27,9 @@
 	--ui-control-compact: 28px;
 	--ui-search-height: 46px;
 	--ui-row-height: 58px;
-	--ui-radius-control: 12px;
-	--ui-radius-card: 15px;
-	--ui-radius-panel: 23px;
+	--ui-radius-control: 16px;
+	--ui-radius-card: 18px;
+	--ui-radius-panel: 28px;
 	--ui-radius-menu: 16px;
 	--ui-radius-pill: 999px;
 	--ui-border-width: 1px;
@@ -66,8 +66,8 @@
 	--ui-disabled-opacity: 0.5;
 	--ui-shadow: var(--frost-shadow);
 	--ui-shadow-raised: var(--frost-shadow);
-	--ui-material-blur: var(--frost-blur);
-	--ui-material: var(--frost-solid);
+	--ui-alert: var(--frost-alert);
+	--ui-on-alert: var(--frost-on-alert);
 	--ui-checker: var(--frost-checker);
 	--ui-scrim: var(--frost-scrim);
 }
@@ -99,16 +99,16 @@
 	gap: var(--ui-space-2);
 	min-height: 32px;
 	padding: 6px var(--ui-space-3);
-	border: 1px solid var(--ui-helper);
+	border: 1px solid transparent;
 	border-radius: var(--ui-radius-control);
 	background: var(--ui-group);
 	color: var(--ui-text);
-	font: 500 12px/1.4 var(--ui-font);
+	font: 600 12px/1.4 var(--ui-font);
 	cursor: pointer;
 }
 .bloom-design-system .bloom-button-primary {
 	background: var(--ui-accent);
-	color: var(--ui-surface);
+	color: var(--ui-on-accent);
 	border-color: var(--ui-accent);
 }
 .bloom-design-system .bloom-button-danger {
@@ -144,8 +144,8 @@
 .bloom-design-system .bloom-switch .slider {
 	position: absolute;
 	inset: 0;
-	background: var(--ui-group);
-	border: 1px solid var(--ui-helper);
+	background: var(--ui-selected);
+	border: 1px solid transparent;
 	border-radius: 24px;
 	cursor: pointer;
 }
@@ -157,19 +157,16 @@
 	left: 2px;
 	bottom: 2px;
 	box-sizing: border-box;
-	background: var(--ui-text);
-	border: 1px solid var(--ui-helper);
+	background: var(--ui-helper);
 	border-radius: 50%;
-	box-shadow: var(--ui-shadow);
 }
 .bloom-design-system .bloom-switch input:checked + .slider {
-	background: var(--ui-success);
-	border-color: var(--ui-success);
+	background: var(--ui-accent);
+	border-color: transparent;
 }
 .bloom-design-system .bloom-switch input:checked + .slider::before {
 	transform: translateX(18px);
-	background: var(--ui-surface);
-	border-color: var(--ui-surface);
+	background: var(--ui-on-accent);
 }
 .bloom-design-system :is(.bloom-switch, .toggle-switch) input:focus-visible + .slider {
 	outline: 2px solid var(--ui-accent);
@@ -207,9 +204,6 @@
 	padding: 0;
 	border: 0;
 	background: transparent;
-}
-.bloom-design-system .clipboard-settings .bloom-button {
-	border-color: var(--ui-helper);
 }
 .bloom-design-system .clipboard-settings .bloom-switch input {
 	margin: 0;

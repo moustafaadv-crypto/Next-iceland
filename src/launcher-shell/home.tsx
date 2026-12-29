@@ -259,12 +259,11 @@ export function LauncherHome({
 				</div>
 			) : (
 				<section className="home-first-use">
-					<span className="home-empty-icon">
-						<Pin size={23} />
-					</span>
-					<h1>{loading ? "Loading your pins…" : "Your apps, one search away."}</h1>
+					<h1>{loading ? "Loading your pins…" : "Keep your everyday apps here"}</h1>
 					<p>
-						Type to search in English or Arabic, or pin the apps you use every day.
+						Pin the apps you open most and they stay in Launcher.
+						<br />
+						Your Dock doesn’t change.
 						{recording && (
 							<>
 								<br />
@@ -274,7 +273,7 @@ export function LauncherHome({
 					</p>
 					{!loading && (
 						<BloomButton variant="primary" disabled={busy || !ready} onClick={onAdd}>
-							<Plus size={14} />
+							<Pin size={15} />
 							Pin apps
 						</BloomButton>
 					)}

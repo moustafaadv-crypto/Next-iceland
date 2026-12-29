@@ -30,7 +30,7 @@
         "closable": true,
         "alwaysOnTop": false,
         "skipTaskbar": true,
-        "shadow": true,
+        "shadow": false,
         "incognito": true,
         "dragDropEnabled": false
       },
@@ -74,7 +74,7 @@
         "visibleOnAllWorkspaces": false,
         "focus": true,
         "skipTaskbar": false,
-        "shadow": true,
+        "shadow": false,
         "visible": false,
         "center": true
       },

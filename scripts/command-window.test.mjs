@@ -20,9 +20,9 @@ test("native hosting policies keep transparent edge hosts and one bounded comman
 	assert.equal(command.incognito, true);
 	for (const host of config.app.windows.filter((w) => w.transparent))
 		assert.equal(host.backgroundColor, "#00000000");
-	const native = read("src-tauri/src/frost.rs");
-	assert.match(native, /if !material_eligible\(window.label\(\)\)/);
-	assert.match(native, /matches!\(label, "settings" \| "launcher"\)/);
+	// Panels paint their own rounded surface, so Windows must not frame them.
+	for (const label of ["launcher", "settings"])
+		assert.equal(config.app.windows.find((w) => w.label === label).shadow, false);
 	for (const command of [
 		"command_view",
 		"clipboard_snapshot",

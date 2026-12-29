@@ -1,39 +1,36 @@
-/* M7.5 Frost style definition (appearance + capability independent): shared appearance only; native surface geometry stays with its owner. */
+/* One surface language for all of Bloom: the Notch's. A panel is one piece in
+   the theme colour at the chosen opacity; groups are light fills of the text
+   colour, and the chosen item is that colour itself. No outlines inside. */
 :root:not([data-visual-style]),
 :root[data-visual-style="frost"] {
-	--frost-solid: #111823;
-	--frost-text: #fafbff;
-	--frost-muted: #d1d9e1;
-	--frost-edge: #ffffff35;
-	--frost-hover: #ffffff16;
-	--frost-selected: #ffffff21;
-	--frost-accent: #c9e9ff;
-	--frost-ink: #11263b;
-	--frost-blur: 30px;
-	--frost-shadow: 0 14px 40px #08162830, 0 2px 8px #0a172118, inset 0 1px #ffffff0e;
-	--frost-font: "Segoe UI", Tahoma, Arial, sans-serif;
-	--frost-control-radius: 12px;
+	--frost-text: var(--bloom-text, #ffffff);
+	--frost-solid: rgb(from var(--bloom-bg, #111823) r g b / 1);
+	--frost-surface: var(--bloom-bg-expanded, var(--frost-solid));
+	--frost-muted: color-mix(in srgb, var(--frost-text) 68%, transparent);
+	--frost-edge: color-mix(in srgb, var(--frost-text) 20%, transparent);
+	--frost-hover: color-mix(in srgb, var(--frost-text) 7%, transparent);
+	--frost-selected: color-mix(in srgb, var(--frost-text) 14%, transparent);
+	--frost-pressed: color-mix(in srgb, var(--frost-text) 20%, transparent);
+	--frost-accent: var(--frost-text);
+	--frost-ink: var(--frost-solid);
+	--frost-shadow: 0 12px 32px #00000040, inset 0 0 0 1px var(--frost-edge);
+	--frost-font: "Segoe UI Variable Text", "Segoe UI", Tahoma, Arial, sans-serif;
+	--frost-control-radius: 16px;
 	--frost-fast: 140ms;
 	--frost-danger: #ffb3b8;
+	--frost-alert: #a5121f;
+	--frost-on-alert: #ffffff;
 	--frost-warning: #f1ce8c;
 	--frost-success: #ade2c2;
-	--frost-pressed: #ffffff29;
 	--frost-checker: #8882;
 	--frost-scrim: #060b17b3;
 }
 :root.light-mode {
-	--frost-solid: #f8fbff;
-	--frost-text: #152231;
-	--frost-muted: #415064;
-	--frost-edge: #142a4035;
-	--frost-hover: #142a4010;
-	--frost-selected: #142a401a;
-	--frost-accent: #163c60;
-	--frost-ink: #fff;
+	--frost-text: var(--bloom-text, #0b1a22);
+	--frost-solid: rgb(from var(--bloom-bg, #f8fbff) r g b / 1);
 	--frost-danger: #a02030;
 	--frost-warning: #805b15;
 	--frost-success: #225d3a;
-	--frost-pressed: #142a4025;
 }
 /* Scoped semantic overrides support existing windows and future opt-in consumers. */
 :root
@@ -52,10 +49,10 @@
 	box-shadow: var(--frost-shadow);
 }
 #root :is(.settings-container, .clipboard-shell, .command-shell, .launcher-shell) {
-	background: var(--ui-surface, var(--frost-solid));
+	background: var(--frost-surface);
 	color: var(--frost-text);
-	border-color: var(--frost-edge);
-	box-shadow: var(--frost-shadow);
+	border: 0;
+	box-shadow: inset 0 0 0 1px var(--frost-edge);
 }
 #root :is(.sidebar-tab.active, .shell-navigation button[aria-current="page"], .clip-row.selected) {
 	background: var(--frost-selected);
@@ -72,22 +69,6 @@
 }
 #root :is(.bloom-button, .settings-select, .clipboard-shell button) {
 	border-radius: var(--frost-control-radius);
-}
-@supports (backdrop-filter: blur(1px)) {
-	:root.native-frost
-		#root
-		:is(
-			.settings-container,
-			.clipboard-shell,
-			.command-shell,
-			.launcher-shell,
-			.context-menu,
-			.launcher-app-menu,
-			.undo-toast
-		) {
-		background: rgb(from var(--frost-solid) r g b / var(--frost-alpha, 0.83));
-		backdrop-filter: blur(var(--frost-blur)) saturate(135%);
-	}
 }
 @media (prefers-reduced-transparency: reduce) {
 	#root
@@ -137,23 +118,8 @@
 }
 
 #root :is(.settings-container, .clipboard-shell, .command-shell, .launcher-shell) {
-	border-radius: var(--ui-radius-panel, 23px);
+	border-radius: var(--ui-radius-panel, 28px);
 }
-/* Native acrylic fills the whole window, whose corner Windows caps at 8px. A
-   rounder panel would leave the material showing as a second corner. */
-:root.native-frost
-	#root
-	:is(.settings-container, .clipboard-shell, .command-shell, .launcher-shell) {
-	border-radius: 8px;
-}
-
-:root:is(.theme-custom, .theme-adaptive) {
-	--frost-accent: color-mix(in srgb, var(--bloom-accent, #007aff) 20%, white);
-}
-:root.light-mode:is(.theme-custom, .theme-adaptive) {
-	--frost-accent: color-mix(in srgb, var(--bloom-accent, #007aff) 55%, #11263b);
-}
-
 #root
 	:is(
 		.bloom,
@@ -165,15 +131,6 @@
 		.clipboard-shell
 	) {
 	font-family: var(--frost-font);
-}
-:root:not(.native-frost) #root :is(.edge-surface, .dock-joined) {
-	--surface-bg: var(--frost-solid);
-}
-:root:is(.theme-custom, .theme-adaptive) {
-	--frost-solid: color-mix(in srgb, rgb(from var(--bloom-bg, #111823) r g b / 1) 12%, #111823);
-}
-:root.light-mode:is(.theme-custom, .theme-adaptive) {
-	--frost-solid: color-mix(in srgb, rgb(from var(--bloom-bg, #f8fbff) r g b / 1) 12%, #f8fbff);
 }
 @media (prefers-reduced-transparency: reduce) {
 	#root :is(.edge-surface, .dock-joined) {
