@@ -632,7 +632,6 @@ const compositionKeys = (target: EventTarget, name: string) => {
 					mixerExpanded={expanded}
 					onMixerExpandedChange={setExpanded}
 					onRight={false}
-					wheelStep={2}
 				/>
 				<BrightnessNotch
 					brightness={brightness}
@@ -656,7 +655,6 @@ const compositionKeys = (target: EventTarget, name: string) => {
 					}}
 					onMuteToggle={() => {}}
 					draggingRef={dragging}
-					wheelStep={2}
 				/>
 			</>
 		);
@@ -677,10 +675,10 @@ const compositionKeys = (target: EventTarget, name: string) => {
 	);
 	key(volume, "ArrowUp");
 	await tick();
-	check(volumeChanges.at(-1) === 0.52, "Volume keyboard uses existing configured 2 percent step");
+	check(volumeChanges.at(-1) === 0.52, "a single Volume arrow moves 2 percent above 30");
 	key(volume, "ArrowDown", { repeat: true });
 	await tick();
-	check(volumeChanges.at(-1) === 0.5, "Volume repeated arrows stay reversible");
+	check(volumeChanges.at(-1) === 0.51, "turning back on Volume goes one by one");
 	key(volume, "ArrowUp", { ctrlKey: true });
 	key(volume, "ArrowUp", { isComposing: true });
 	check(volumeChanges.length === 2, "HUD preserves modifier/text composition input");
@@ -689,8 +687,8 @@ const compositionKeys = (target: EventTarget, name: string) => {
 	key(brightness, "ArrowDown", { shiftKey: true });
 	await tick();
 	check(
-		brightnessChanges.join(",") === "55,54",
-		"Brightness keyboard reuses existing 5 and Shift 1 percent steps"
+		brightnessChanges.join(",") === "52,51",
+		"Brightness arrows follow the same steps, Shift always 1"
 	);
 	key(brightness, "End");
 	await tick();
@@ -699,7 +697,7 @@ const compositionKeys = (target: EventTarget, name: string) => {
 	check(brightnessChanges.at(-1) === 100, "Brightness stays within original bounds");
 	key(app, "ArrowDown");
 	await tick();
-	check(appChanges.at(-1) === 0.48, "App volume keyboard uses the same configured volume step");
+	check(appChanges.at(-1) === 0.48, "App volume arrows follow the same steps");
 	const mixerButton = document.querySelector<HTMLButtonElement>('[title="App volume mixer"]')!;
 	mixerButton.click();
 	await tick();

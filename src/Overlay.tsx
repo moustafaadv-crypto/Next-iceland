@@ -1,3 +1,4 @@
+import { createStepper } from "./dynamicStep";
 import {
 	StrictMode,
 	useState,
@@ -13,7 +14,7 @@ import { listen, emit } from "@tauri-apps/api/event";
 import { invoke } from "@tauri-apps/api/core";
 import { settingHandler, settingState, useSettingsSync } from "./hooks/useSettingsSync";
 import { useTrailingThrottle } from "./hooks/useTrailingThrottle";
-import { isActionKey, sliderKeyValue } from "./keyboardInput";
+import { isActionKey } from "./keyboardInput";
 import { getVersion } from "@tauri-apps/api/app";
 import { reloadIfMirrorWasStale } from "./hooks/settingsMirror";
 import { GLOBAL_RADIUS_KEY, readRadius } from "./radiusSettings";
@@ -78,20 +79,19 @@ function MixerTile({
 	onVolumeChange,
 	onMuteToggle,
 	draggingRef,
-	wheelStep,
 	onInteractionChange
 }: {
 	session: AudioSession;
 	onVolumeChange: (pid: number, volume: number) => void;
 	onMuteToggle: (pid: number) => void;
 	draggingRef: { current: number | null };
-	wheelStep: number;
 	onInteractionChange?: (active: boolean) => void;
 }) {
 	const [icon, setIcon] = useState<string | null>(null);
 	const [showPercentage, setShowPercentage] = useState(false);
 	const barRef = useRef<HTMLDivElement>(null);
 	const keyboardVolumeRef = useRef(session.volume);
+	const [stepper] = useState(() => createStepper({ gentleRise: true }));
 	keyboardVolumeRef.current = session.volume;
 	const percentageTimeoutRef = useRef<any>(null);
 	const lastPercentageRef = useRef<number | null>(null);
@@ -163,9 +163,16 @@ function MixerTile({
 				aria-valuemax={100}
 				aria-valuenow={percentage}
 				onKeyDown={(event) => {
-					const next = sliderKeyValue(event, Math.round(keyboardVolumeRef.current * 100), wheelStep, 0, 100);
+					const next = stepper.key(Math.round(keyboardVolumeRef.current * 100), event);
 					if (next === null) return;
 					event.preventDefault(); event.stopPropagation();
+					keyboardVolumeRef.current = next / 100;
+					onVolumeChange(session.pid, next / 100);
+				}}
+				onWheel={(event) => {
+					event.stopPropagation();
+					const next = stepper.wheel(Math.round(keyboardVolumeRef.current * 100), event);
+					if (next === null) return;
 					keyboardVolumeRef.current = next / 100;
 					onVolumeChange(session.pid, next / 100);
 				}}
@@ -232,7 +239,6 @@ function VolumeNotch({
 	mixerExpanded,
 	onMixerExpandedChange,
 	onRight,
-	wheelStep,
 	onInteractionChange
 }: {
 	volume: number;
@@ -241,40 +247,20 @@ function VolumeNotch({
 	mixerExpanded: boolean;
 	onMixerExpandedChange: (expanded: boolean) => void;
 	onRight: boolean;
-	wheelStep: number;
 	onInteractionChange?: (active: boolean) => void;
 }) {
 	const percentage = Math.round(volume * 100);
 	const wheelVolumeRef = useRef(volume);
-	const wheelRemainderRef = useRef(0);
+	const [stepper] = useState(() => createStepper({ gentleRise: true }));
 	wheelVolumeRef.current = volume;
 	const handleWheel = (event: React.WheelEvent) => {
 		if ((event.target as HTMLElement).closest(".volume-mixer-panel")) return;
 		event.preventDefault();
 		event.stopPropagation();
-		const delta =
-			event.deltaMode === 0
-				? event.deltaY
-				: event.deltaMode === 1
-					? event.deltaY * 40
-					: event.deltaY * 120;
-		let ticks: number;
-		if (Math.abs(delta) >= 80) {
-			ticks = Math.round(delta / 120);
-			wheelRemainderRef.current = 0;
-		} else {
-			wheelRemainderRef.current += delta;
-			ticks = Math.trunc(wheelRemainderRef.current / 100);
-			wheelRemainderRef.current -= ticks * 100;
-		}
-		if (ticks === 0) return;
-		const nextPercent = Math.max(
-			0,
-			Math.min(100, Math.round(wheelVolumeRef.current * 100) - ticks * wheelStep)
-		);
-		const next = nextPercent / 100;
-		wheelVolumeRef.current = next;
-		onVolumeChange(next);
+		const percent = stepper.wheel(Math.round(wheelVolumeRef.current * 100), event);
+		if (percent === null) return;
+		wheelVolumeRef.current = percent / 100;
+		onVolumeChange(percent / 100);
 	};
 	const barRef = useRef<HTMLDivElement>(null);
 	const shellRef = useRef<HTMLDivElement>(null);
@@ -520,7 +506,7 @@ function VolumeNotch({
 						aria-valuemax={100}
 						aria-valuenow={isMuted ? 0 : percentage}
 						onKeyDown={(event) => {
-							const next = sliderKeyValue(event, Math.round(wheelVolumeRef.current * 100), wheelStep, 0, 100);
+							const next = stepper.key(Math.round(wheelVolumeRef.current * 100), event);
 							if (next === null) return;
 							event.preventDefault(); event.stopPropagation();
 							wheelVolumeRef.current = next / 100;
@@ -594,7 +580,6 @@ function VolumeNotch({
 											onMuteToggle={handleAppMuteToggle}
 											draggingRef={draggingRef}
 											onInteractionChange={onInteractionChange}
-											wheelStep={wheelStep}
 										/>
 									))
 								)}
@@ -640,7 +625,7 @@ function BrightnessNotch({
 }) {
 	const barRef = useRef<HTMLDivElement>(null);
 	const wheelBrightnessRef = useRef(brightness);
-	const wheelRemainderRef = useRef(0);
+	const [stepper] = useState(() => createStepper({ floor: 5 }));
 	const [showPercentage, setShowPercentage] = useState(false);
 	useEffect(() => {
 		setShowPercentage(true);
@@ -651,12 +636,8 @@ function BrightnessNotch({
 	const handleWheel = (event: React.WheelEvent) => {
 		event.preventDefault();
 		event.stopPropagation();
-		wheelRemainderRef.current += event.deltaMode === 0 ? event.deltaY : event.deltaY * 60;
-		const ticks = Math.trunc(wheelRemainderRef.current / 60);
-		if (ticks === 0) return;
-		wheelRemainderRef.current -= ticks * 60;
-		const step = event.shiftKey ? 1 : 5;
-		const next = Math.max(0, Math.min(100, wheelBrightnessRef.current - ticks * step));
+		const next = stepper.wheel(Math.round(wheelBrightnessRef.current), event);
+		if (next === null) return;
 		wheelBrightnessRef.current = next;
 		onBrightnessChange(next);
 	};
@@ -723,7 +704,7 @@ function BrightnessNotch({
 						aria-valuemax={100}
 						aria-valuenow={Math.round(brightness)}
 						onKeyDown={(event) => {
-							const next = sliderKeyValue(event, wheelBrightnessRef.current, event.shiftKey ? 1 : 5, 0, 100);
+							const next = stepper.key(Math.round(wheelBrightnessRef.current), event);
 							if (next === null) return;
 							event.preventDefault(); event.stopPropagation();
 							wheelBrightnessRef.current = next;
@@ -797,11 +778,8 @@ function OverlayApp() {
 	const [overlayEdgeDelay, setOverlayEdgeDelay] = useState(() =>
 		Number(localStorage.getItem("bloom-overlay-edge-delay") ?? 0)
 	);
-	const [volumeWheelStep, setVolumeWheelStep] = useState(() =>
-		Number(localStorage.getItem("bloom-volume-wheel-step") ?? 2)
-	);
 	const [volumeOnRight, setVolumeOnRight] = useState(
-		() => localStorage.getItem("bloom-volume-side") === "right"
+		() => localStorage.getItem("bloom-volume-side") !== "left"
 	);
 	const [volumeRadius, setVolumeRadius] = useState(() =>
 		readRadius(
@@ -934,7 +912,7 @@ function OverlayApp() {
 				if (settings && settings["bloom-volume-overlay-enabled"] !== undefined) {
 					setVolumeOverlayEnabled(settings["bloom-volume-overlay-enabled"] === "true");
 				}
-				setVolumeOnRight(settings?.["bloom-volume-side"] === "right");
+				setVolumeOnRight(settings?.["bloom-volume-side"] !== "left");
 				if (settings?.["bloom-overlay-displays"] !== undefined)
 					setOverlayDisplays(String(settings["bloom-overlay-displays"]));
 				setVolumeRadius(
@@ -954,7 +932,6 @@ function OverlayApp() {
 					)
 				);
 				setOverlayEdgeDelay(Number(settings?.["bloom-overlay-edge-delay"] ?? 0));
-				setVolumeWheelStep(Number(settings?.["bloom-volume-wheel-step"] ?? 2));
 			})
 			.catch(console.error);
 	}, []);
@@ -1160,14 +1137,13 @@ function OverlayApp() {
 	useSettingsSync({
 		"bloom-overlay-displays": settingState(setOverlayDisplays, "primary"),
 		"bloom-overlay-edge-delay": settingState(setOverlayEdgeDelay, 0),
-		"bloom-volume-wheel-step": settingState(setVolumeWheelStep, 2),
 		"bloom-volume-overlay-enabled": settingState(setVolumeOverlayEnabled, true),
 		"bloom-volume-edge-enabled": settingState(setVolumeEdgeEnabled, true),
 		"bloom-brightness-overlay-enabled": settingState(setBrightnessOverlayEnabled, true),
 		"bloom-brightness-edge-enabled": settingState(setBrightnessEdgeEnabled, true),
 		"bloom-volume-side": settingHandler(
-			(value: unknown) => setVolumeOnRight(value === "right"),
-			() => setVolumeOnRight(false)
+			(value: unknown) => setVolumeOnRight(value !== "left"),
+			() => setVolumeOnRight(true)
 		),
 		[GLOBAL_RADIUS_KEY]: settingHandler(
 			(value: unknown) => {
@@ -1441,7 +1417,6 @@ function OverlayApp() {
 								mixerExpanded={mixerExpanded}
 								onMixerExpandedChange={handleMixerExpandedChange}
 								onRight={volumeOnRight}
-								wheelStep={volumeWheelStep}
 								key="volume-island"
 							/>
 						)}

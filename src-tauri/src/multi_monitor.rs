@@ -304,7 +304,7 @@ fn update_other_display_cursor(
         .unwrap_or_else(|error| error.into_inner())
         .clone();
     let volume_on_right =
-        crate::utils::get_setting_str(app, "bloom-volume-side").as_deref() == Some("right");
+        crate::utils::get_setting_str(app, "bloom-volume-side").as_deref() != Some("left");
     for (index, (x, y, width, height)) in bounds {
         let top = notch_edge_hover(app, index, cursor, (x, y, width, height), now);
         let dock_window = app.get_webview_window(&label("dock", index));
@@ -452,7 +452,7 @@ fn update_other_display_cursor(
 
 fn update_overlay_cursor(app: &AppHandle, cursor: windows::Win32::Foundation::POINT, now: i64) {
     let volume_on_right =
-        crate::utils::get_setting_str(app, "bloom-volume-side").as_deref() == Some("right");
+        crate::utils::get_setting_str(app, "bloom-volume-side").as_deref() != Some("left");
     let bounds = *SECONDARY_BOUNDS
         .lock()
         .unwrap_or_else(|error| error.into_inner());

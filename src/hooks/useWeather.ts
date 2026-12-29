@@ -1,3 +1,4 @@
+import { homeCity } from "../homeCity";
 import { useState, useEffect, useRef, useCallback, type ComponentType } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
@@ -47,8 +48,6 @@ const WMO_CODES: Record<number, string> = {
 	99: "Stormy"
 };
 
-const DELHI_LAT = 28.6139;
-const DELHI_LON = 77.209;
 const REFRESH_INTERVAL_MS = 30 * 60 * 1000; // 30 minutes
 
 interface WeatherState {
@@ -178,52 +177,16 @@ async function resolveLocation(): Promise<ResolvedLocation> {
 			};
 		}
 	} catch {
-		// continue to IP geolocation
+		// continue to the time zone
 	}
 
-	// 2. Try IP-based geolocation
-	try {
-		const res = await fetch("https://ipapi.co/json/");
-		if (res.ok) {
-			const data = await res.json();
-			const lat = Number(data.latitude ?? data.lat);
-			const lon = Number(data.longitude ?? data.lon);
-			if (
-				Number.isFinite(lat) &&
-				Math.abs(lat) <= 90 &&
-				Number.isFinite(lon) &&
-				Math.abs(lon) <= 180
-			) {
-				return { lat, lon, city: data.city || undefined };
-			}
-		}
-	} catch {
-		// try fallback
-	}
-
-	// 3. Fallback IP geolocation over HTTPS.
-	try {
-		const res = await fetch("https://ipwho.is/");
-		if (res.ok) {
-			const data = await res.json();
-			const lat = Number(data.latitude);
-			const lon = Number(data.longitude);
-			if (
-				data.success &&
-				Number.isFinite(lat) &&
-				Math.abs(lat) <= 90 &&
-				Number.isFinite(lon) &&
-				Math.abs(lon) <= 180
-			) {
-				return { lat, lon, city: data.city || undefined };
-			}
-		}
-	} catch {
-		// fall through to default
-	}
-
-	// 4. Default to Delhi
-	return { lat: DELHI_LAT, lon: DELHI_LON, city: "Delhi" };
+	// 2. Until a city is chosen, the one of the Windows time zone.
+	const zone = Intl.DateTimeFormat().resolvedOptions().timeZone || "";
+	return homeCity(zone, (name) =>
+		fetch(
+			`https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(name)}&count=5&language=en&format=json`
+		).then((reply) => reply.json())
+	);
 }
 
 async function persistWeather(temp: number | null, condition: string): Promise<void> {
@@ -277,7 +240,7 @@ export function useWeather(enabled: boolean) {
 				setWeatherIcon(() => result.weatherIcon);
 				persistWeather(result.temperature, result.weatherCondition);
 
-				// Update city name if resolved from IP geolocation
+				// Name the city the time zone gave
 				if (location.city) {
 					setCityName(location.city);
 					localStorage.setItem("bloom-weather-city", location.city);

@@ -93,6 +93,10 @@ impl Coordinator {
                     || self.current(generation, Phase::Creating))
                     && self.model.lock().is_ok_and(|model| model.view == view)
                 {
+                    // Before the renderer can draw clipboard contents.
+                    if view == CommandView::Clipboard {
+                        limit_capture(&self.app, view);
+                    }
                     let _ = self.app.emit_to(
                         LABEL,
                         "command-view-changed",
@@ -323,6 +327,29 @@ pub struct ShutdownGuard;
 impl Drop for ShutdownGuard {
     fn drop(&mut self) {
         shutdown();
+    }
+}
+
+/// Leaves the shared window out of screen sharing and screenshots while it
+/// shows Clipboard. Windows does the hiding; the person at the PC still sees it.
+#[cfg(target_os = "windows")]
+pub fn limit_capture(app: &AppHandle, view: CommandView) {
+    use tauri::Manager;
+    use windows::Win32::UI::WindowsAndMessaging::{
+        SetWindowDisplayAffinity, WDA_EXCLUDEFROMCAPTURE, WDA_NONE,
+    };
+    let hide = view == CommandView::Clipboard
+        && crate::utils::get_setting_str(app, "bloom-clipboard-hide-in-capture").as_deref()
+            != Some("false");
+    let Some(window) = app.get_webview_window(LABEL) else {
+        return;
+    };
+    let Ok(hwnd) = window.hwnd() else {
+        return;
+    };
+    let affinity = if hide { WDA_EXCLUDEFROMCAPTURE } else { WDA_NONE };
+    if unsafe { SetWindowDisplayAffinity(hwnd, affinity) }.is_err() {
+        crate::diagnostics::record("clipboard_capture", &format!("hide={hide} result=failed"));
     }
 }
 

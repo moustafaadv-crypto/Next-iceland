@@ -56,3 +56,17 @@ export function batteryTooltip(
 	}
 	return lines.join("\n");
 }
+
+/** Time to act, at any level: a render empties a battery much faster than text. */
+export const LOW_BATTERY_SECONDS = 20 * 60;
+
+/**
+ * Whether to warn now. Windows' estimate decides when there is one; it swings
+ * for a while after unplugging, so a nearly full battery is never called low.
+ * Without an estimate, and always at 5%, the level decides.
+ */
+export function batteryIsLow(level: number, seconds: number | null, threshold: number): boolean {
+	if (level <= 5) return true;
+	if (seconds === null || seconds <= 0) return level <= threshold;
+	return seconds <= LOW_BATTERY_SECONDS && level <= 50;
+}

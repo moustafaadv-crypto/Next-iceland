@@ -5,7 +5,12 @@ import { invoke } from "@tauri-apps/api/core";
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 import { getVersion } from "@tauri-apps/api/app";
 import type { UpdateCheckResult } from "./updater";
-import { batteryTooltip, type BatteryDetails } from "./batteryTooltip";
+import {
+	batteryIsLow,
+	batteryTooltip,
+	formatDuration,
+	type BatteryDetails
+} from "./batteryTooltip";
 import { observeBattery, type BrowserBattery } from "./batteryState";
 import { isActionKey, isComposing } from "./keyboardInput";
 import { createRegionSender, measureElements, notchPillBox, type RegionRect } from "./windowRegion";
@@ -760,13 +765,14 @@ function App() {
 		prevChargingRef.current = isCharging;
 	}, [batteryMeasured, isCharging, isReady, notchMode, triggerEventPeek]);
 
+	const batterySecondsLeft = batteryDetails?.seconds_left ?? null;
 	useEffect(() => {
-		// Trigger pulse when dropping below threshold while discharging
+		// Warn once while discharging: by time left, or by level without it
 		if (
 			isReady &&
 			batteryMeasured &&
 			batteryLevel !== null &&
-			batteryLevel <= lowBatteryThreshold &&
+			batteryIsLow(batteryLevel, batterySecondsLeft, lowBatteryThreshold) &&
 			!isCharging &&
 			!lowBatteryPulseShownRef.current
 		) {
@@ -780,13 +786,17 @@ function App() {
 		if (
 			batteryMeasured &&
 			batteryLevel !== null &&
-			(isCharging || batteryLevel > lowBatteryThreshold)
+			(isCharging ||
+				(!batteryIsLow(batteryLevel, batterySecondsLeft, lowBatteryThreshold) &&
+					// The estimate moves around; do not warn again for a small change.
+					(batterySecondsLeft === null || batterySecondsLeft > 40 * 60)))
 		) {
 			lowBatteryPulseShownRef.current = false;
 		}
 	}, [
 		batteryMeasured,
 		batteryLevel,
+		batterySecondsLeft,
 		isCharging,
 		lowBatteryThreshold,
 		isReady,
@@ -4007,7 +4017,10 @@ function App() {
 																		: isCharging
 																			? "Charging"
 																			: "On Battery"}{" "}
-																	• {batteryLevel}%
+																	•{" "}
+																	{showLowBatteryPulse && batterySecondsLeft
+																		? `${formatDuration(batterySecondsLeft)} left`
+																		: `${batteryLevel}%`}
 																</span>
 															</motion.div>
 														)

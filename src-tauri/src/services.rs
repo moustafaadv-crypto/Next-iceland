@@ -3426,7 +3426,7 @@ fn process_mouse_position(app_handle: &AppHandle, cursor: windows::Win32::Founda
         let fg_fs = CURRENT_FOREGROUND_FULLSCREEN.load(Ordering::Relaxed);
         let volume_on_right = crate::utils::get_setting_str(app_handle, "bloom-volume-side")
             .as_deref()
-            == Some("right");
+            != Some("left");
 
         // --- Dock Interaction ---
         update_dock_interaction(app_handle, cursor, now, fg_fs);
