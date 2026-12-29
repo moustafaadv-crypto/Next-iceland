@@ -2,7 +2,6 @@ import fs from "node:fs";
 import { createHash } from "node:crypto";
 import path from "node:path";
 import { transform } from "@svgr/core";
-import ts from "typescript";
 const root = process.cwd(),
 	base = path.resolve(process.env.BLOOM_SETTINGS_REVIEW_DIR || "logs/settings-v23"),
 	out = path.join(base, "preview");
@@ -58,25 +57,6 @@ const result = await Bun.build({
 					sourceHashes[rel.replaceAll("\\", "/")] = createHash("sha256").update(s).digest("hex");
 					if (a.path.endsWith(".css"))
 						return { contents: s.replace(/^@import url\(.*\);/gm, ""), loader: "css" };
-					// Freeze entrance animation only in source-backed screenshots, not production.
-					if (/(FeaturePreview|PreviewDock|PreviewMediaPlayer)\.tsx$/.test(a.path)) {
-						const file = ts.createSourceFile(
-								a.path,
-								s,
-								ts.ScriptTarget.Latest,
-								true,
-								ts.ScriptKind.TSX
-							),
-							edits = [];
-						const visit = (n) => {
-							if (ts.isJsxAttribute(n) && n.name.text === "initial" && n.initializer)
-								edits.push([n.initializer.getStart(file), n.initializer.end]);
-							ts.forEachChild(n, visit);
-						};
-						visit(file);
-						for (const [start, end] of edits.sort((a, b) => b[0] - a[0]))
-							s = s.slice(0, start) + "{false}" + s.slice(end);
-					}
 					// Actual source components and hooks; only public asset URL bases change in the copy.
 					s = s.replace(
 						/(["'])\/(bloom(?:-colorful|-golden|-biscuit)?\.png|windows-11\.png)\1/g,
@@ -97,9 +77,10 @@ for (const name of [
 	"windows-11.png"
 ])
 	if (fs.existsSync("public/" + name)) fs.copyFileSync("public/" + name, path.join(out, name));
+fs.copyFileSync("src/settings/loading.css", path.join(out, "loading.css"));
 fs.writeFileSync(
 	path.join(out, "source.html"),
-	`<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'self' file: data:; connect-src 'none'; script-src 'self' file:; style-src 'self' file: 'unsafe-inline'; object-src 'none'"><title>Actual Settings · synthetic source reference</title><link rel="stylesheet" href="source.css"></head><body><div id="root"></div><script src="source.js"></script></body></html>`
+	`<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'self' file: data:; connect-src 'none'; script-src 'self' file:; style-src 'self' file: 'unsafe-inline'; object-src 'none'"><title>Actual Settings · synthetic source reference</title><link rel="stylesheet" href="loading.css"><link rel="stylesheet" href="source.css"></head><body><div id="root"></div><script src="source.js"></script></body></html>`
 );
 // The review HTML uses stable names even though the fixture entry has a descriptive filename.
 for (const ext of ["js", "css"])
@@ -107,10 +88,6 @@ for (const ext of ["js", "css"])
 		path.join(out, path.parse(entry).name + "." + ext),
 		path.join(out, "source." + ext)
 	);
-fs.appendFileSync(
-	path.join(out, "source.css"),
-	"\n.settings-container .sidebar-tab.fixture-hover{background:var(--bloom-border);color:var(--text-color)}"
-);
 console.log("Actual Settings fixture built in " + out);
 fs.writeFileSync(
 	path.join(out, "source-manifest.json"),
@@ -121,7 +98,6 @@ fs.writeFileSync(
 			snapshotOverrides: !!sourceBase,
 			sourceHashes,
 			fixtureOnlyChanges: [
-				"Preview entrance initial=false",
 				"Remote font imports omitted",
 				"Asset URLs relative",
 				"IPC/storage/fetch mocked"

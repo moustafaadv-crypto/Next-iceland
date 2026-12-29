@@ -62,15 +62,21 @@ const result = await Bun.build({
 						text = "const fixtureNoEffect=(..._args:any[])=>{};\n" + text;
 					}
 					if (source === path.join(root, "src/App.tsx")) {
+						const units = "const units = useUnits();";
+						if (!text.includes(units)) throw Error("App fixture anchor changed");
+						text = text.replace(
+							units,
+							"const [units, setUnits] = useState({clock24h:false,firstDay:0,fahrenheit:false}); (window as any).__setUnits = setUnits;"
+						);
 						text = text.replace(
 							"const screenRadius = radii.screen;",
 							`
        (window as any).__notchState=(v:any)=>{
         setWindowLabel(v.label||'main');setIsReady(v.ready!==false);setIsExpanded(v.expanded!==false);setIsImpacted(true);
         setNotchMode(v.hidden?'peek':'fixed');setInteractionState('none');setIsHovered(false);setIsNotchHovered(false);setIsEdgeHovered(false);
-        setBloomMode(v.mode||'status');setIsOpen(!!v.open);setScale(v.scale||1);setTimeFormat24h(!!v.clock24);
-        setNotchWidths({resting:v.width||1,music:1,device:1});setKeyboardIndicator(!!v.keyboard);
-        setBatteryPresent(false);setNotchBluetoothIndicator(false);
+        setBloomMode(v.mode||'status');setIsOpen(!!v.open);setScale(v.scale||1);(window as any).__setUnits({clock24h:!!v.clock24,firstDay:0,fahrenheit:false});
+        setNotchWidths({resting:v.width||1,music:1,device:1});setBarItems({weather:"off",keyboard:v.keyboard?"always":"off",battery:"always",percent:"off",bluetooth:"off"});
+        setBatteryPresent(false);
         setMediaInfo({title:'Synthetic',artist:'QA',has_media:!!v.music,is_playing:!!v.music});
        };
        (window as any).__notchReport=()=>{reportNotchRect.current();return naturalActivation.current();};

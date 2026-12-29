@@ -295,23 +295,6 @@
 	opacity: var(--ui-disabled-opacity);
 }
 
-/* Retained native toggle markup is a compatibility consumer of the same states. */
-#root .toggle-switch .slider {
-	background: var(--ui-group);
-	border-color: var(--ui-helper);
-}
-#root .toggle-switch .slider::before {
-	background: var(--ui-text);
-	box-shadow: var(--ui-shadow);
-}
-#root .toggle-switch input:checked + .slider {
-	background: var(--ui-success);
-	border-color: var(--ui-success);
-}
-#root .toggle-switch input:checked + .slider::before {
-	background: var(--ui-surface);
-	border-color: var(--ui-surface);
-}
 #root .toggle-switch:has(input:disabled) {
 	opacity: var(--ui-disabled-opacity);
 	cursor: not-allowed;

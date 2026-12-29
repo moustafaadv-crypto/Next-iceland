@@ -1,31 +1,21 @@
 import { useEffect, useRef, useState } from "react";
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
+import { calendarOffset } from "../calendarMonth";
 import { isActionKey, isComposing } from "../keyboardInput";
 import { Check, ChevronLeft, ChevronRight } from "lucide-react";
 
-export function calendarOffset(month: Date, mondayFirst = false): number {
-	return (month.getDay() + (mondayFirst ? 6 : 0)) % 7;
-}
-
-export function calendarRows(month: Date, mondayFirst = false): number {
-	return Math.ceil(
-		(calendarOffset(month, mondayFirst) +
-			new Date(month.getFullYear(), month.getMonth() + 1, 0).getDate()) /
-			7
-	);
-}
-
+const DAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 const monthNames = Array.from({ length: 12 }, (_, month) =>
 	new Date(2024, month, 1).toLocaleString("default", { month: "long" })
 );
 
 export function Calendar({
 	month,
-	mondayFirst = false,
+	firstDay = 0,
 	onMonthChange
 }: {
 	month: Date;
-	mondayFirst?: boolean;
+	firstDay?: number;
 	onMonthChange: (month: Date) => void;
 }) {
 	const [today, setToday] = useState(() => new Date());
@@ -184,15 +174,12 @@ export function Calendar({
 				className="calendar-grid"
 				aria-label={month.toLocaleDateString("default", { month: "long", year: "numeric" })}
 			>
-				{(mondayFirst
-					? ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
-					: ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"]
-				).map((day) => (
+				{Array.from({ length: 7 }, (_, at) => DAYS[(firstDay + at) % 7]).map((day) => (
 					<div key={day} className="day-name">
 						{day}
 					</div>
 				))}
-				{Array.from({ length: calendarOffset(month, mondayFirst) }, (_, index) => (
+				{Array.from({ length: calendarOffset(month, firstDay) }, (_, index) => (
 					<div key={`empty-${index}`} aria-hidden="true" />
 				))}
 				{Array.from({ length: totalDays }, (_, index) => {

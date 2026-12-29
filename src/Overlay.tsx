@@ -18,7 +18,8 @@ import { isActionKey } from "./keyboardInput";
 import { getVersion } from "@tauri-apps/api/app";
 import { reloadIfMirrorWasStale } from "./hooks/settingsMirror";
 import { GLOBAL_RADIUS_KEY, readRadius } from "./radiusSettings";
-import { selectedDisplay } from "./settings/DisplaySelector";
+import { selectedDisplay } from "./displays";
+import { EDGE_DELAYS, REVEAL_EVENT, type Surface } from "./surfaceEvents";
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 import { MixerIcon, SpeakerIcon } from "./icons";
 import "./Overlay.css";
@@ -165,7 +166,8 @@ function MixerTile({
 				onKeyDown={(event) => {
 					const next = stepper.key(Math.round(keyboardVolumeRef.current * 100), event);
 					if (next === null) return;
-					event.preventDefault(); event.stopPropagation();
+					event.preventDefault();
+					event.stopPropagation();
 					keyboardVolumeRef.current = next / 100;
 					onVolumeChange(session.pid, next / 100);
 				}}
@@ -450,7 +452,8 @@ function VolumeNotch({
 			onWheel={handleWheel}
 			onKeyDown={(event) => {
 				if (mixerExpanded && isActionKey(event, "Escape")) {
-					event.preventDefault(); event.stopPropagation();
+					event.preventDefault();
+					event.stopPropagation();
 					onMixerExpandedChange(false);
 					barRef.current?.focus({ preventScroll: true });
 				}
@@ -508,7 +511,8 @@ function VolumeNotch({
 						onKeyDown={(event) => {
 							const next = stepper.key(Math.round(wheelVolumeRef.current * 100), event);
 							if (next === null) return;
-							event.preventDefault(); event.stopPropagation();
+							event.preventDefault();
+							event.stopPropagation();
 							wheelVolumeRef.current = next / 100;
 							onVolumeChange(next / 100);
 						}}
@@ -706,7 +710,8 @@ function BrightnessNotch({
 						onKeyDown={(event) => {
 							const next = stepper.key(Math.round(wheelBrightnessRef.current), event);
 							if (next === null) return;
-							event.preventDefault(); event.stopPropagation();
+							event.preventDefault();
+							event.stopPropagation();
 							wheelBrightnessRef.current = next;
 							onBrightnessChange(next);
 						}}
@@ -776,7 +781,7 @@ function OverlayApp() {
 		() => localStorage.getItem("bloom-brightness-edge-enabled") !== "false"
 	);
 	const [overlayEdgeDelay, setOverlayEdgeDelay] = useState(() =>
-		Number(localStorage.getItem("bloom-overlay-edge-delay") ?? 0)
+		Number(localStorage.getItem("bloom-overlay-edge-delay") ?? EDGE_DELAYS.Short)
 	);
 	const [volumeOnRight, setVolumeOnRight] = useState(
 		() => localStorage.getItem("bloom-volume-side") !== "left"
@@ -879,12 +884,16 @@ function OverlayApp() {
 				cancelHide();
 				cancelPendingEdge();
 			} else if (mounted.current) {
-                const kind = modeRef.current;
-                if (mixerExpandedRef.current && kind === "volume" &&
-                    !rawContact.current[kind] && !retainedContact.current[kind])
-                    showOnEdge(kind, false, overlayDisplayIndex > 0 ? 0 : 500);
-                else resetHideTimeout();
-            }
+				const kind = modeRef.current;
+				if (
+					mixerExpandedRef.current &&
+					kind === "volume" &&
+					!rawContact.current[kind] &&
+					!retainedContact.current[kind]
+				)
+					showOnEdge(kind, false, overlayDisplayIndex > 0 ? 0 : 500);
+				else resetHideTimeout();
+			}
 		},
 		[cancelHide, cancelPendingEdge, resetHideTimeout, showOnEdge, overlayDisplayIndex]
 	);
@@ -931,7 +940,7 @@ function OverlayApp() {
 							settings?.["bloom-notch-radius"]
 					)
 				);
-				setOverlayEdgeDelay(Number(settings?.["bloom-overlay-edge-delay"] ?? 0));
+				setOverlayEdgeDelay(Number(settings?.["bloom-overlay-edge-delay"] ?? EDGE_DELAYS.Short));
 			})
 			.catch(console.error);
 	}, []);
@@ -997,7 +1006,13 @@ function OverlayApp() {
 
 	// ── Event Listeners ──
 	useEffect(() => {
-		const preventContext = (e: MouseEvent) => e.preventDefault();
+		// A right click on a bar opens its setting.
+		const preventContext = (e: MouseEvent) => {
+			e.preventDefault();
+			const id = modeRef.current;
+			if (id === "volume" || id === "brightness")
+				invoke("open_setting", { id }).catch(console.error);
+		};
 		document.addEventListener("contextmenu", preventContext);
 
 		const contactPromise = listen<{
@@ -1014,7 +1029,7 @@ function OverlayApp() {
 					? volumeOverlayEnabled && volumeEdgeEnabled
 					: brightnessOverlayEnabled && brightnessEdgeEnabled);
 			rawContact.current[kind] = enabled && contact;
-                retainedContact.current[kind] = enabled && retained;
+			retainedContact.current[kind] = enabled && retained;
 			if (!enabled) {
 				if (pendingEdgeRef.current === kind) cancelPendingEdge();
 				return;
@@ -1025,6 +1040,14 @@ function OverlayApp() {
 				if (retained && modeRef.current === kind) cancelHide();
 				else showOnEdge(kind, false, overlayDisplayIndex > 0 ? 0 : 500);
 			}
+		});
+		// Settings shows a change on the bar itself for a moment.
+		const revealPromise = listen<Surface[]>(REVEAL_EVENT, ({ payload }) => {
+			if (splashActiveRef.current || !overlayActive || dragActive.current) return;
+			if (payload.includes("volume") && volumeOverlayEnabled) setMode("volume");
+			else if (payload.includes("brightness") && brightnessOverlayEnabled) setMode("brightness");
+			else return;
+			resetHideTimeout();
 		});
 		const volPromise = listen("volume-change", (event: any) => {
 			if (splashActiveRef.current || !overlayActive || !volumeOverlayEnabled) return;
@@ -1106,6 +1129,7 @@ function OverlayApp() {
 		);
 
 		return () => {
+			revealPromise.then((fn) => fn());
 			volPromise.then((fn) => fn());
 			volEdgePromise.then((fn) => fn());
 			brightPromise.then((fn) => fn());
@@ -1136,7 +1160,7 @@ function OverlayApp() {
 
 	useSettingsSync({
 		"bloom-overlay-displays": settingState(setOverlayDisplays, "primary"),
-		"bloom-overlay-edge-delay": settingState(setOverlayEdgeDelay, 0),
+		"bloom-overlay-edge-delay": settingState(setOverlayEdgeDelay, EDGE_DELAYS.Short),
 		"bloom-volume-overlay-enabled": settingState(setVolumeOverlayEnabled, true),
 		"bloom-volume-edge-enabled": settingState(setVolumeEdgeEnabled, true),
 		"bloom-brightness-overlay-enabled": settingState(setBrightnessOverlayEnabled, true),

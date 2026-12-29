@@ -27,7 +27,19 @@ import { allRadii, GLOBAL_RADIUS_KEY, loadLocalRadii } from "./radiusSettings";
 import { readNotchWidth } from "./notchWidths";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { writeText } from "@tauri-apps/plugin-clipboard-manager";
-import type { WidgetConfig } from "./components/StatusWidgetConfig";
+import { BAR_KEY, OLD_BAR_KEYS, isShown, readBarItems } from "./notchItems";
+import { useUnits } from "./hooks/useUnits";
+import {
+	EDGE_ASKED_KEY,
+	EDGE_DELAY_KEYS,
+	EDGE_DELAYS,
+	EDGE_EVENT,
+	REVEAL_EVENT,
+	REVEAL_MS,
+	TRY_EVENT,
+	type Surface,
+	type Trial
+} from "./surfaceEvents";
 import { EdgeSurface } from "./components/EdgeSurface";
 import { NotchClipboardAction } from "./components/NotchClipboardAction";
 import { ShelfCapsule, ShelfPanel, shelfHeight } from "./components/ShelfPanel";
@@ -75,15 +87,12 @@ import {
 	nextPage,
 	type NotchPage
 } from "./notchPages";
-import { Calendar, calendarRows } from "./components/Calendar";
+import { Calendar } from "./components/Calendar";
+import { calendarRows } from "./calendarMonth";
 import { useConnectedDevices } from "./hooks/useConnectedDevices";
 import { isWiredAudio, usbArtFor, usbDisplayName, type UsbIdentity } from "./devices/usbArtFor";
 import type { DeviceArtKey } from "./devices/art";
 import {
-	Cpu,
-	MemoryStick,
-	HardDrive,
-	ArrowUpDown,
 	Megaphone,
 	X,
 	ChevronRight,
@@ -442,27 +451,16 @@ function App() {
 		music: readCardScale(localStorage.getItem(cardScaleKey("music")))
 	}));
 	const [radii, setRadii] = useState(loadLocalRadii);
-	const [timeFormat24h, setTimeFormat24h] = useState(
-		() => localStorage.getItem("bloom-time-format-24h") === "true"
-	);
+	const units = useUnits();
 
 	const [batteryLevel, setBatteryLevel] = useState<number | null>(null);
 	const [isCharging, setIsCharging] = useState(false);
 	const [batteryPresent, setBatteryPresent] = useState<boolean | null>(null);
 	const batteryMeasured = batteryPresent === true && batteryLevel !== null;
 	const batteryRefreshRef = useRef<(() => Promise<void>) | null>(null);
-	const [notchBatteryIndicator, setNotchBatteryIndicator] = useState(
-		() => localStorage.getItem("bloom-notch-battery-indicator") !== "false"
-	);
-	const [notchBatteryPercentage, setNotchBatteryPercentage] = useState(
-		() => localStorage.getItem("bloom-notch-battery-percentage") === "true"
-	);
-	const [notchBluetoothIndicator, setNotchBluetoothIndicator] = useState(
-		() => localStorage.getItem("bloom-notch-bluetooth-indicator") !== "false"
-	);
-	const [keyboardIndicator, setKeyboardIndicator] = useState(
-		() => localStorage.getItem("bloom-keyboard-indicator") !== "false"
-	);
+	const [barItems, setBarItems] = useState(() => readBarItems((key) => localStorage.getItem(key)));
+	const barShows = (item: keyof typeof barItems) => isShown(barItems[item], isHovered);
+	const showKeyboard = barShows("keyboard");
 	const [keyboardLayouts, setKeyboardLayouts] = useState<
 		Array<{ id: string; label: string; active: boolean }>
 	>([]);
@@ -471,7 +469,7 @@ function App() {
 		if (!isOpen) setKeyboardMenuOpen(false);
 	}, [isOpen]);
 	useEffect(() => {
-		if (!keyboardIndicator) return;
+		if (!showKeyboard) return;
 		const refresh = () =>
 			void invoke<Array<{ id: string; label: string; active: boolean }>>("keyboard_layouts")
 				.then(setKeyboardLayouts)
@@ -479,7 +477,7 @@ function App() {
 		refresh();
 		const timer = window.setInterval(refresh, 750);
 		return () => window.clearInterval(timer);
-	}, [keyboardIndicator]);
+	}, [showKeyboard]);
 	// Fetched when the pointer reaches the battery widget, for its tooltip.
 	const [batteryDetails, setBatteryDetails] = useState<BatteryDetails | null>(null);
 	// The status widget whose tooltip is open, the side of the pill it hangs
@@ -512,6 +510,9 @@ function App() {
 	);
 	const [lowBatteryThreshold, setLowBatteryThreshold] = useState(() =>
 		parseInt(localStorage.getItem("bloom-low-battery-threshold") || "20")
+	);
+	const [batteryAlert, setBatteryAlert] = useState(
+		() => localStorage.getItem("bloom-battery-alert") || "time"
 	);
 	const prevChargingRef = useRef<boolean | null>(null);
 	const fullShownRef = useRef(false);
@@ -579,7 +580,9 @@ function App() {
 		showNotice
 	]);
 
-	const batterySecondsLeft = batteryDetails?.seconds_left ?? null;
+	// "At 20%" warns by the level alone, whatever Windows estimates.
+	const batterySecondsLeft =
+		batteryAlert === "level" ? null : (batteryDetails?.seconds_left ?? null);
 	useEffect(() => {
 		// Warn once while discharging: by time left, or by level without it
 		if (
@@ -588,6 +591,7 @@ function App() {
 			batteryLevel !== null &&
 			batteryIsLow(batteryLevel, batterySecondsLeft, lowBatteryThreshold) &&
 			!isCharging &&
+			batteryAlert !== "off" &&
 			!lowBatteryPulseShownRef.current
 		) {
 			showNotice({
@@ -625,6 +629,7 @@ function App() {
 		batteryLevel,
 		batterySecondsLeft,
 		isCharging,
+		batteryAlert,
 		lowBatteryThreshold,
 		isReady,
 		notchMode,
@@ -642,6 +647,48 @@ function App() {
 		batteryLevel !== null &&
 		!isCharging &&
 		batteryIsCritical(batteryLevel, batterySecondsLeft);
+
+	// Settings shows a change on the Notch itself, and tries what waits for an event.
+	useEffect(() => {
+		const reveal = listen<Surface[]>(REVEAL_EVENT, ({ payload }) => {
+			if (payload.includes("notch")) triggerEventPeek(REVEAL_MS);
+		});
+		const trial = listen<Trial>(TRY_EVENT, ({ payload }) => {
+			triggerEventPeek(4500);
+			if (payload === "timer") {
+				if (getCurrentWebviewWindow().label === "main") playChime();
+				showNotice({ id: "try", tone: "good", icon: "check", text: "Time’s up" }, 4000);
+			} else showNotice({ id: "try", tone: "danger", icon: "battery", text: "20 min left" }, 4000);
+		});
+		// Asked once: the Dock kept opening while the pointer only passed by.
+		const mistakes = listen(EDGE_EVENT, () => {
+			if (localStorage.getItem(EDGE_ASKED_KEY) !== null) return;
+			localStorage.setItem(EDGE_ASKED_KEY, "true");
+			const save = (key: string, value: string) =>
+				invoke("save_setting", { key, value }).catch(console.error);
+			void save(EDGE_ASKED_KEY, "true");
+			triggerEventPeek(9000);
+			showNotice(
+				{
+					id: "edge",
+					tone: "plain",
+					icon: "dock",
+					text: "Dock opens by mistake?",
+					action: {
+						label: "Make it wait",
+						run: () => {
+							dismissNotice("edge");
+							for (const key of EDGE_DELAY_KEYS) void save(key, String(EDGE_DELAYS.Long));
+						}
+					}
+				},
+				9000
+			);
+		});
+		return () => {
+			for (const stop of [reveal, trial, mistakes]) void stop.then((off) => off());
+		};
+	}, [triggerEventPeek, showNotice, dismissNotice]);
 
 	// The connection dropping, and coming back after it dropped.
 	useEffect(() => {
@@ -685,17 +732,6 @@ function App() {
 	const [calendarMonth, setCalendarMonth] = useState(() => {
 		const now = new Date();
 		return new Date(now.getFullYear(), now.getMonth(), 1);
-	});
-
-	// System metrics for status widgets
-	const [cpuUsage, setCpuUsage] = useState(0);
-	const [ramUsage, setRamUsage] = useState(0);
-	const [diskSpace, setDiskSpace] = useState(0);
-	const [netUpSpeed, setNetUpSpeed] = useState(0);
-	const [netDownSpeed, setNetDownSpeed] = useState(0);
-	const [statusWidgets, setStatusWidgets] = useState<WidgetConfig>({
-		left: ["weather"],
-		right: ["battery"]
 	});
 
 	const [windowLabel, setWindowLabel] = useState<string>("");
@@ -1028,12 +1064,6 @@ function App() {
 	}, [windowLabel]);
 
 	// Settings state
-	const [settingsWeatherEnabled, setSettingsWeatherEnabled] = useState(
-		() => localStorage.getItem("bloom-weather-enabled") !== "false"
-	);
-	const [calendarMondayFirst, setCalendarMondayFirst] = useState(
-		() => localStorage.getItem("bloom-calendar-monday-first") === "true"
-	);
 	const [settingsCalendarEnabled, setSettingsCalendarEnabled] = useState(
 		() => localStorage.getItem("bloom-calendar-enabled") !== "false"
 	);
@@ -1092,7 +1122,7 @@ function App() {
 		weatherIcon: WeatherIcon,
 		cityName,
 		tempUnit
-	} = useWeather(settingsWeatherEnabled);
+	} = useWeather(barItems.weather !== "off", units.fahrenheit);
 
 	useEffect(() => {
 		if (!windowLabel) return;
@@ -1110,9 +1140,7 @@ function App() {
 					return fallback;
 				};
 
-				setSettingsWeatherEnabled(getVal("bloom-weather-enabled", "true") !== "false");
 				setSettingsCalendarEnabled(getVal("bloom-calendar-enabled", "true") !== "false");
-				setCalendarMondayFirst(getVal("bloom-calendar-monday-first", "false") === "true");
 				setSettingsControlsPanelEnabled(
 					getVal("bloom-notch-command-center-enabled", "true") !== "false"
 				);
@@ -1140,11 +1168,13 @@ function App() {
 				});
 				setRadii(allRadii(getVal(GLOBAL_RADIUS_KEY) ?? getVal("bloom-notch-radius")));
 				setEdgeShineEnabled(getVal("bloom-edge-shine-enabled", "true") !== "false");
-				setTimeFormat24h(getVal("bloom-time-format-24h") === "true");
-				setNotchBatteryIndicator(getVal("bloom-notch-battery-indicator", "true") !== "false");
-				setNotchBatteryPercentage(getVal("bloom-notch-battery-percentage", "false") === "true");
-				setNotchBluetoothIndicator(getVal("bloom-notch-bluetooth-indicator", "true") !== "false");
-				setKeyboardIndicator(getVal("bloom-keyboard-indicator", "true") !== "false");
+				setBarItems(
+					readBarItems((key) => {
+						const value = getVal(key);
+						return value == null ? null : String(value);
+					})
+				);
+				setBatteryAlert(String(getVal("bloom-battery-alert") ?? "time"));
 
 				const thresholdStr = getVal("bloom-low-battery-threshold", "20");
 				if (thresholdStr) setLowBatteryThreshold(parseInt(thresholdStr as string));
@@ -1186,16 +1216,6 @@ function App() {
 						NOTCH_CARDS.map((card) => [card, readCardScale(getVal(cardScaleKey(card)))])
 					) as Record<NotchCard, number>
 				);
-
-				const widgetsVal = getVal("bloom-status-widgets");
-				if (widgetsVal) {
-					try {
-						const parsed = JSON.parse(widgetsVal);
-						if (parsed && Array.isArray(parsed.left) && Array.isArray(parsed.right)) {
-							setStatusWidgets(parsed);
-						}
-					} catch {}
-				}
 			})
 			.catch((error) => {
 				console.error(error);
@@ -1264,9 +1284,7 @@ function App() {
 	// Settings sync — consolidated dispatch for all settings events
 	useSettingsSync(
 		{
-			"bloom-weather-enabled": settingState(setSettingsWeatherEnabled, true),
 			"bloom-calendar-enabled": settingState(setSettingsCalendarEnabled, true),
-			"bloom-calendar-monday-first": settingState(setCalendarMondayFirst, false),
 			"bloom-notch-command-center-enabled": settingState(setSettingsControlsPanelEnabled, true),
 			"bloom-notch-devices-enabled": settingState(setSettingsDevicesPanelEnabled, false),
 			"bloom-timer-sound-enabled": settingState(setSettingsTimerSoundEnabled, true),
@@ -1334,26 +1352,18 @@ function App() {
 			"bloom-dock-enabled": settingState(setDockEnabled, true),
 			"bloom-dock-mode": settingState(setDockMode, "smart"),
 			"bloom-notch-mode": settingState(setNotchMode, "fixed"),
-			"bloom-status-widgets": settingHandler(
-				(value) => {
-					try {
-						const parsed = JSON.parse(value);
-						if (parsed && Array.isArray(parsed.left) && Array.isArray(parsed.right)) {
-							setStatusWidgets(parsed);
-						}
-					} catch {}
-				},
-				() => setStatusWidgets({ left: ["weather"], right: ["battery"] })
+			// The event is mirrored before this runs, so all of them read right.
+			...Object.fromEntries(
+				[BAR_KEY, ...OLD_BAR_KEYS].map((key) => {
+					const reread = () => setBarItems(readBarItems((k) => localStorage.getItem(k)));
+					return [key, settingHandler(reread, reread)];
+				})
 			),
-			"bloom-notch-battery-indicator": settingState(setNotchBatteryIndicator, true),
-			"bloom-notch-battery-percentage": settingState(setNotchBatteryPercentage, false),
-			"bloom-notch-bluetooth-indicator": settingState(setNotchBluetoothIndicator, true),
-			"bloom-keyboard-indicator": settingState(setKeyboardIndicator, true),
+			"bloom-battery-alert": settingHandler(setBatteryAlert, () => setBatteryAlert("time")),
 			"bloom-show-update-indicator": settingHandler(
 				(value) => setShowUpdateIndicator(String(value) === "true"),
 				() => setShowUpdateIndicator(true)
-			),
-			"bloom-time-format-24h": settingState(setTimeFormat24h, false)
+			)
 		},
 		[windowLabel]
 	);
@@ -2077,7 +2087,7 @@ function App() {
 				now.toLocaleTimeString([], {
 					hour: "2-digit",
 					minute: "2-digit",
-					hour12: !timeFormat24h
+					hour12: !units.clock24h
 				})
 			);
 		};
@@ -2088,7 +2098,7 @@ function App() {
 		return () => {
 			clearInterval(interval);
 		};
-	}, [timeFormat24h]);
+	}, [units.clock24h]);
 
 	useEffect(() => {
 		const battery = observeBattery(
@@ -2226,37 +2236,6 @@ function App() {
 		const interval = setInterval(() => void refreshWifiStatus(), 5000);
 		return () => clearInterval(interval);
 	}, [bloomMode, refreshWifiStatus]);
-
-	// Poll system metrics for status widgets
-	useEffect(() => {
-		if (!isHovered) return;
-		const widgets = new Set([...statusWidgets.left, ...statusWidgets.right]);
-		if (!["cpu", "ram", "disk", "net"].some((widget) => widgets.has(widget))) return;
-		const fetchMetrics = () => {
-			if (widgets.has("cpu"))
-				invoke<number>("get_cpu_usage")
-					.then(setCpuUsage)
-					.catch((e) => console.warn("CPU:", e));
-			if (widgets.has("ram"))
-				invoke<number>("get_ram_usage")
-					.then(setRamUsage)
-					.catch((e) => console.warn("RAM:", e));
-			if (widgets.has("disk"))
-				invoke<number>("get_disk_space")
-					.then(setDiskSpace)
-					.catch((e) => console.warn("Disk:", e));
-			if (widgets.has("net"))
-				invoke<[number, number]>("get_network_speed")
-					.then(([up, down]) => {
-						setNetUpSpeed(up);
-						setNetDownSpeed(down);
-					})
-					.catch(() => {});
-		};
-		fetchMetrics();
-		const interval = setInterval(fetchMetrics, 3000);
-		return () => clearInterval(interval);
-	}, [isHovered, statusWidgets]);
 
 	// Listen for brightness changes
 	useEffect(() => {
@@ -2613,14 +2592,14 @@ function App() {
 	const batteryText =
 		batteryLow && batterySecondsLeft
 			? `${Math.max(1, Math.round(batterySecondsLeft / 60))}m`
-			: notchBatteryPercentage
+			: barShows("percent")
 				? `${batteryLevel}%`
 				: "";
 	// Render a status widget by ID
 	const renderStatusWidget = (id: string) => {
 		switch (id) {
 			case "weather":
-				if (!settingsWeatherEnabled || temperature === null) return null;
+				if (!barShows("weather") || temperature === null) return null;
 				return statusWidget(
 					"weather",
 					cityName ? `${weatherCondition} — ${cityName}` : weatherCondition,
@@ -2632,7 +2611,6 @@ function App() {
 					</>
 				);
 			case "battery":
-				// Beside the keyboard language; as a widget only when it is off there.
 				if (!batteryMeasured) return null;
 				return statusWidget(
 					"battery",
@@ -2651,53 +2629,9 @@ function App() {
 					</>,
 					refreshBatteryDetails
 				);
-			case "cpu":
-				return statusWidget(
-					"cpu",
-					"CPU Usage",
-					<>
-						<Cpu size={12} strokeWidth={2} />
-						<span className="label">{cpuUsage}%</span>
-					</>
-				);
-			case "ram":
-				return statusWidget(
-					"ram",
-					"RAM Usage",
-					<>
-						<MemoryStick size={12} strokeWidth={2} />
-						<span className="label">{Math.round(ramUsage)}%</span>
-					</>
-				);
-			case "disk":
-				return statusWidget(
-					"disk",
-					"Free Disk Space",
-					<>
-						<HardDrive size={12} strokeWidth={2} />
-						<span className="label">{diskSpace}GB</span>
-					</>
-				);
-			case "net":
-				return statusWidget(
-					"net",
-					"Network Speed",
-					<>
-						<ArrowUpDown size={12} strokeWidth={2} />
-						<span className="label">
-							↑{formatBytes(netUpSpeed)} ↓{formatBytes(netDownSpeed)}
-						</span>
-					</>
-				);
 			default:
 				return null;
 		}
-	};
-
-	const formatBytes = (bytes: number) => {
-		if (bytes < 1024) return `${bytes}B`;
-		if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)}K`;
-		return `${(bytes / (1024 * 1024)).toFixed(1)}M`;
 	};
 
 	const isMusicMode = mediaInfo.has_media && bloomMode === "music" && settingsMusicModeEnabled;
@@ -2724,21 +2658,21 @@ function App() {
 		settingsMusicModeEnabled &&
 		mediaInfo.has_media;
 
-	const showBarBattery = notchBatteryIndicator && batteryMeasured;
-	const showBarBluetooth =
-		notchBluetoothIndicator && bluetoothEnabled && btConnectedNames.length > 0;
+	const showBarBattery = barShows("battery") && batteryMeasured;
+	const showBarBluetooth = barShows("bluetooth") && bluetoothEnabled && btConnectedNames.length > 0;
+	// Without what joins on hover, so the hidden strip keeps one width.
 	const restingWidth = restingBarWidth({
-		clock24h: timeFormat24h,
+		clock24h: units.clock24h,
 		left:
 			barLeft !== "weather"
 				? barLeft
-				: settingsWeatherEnabled && temperature !== null && statusWidgets.left.includes("weather")
+				: barItems.weather === "always" && temperature !== null
 					? "weather"
 					: "none",
-		keyboard: keyboardIndicator,
-		battery: showBarBattery,
-		batteryText: batteryText !== "",
-		bluetooth: showBarBluetooth
+		keyboard: barItems.keyboard === "always",
+		battery: barItems.battery === "always" && batteryMeasured,
+		batteryText: (batteryLow && !!batterySecondsLeft) || barItems.percent === "always",
+		bluetooth: barItems.bluetooth === "always" && bluetoothEnabled && btConnectedNames.length > 0
 	});
 
 	// Calculate width dynamically based on enabled features
@@ -2807,7 +2741,7 @@ function App() {
 		if (bloomMode === "home") return HOME_HEIGHT + navHeight;
 		// Sized to the calendar's week-row count plus the timer's fixed content.
 		if (bloomMode === "calendar")
-			return 112 + calendarRows(calendarMonth, calendarMondayFirst) * 30 + navHeight;
+			return 112 + calendarRows(calendarMonth, units.firstDay) * 30 + navHeight;
 		// The Shelf opens on its mode alone: a drag has no cursor hover.
 		if (bloomMode === "shelf") {
 			return 36 + shelfHeight(shelf) + navHeight;
@@ -2894,18 +2828,12 @@ function App() {
 				onWheel={turnVolume}
 			/>
 		) : null;
-	const barWidgets = (side: "left" | "right") =>
-		statusWidgets[side]
-			// The weather is always there; the rest join while the pointer is on
-			// the notch. The battery has its own place beside the language.
-			.filter((id) => (id === "weather" || isHovered) && !(id === "battery" && showBarBattery))
-			.map(renderStatusWidget);
 	const bar = (
 		<NotchBar
 			leftRef={leftWidgetsRef}
 			clockRef={timeCenterRef}
 			rightRef={rightWidgetsRef}
-			left={activity ?? barWidgets("left")}
+			left={activity ?? renderStatusWidget("weather")}
 			clock={
 				<>
 					<ClockItem time={time} onOpen={toggleHome} />
@@ -2914,7 +2842,6 @@ function App() {
 			}
 			right={
 				<>
-					{barWidgets("right")}
 					{showBarBluetooth && (
 						<span
 							className="bar-item bar-bluetooth"
@@ -2923,7 +2850,7 @@ function App() {
 							<BluetoothIcon />
 						</span>
 					)}
-					{keyboardIndicator && (
+					{showKeyboard && (
 						<LanguageItem
 							label={keyboardLayouts.find((layout) => layout.active)?.label ?? "EN"}
 							onOpen={() => {
@@ -3018,8 +2945,8 @@ function App() {
 						scaleY: 1,
 						borderTopLeftRadius: isImpacted ? 0 : radii.notch,
 						borderTopRightRadius: isImpacted ? 0 : radii.notch,
-						borderBottomLeftRadius: isExpanded ? radii.card : radii.notch,
-						borderBottomRightRadius: isExpanded ? radii.card : radii.notch,
+						borderBottomLeftRadius: isOpen ? radii.card : radii.notch,
+						borderBottomRightRadius: isOpen ? radii.card : radii.notch,
 						filter: isVisible ? "blur(0px)" : "blur(8px)",
 						pointerEvents: isVisible ? "auto" : "none"
 					}}
@@ -3034,6 +2961,20 @@ function App() {
 						if (bloomMode === "shelf") clearShelfCollapse();
 					}}
 					onHoverEnd={releaseNotchHover}
+					onContextMenu={(e) => {
+						if (!closedBar) return;
+						const over = (at: string) => (e.target as Element).closest(at);
+						const id = over(".bar-time")
+							? "units"
+							: over(".bar-battery")
+								? "battery"
+								: over(".bar-music")
+									? "music"
+									: over(".bar-item, .passive-feature")
+										? "bar"
+										: "notch-show";
+						invoke("open_setting", { id }).catch(console.error);
+					}}
 					style={{ originY: 0, zoom: cardScale }}
 					transition={{
 						width: { type: "spring", stiffness: 400, damping: 31 },
@@ -3048,7 +2989,7 @@ function App() {
 					}}
 				>
 					<EdgeSurface edge="top" flares={isImpacted} reflective={edgeShineEnabled} />
-					{keyboardMenuOpen && keyboardIndicator && (
+					{keyboardMenuOpen && (
 						<div className="keyboard-layout-menu" onClick={(event) => event.stopPropagation()}>
 							{keyboardLayouts.map((layout) => (
 								<button
@@ -3124,7 +3065,7 @@ function App() {
 										<TimerPanel
 											key={timer.stopwatch ? "stopwatch" : "timer"}
 											timer={timer}
-											use24h={timeFormat24h}
+											use24h={units.clock24h}
 											onPinChange={setNotchPinned}
 											onCopyLaps={copyLaps}
 										/>
@@ -3155,7 +3096,7 @@ function App() {
 														: null
 												}
 												timer={timer}
-												use24h={timeFormat24h}
+												use24h={units.clock24h}
 												files={allEntries(shelf.slots).map((entry) => ({
 													id: entry.id,
 													name: entry.name,
@@ -3637,7 +3578,7 @@ function App() {
 										>
 											<div className="calendar-column">
 												<Calendar
-													mondayFirst={calendarMondayFirst}
+													firstDay={units.firstDay}
 													month={calendarMonth}
 													onMonthChange={setCalendarMonth}
 												/>
@@ -3647,7 +3588,7 @@ function App() {
 												<TimerPanel
 													key={timer.stopwatch ? "stopwatch" : "timer"}
 													timer={timer}
-													use24h={timeFormat24h}
+													use24h={units.clock24h}
 													onPinChange={setNotchPinned}
 													onCopyLaps={copyLaps}
 												/>

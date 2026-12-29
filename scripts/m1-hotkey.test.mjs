@@ -11,10 +11,8 @@ test("M1 has no hook, keyboard polling, application discovery or Launcher window
 		);
 	}
 	assert.doesNotMatch(read("src-tauri/src/main.rs"), /^mod launcher;/m);
-	assert.doesNotMatch(
-		read("src/settings/HotkeySettings.tsx"),
-		/launcher_open|launcher_activate|LauncherPanel/
-	);
+	for (const path of ["src/settings/rows.tsx", "src/settings/services.ts"])
+		assert.doesNotMatch(read(path), /launcher_open|launcher_activate|LauncherPanel/);
 });
 
 test("hotkey cleanup precedes M0 restart ownership release and runs on exit", () => {

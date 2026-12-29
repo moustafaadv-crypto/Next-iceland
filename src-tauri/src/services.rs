@@ -2081,7 +2081,7 @@ fn is_primary_monitor(flags: u32) -> bool {
 /// controls never arms it. The delay is user-tunable via
 /// `bloom-notch-edge-delay` (ms); `0` restores the old instant behavior.
 const TOP_EDGE_BAND_PX: f64 = 8.0;
-const TOP_EDGE_DWELL_MS: i64 = 200;
+const TOP_EDGE_DWELL_MS: i64 = 150;
 /// The mouse hook only fires on WM_MOUSEMOVE, so a pending dwell is completed
 /// by a watchdog that re-checks at this cadence.
 const TOP_EDGE_POLL_MS: u64 = 40;
@@ -2097,7 +2097,7 @@ static MH_TOP_EDGE_ARMED: AtomicBool = AtomicBool::new(false);
 const BOTTOM_EDGE_BAND_PX: f64 = 16.0;
 const BOTTOM_EDGE_RELEASE_PX: f64 = 24.0;
 const BOTTOM_EDGE_EXIT_GRACE_MS: i64 = 90;
-const BOTTOM_EDGE_DWELL_MS: i64 = 100;
+const BOTTOM_EDGE_DWELL_MS: i64 = 150;
 /// The mouse hook only fires on WM_MOUSEMOVE, so a pending dwell is completed
 /// by a watchdog that re-checks at this cadence.
 const BOTTOM_EDGE_POLL_MS: u64 = 40;

@@ -16,16 +16,19 @@ export const radiusParts = Object.keys(radiusSettings) as RadiusPart[];
 export function readRadius(part: RadiusPart, raw: unknown): number {
 	void part;
 	const value = Number(raw);
-	return raw == null || !Number.isFinite(value)
-		? 18
-		: Math.max(0, Math.min(60, Math.round(value)));
+	return raw == null || !Number.isFinite(value) ? 18 : Math.max(0, Math.min(60, Math.round(value)));
 }
 
 export function allRadii(raw: unknown): Radii {
 	const radius = readRadius("notch", raw);
-	return Object.fromEntries(radiusParts.map((part) => [part, radius])) as Radii;
+	const radii = Object.fromEntries(radiusParts.map((part) => [part, radius])) as Radii;
+	// The open Notch is rounder than the closed one: 28 for 18, and always so.
+	radii.card = Math.min(radiusSettings.card.max, Math.round((radius * 28) / 18));
+	return radii;
 }
 
 export function loadLocalRadii(): Radii {
-	return allRadii(localStorage.getItem(GLOBAL_RADIUS_KEY) ?? localStorage.getItem("bloom-notch-radius"));
+	return allRadii(
+		localStorage.getItem(GLOBAL_RADIUS_KEY) ?? localStorage.getItem("bloom-notch-radius")
+	);
 }

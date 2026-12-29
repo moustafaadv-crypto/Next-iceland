@@ -231,29 +231,32 @@ test("normal updates still convert values and listener cleanup detaches both cha
 });
 
 test("weather hook handles both settings channels and refetches once for each unit change", async () => {
-	storage.set("bloom-temp-unit", "celsius");
+	storage.set("bloom-temp-unit", "fahrenheit");
 	storage.set("bloom-weather-city", "Alexandria");
-	useWeather(true);
+	useWeather(true, false);
 	await settle();
-	fetchRequests.length = 0;
-
+	expect(fetchRequests).toHaveLength(1);
+	// The unit comes from useUnits; a saved one alone changes nothing here.
+	expect(stateValues[4]).toBe("celsius");
+	expect(fetchRequests[0]).not.toContain("temperature_unit=fahrenheit");
 	emit("settings-changed", { key: "bloom-temp-unit", value: "fahrenheit" });
 	await settle();
-	expect(stateValues[4]).toBe("fahrenheit");
 	expect(fetchRequests).toHaveLength(1);
-	expect(fetchRequests[0]).toContain("temperature_unit=fahrenheit");
 
 	emit("settings-external-changed", { key: "bloom-weather-city", value: "Cairo" });
 	expect(stateValues[3]).toBe("Cairo");
 	emit("settings-external-changed", { key: "bloom-weather-city", value: null });
 	expect(stateValues[3]).toBe("");
 
+	// Rendered again with the other unit: one more fetch for the unit, on top of
+	// the mount fetch this test's React runs at every render.
 	fetchRequests.length = 0;
-	emit("settings-external-changed", { key: "bloom-temp-unit", value: null });
+	stateCursor = 0;
+	useWeather(true, true);
 	await settle();
-	expect(stateValues[4]).toBe("celsius");
-	expect(fetchRequests).toHaveLength(1);
-	expect(fetchRequests[0]).not.toContain("temperature_unit=fahrenheit");
+	expect(stateValues[4]).toBe("fahrenheit");
+	expect(fetchRequests).toHaveLength(2);
+	expect(fetchRequests.every((url) => url.includes("temperature_unit=fahrenheit"))).toBe(true);
 	expect(reloadCalls).toBe(0);
 
 	resetHooks();

@@ -2236,6 +2236,61 @@ pub fn open_settings_window(app: AppHandle) {
     });
 }
 
+static SETTINGS_TARGET: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
+
+/// Opens Settings at one setting: from Search, or a right click on the thing itself.
+#[tauri::command]
+pub fn open_setting(app: AppHandle, id: String) -> Result<(), String> {
+    if id.is_empty() || id.len() > 24 || !id.bytes().all(|b| b.is_ascii_lowercase() || b == b'-') {
+        return Err("Unknown setting.".into());
+    }
+    *SETTINGS_TARGET.lock().map_err(|e| e.to_string())? = Some(id);
+    // An open window takes it from the event, a new one asks when it is ready.
+    let _ = app.emit_to("settings", "settings-target", ());
+    open_settings_window(app);
+    Ok(())
+}
+
+#[tauri::command]
+pub fn take_settings_target() -> Option<String> {
+    SETTINGS_TARGET.lock().ok()?.take()
+}
+
+/// How Windows writes the clock, starts the week and measures temperature.
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WindowsUnits {
+    clock24h: bool,
+    first_day: u32,
+    fahrenheit: bool,
+}
+
+/// Quoted parts of a Windows time format are words, not the clock.
+fn is_24h_format(format: &str) -> bool {
+    format.split('\'').step_by(2).any(|part| part.contains('H'))
+}
+
+#[tauri::command]
+pub fn windows_units() -> WindowsUnits {
+    use windows::core::PCWSTR;
+    use windows::Win32::Globalization::{
+        GetLocaleInfoEx, LOCALE_IFIRSTDAYOFWEEK, LOCALE_IMEASURE, LOCALE_SSHORTTIME,
+    };
+    // A null name is the user's own Region settings, changes included.
+    let read = |kind: u32| {
+        let mut text = [0u16; 80];
+        let length = unsafe { GetLocaleInfoEx(PCWSTR::null(), kind, Some(&mut text)) };
+        String::from_utf16_lossy(&text[..(length.max(1) - 1) as usize])
+    };
+    // Windows counts from Monday, the calendar from Sunday.
+    let first = read(LOCALE_IFIRSTDAYOFWEEK).parse::<u32>().unwrap_or(6);
+    WindowsUnits {
+        clock24h: is_24h_format(&read(LOCALE_SSHORTTIME)),
+        first_day: (first + 1) % 7,
+        fahrenheit: read(LOCALE_IMEASURE) == "1",
+    }
+}
+
 #[tauri::command]
 pub async fn close_settings_window(app: AppHandle) -> Result<(), String> {
     tauri::async_runtime::spawn_blocking(move || crate::settings_window::close(&app))
@@ -3173,7 +3228,7 @@ pub fn save_setting(app: AppHandle, key: String, value: serde_json::Value) -> Re
     // Broadcast so all windows sync — emit the key as-is (bloom-prefixed)
     let _ = app.emit(
         "settings-changed",
-        serde_json::json!({ "key": &key, "value": &settings[&key] }),
+        serde_json::json!({ "key": &key, "value": settings.get(&key) }),
     );
 
     if key == "bloom-scale" {
@@ -3557,129 +3612,6 @@ pub fn open_battery_saver_settings() {
             SW_SHOWNORMAL,
         );
     }
-}
-
-// --- System metrics for status widgets ---
-
-#[tauri::command]
-pub fn get_cpu_usage() -> Result<u32, String> {
-    use std::sync::atomic::{AtomicU64, Ordering};
-    static LAST_IDLE: AtomicU64 = AtomicU64::new(0);
-    static LAST_KERNEL: AtomicU64 = AtomicU64::new(0);
-    static LAST_USER: AtomicU64 = AtomicU64::new(0);
-
-    unsafe {
-        let mut idle = windows::Win32::Foundation::FILETIME::default();
-        let mut kernel = windows::Win32::Foundation::FILETIME::default();
-        let mut user = windows::Win32::Foundation::FILETIME::default();
-        windows::Win32::System::Threading::GetSystemTimes(
-            Some(&mut idle),
-            Some(&mut kernel),
-            Some(&mut user),
-        )
-        .map_err(|e| format!("GetSystemTimes failed: {e}"))?;
-
-        let idle_u64 = (idle.dwHighDateTime as u64) << 32 | idle.dwLowDateTime as u64;
-        let kernel_u64 = (kernel.dwHighDateTime as u64) << 32 | kernel.dwLowDateTime as u64;
-        let user_u64 = (user.dwHighDateTime as u64) << 32 | user.dwLowDateTime as u64;
-
-        let prev_idle = LAST_IDLE.swap(idle_u64, Ordering::Relaxed);
-        let prev_kernel = LAST_KERNEL.swap(kernel_u64, Ordering::Relaxed);
-        let prev_user = LAST_USER.swap(user_u64, Ordering::Relaxed);
-
-        let idle_delta = idle_u64.saturating_sub(prev_idle);
-        let kernel_delta = kernel_u64.saturating_sub(prev_kernel);
-        let user_delta = user_u64.saturating_sub(prev_user);
-        let total = kernel_delta + user_delta;
-
-        if total == 0 {
-            return Ok(0);
-        }
-        let usage = ((total - idle_delta) * 100) / total;
-        Ok(usage as u32)
-    }
-}
-
-#[tauri::command]
-pub fn get_ram_usage() -> Result<f32, String> {
-    unsafe {
-        let mut mem = windows::Win32::System::SystemInformation::MEMORYSTATUSEX::default();
-        mem.dwLength =
-            std::mem::size_of::<windows::Win32::System::SystemInformation::MEMORYSTATUSEX>() as u32;
-        windows::Win32::System::SystemInformation::GlobalMemoryStatusEx(&mut mem)
-            .map_err(|e| format!("GlobalMemoryStatusEx failed: {e}"))?;
-        Ok(mem.dwMemoryLoad as f32)
-    }
-}
-
-#[tauri::command]
-pub fn get_disk_space() -> Result<u64, String> {
-    unsafe {
-        let mut free_bytes = 0u64;
-        let mut total_bytes = 0u64;
-        let mut total_free = 0u64;
-        windows::Win32::Storage::FileSystem::GetDiskFreeSpaceExW(
-            windows::core::w!("C:\\"),
-            Some(&mut free_bytes),
-            Some(&mut total_bytes),
-            Some(&mut total_free),
-        )
-        .map_err(|e| format!("GetDiskFreeSpaceEx failed: {e}"))?;
-        Ok(free_bytes / (1024 * 1024 * 1024))
-    }
-}
-
-#[tauri::command]
-pub fn get_network_speed() -> Result<(u64, u64), String> {
-    use std::sync::{Mutex, OnceLock};
-    use std::time::Instant;
-    static LAST_SAMPLE: OnceLock<Mutex<Option<(Instant, u64, u64)>>> = OnceLock::new();
-
-    let (mut total_in, mut total_out) = (0u64, 0u64);
-    unsafe {
-        // GetIfTable2 allocates the table and writes its address here.
-        let mut out = std::mem::MaybeUninit::<
-            *mut windows::Win32::NetworkManagement::IpHelper::MIB_IF_TABLE2,
-        >::uninit();
-        let ret = windows::Win32::NetworkManagement::IpHelper::GetIfTable2(out.as_mut_ptr());
-        if !ret.is_ok() {
-            return Err(format!("GetIfTable2 failed: {ret:?}"));
-        }
-        let Some(table) = std::ptr::NonNull::new(out.assume_init()) else {
-            return Err("GetIfTable2 returned no table".to_string());
-        };
-        let table_ptr = table.as_ptr();
-        // `Table` is declared with one element but holds `NumEntries` rows, so
-        // read them through a pointer to the whole allocation, not the array.
-        let rows = std::slice::from_raw_parts(
-            std::ptr::addr_of!((*table_ptr).Table)
-                .cast::<windows::Win32::NetworkManagement::IpHelper::MIB_IF_ROW2>(),
-            table.as_ref().NumEntries as usize,
-        );
-        for row in rows {
-            total_in = total_in.saturating_add(row.InOctets);
-            total_out = total_out.saturating_add(row.OutOctets);
-        }
-        windows::Win32::NetworkManagement::IpHelper::FreeMibTable(table_ptr as *const _);
-    }
-
-    let now = Instant::now();
-    let mut last = LAST_SAMPLE
-        .get_or_init(|| Mutex::new(None))
-        .lock()
-        .map_err(|e| e.to_string())?;
-    let speed = if let Some((previous, sent, recv)) = *last {
-        let elapsed_ms = now.duration_since(previous).as_millis().max(1);
-        let rate = |current: u64, previous: u64| {
-            ((current.saturating_sub(previous) as u128 * 1000) / elapsed_ms).min(u64::MAX as u128)
-                as u64
-        };
-        (rate(total_out, sent), rate(total_in, recv))
-    } else {
-        (0, 0)
-    };
-    *last = Some((now, total_out, total_in));
-    Ok(speed)
 }
 
 #[tauri::command]
@@ -4621,4 +4553,23 @@ pub fn select_keyboard_layout(id: String) -> Result<(), String> {
         return Err("Could not switch keyboard layout".into());
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod units_tests {
+    use super::{is_24h_format, windows_units};
+
+    #[test]
+    fn reads_the_clock_from_the_windows_format() {
+        assert!(is_24h_format("HH:mm"));
+        assert!(is_24h_format("H.mm"));
+        assert!(!is_24h_format("h:mm tt"));
+        assert!(!is_24h_format("h 'H' mm tt"));
+        assert!(!is_24h_format(""));
+    }
+
+    #[test]
+    fn windows_answers_with_a_real_week_day() {
+        assert!(windows_units().first_day < 7);
+    }
 }

@@ -1,16 +1,11 @@
 // Actual production components; all clipboard, catalog and preference data is isolated.
 import { mockIPC, mockWindows } from "@tauri-apps/api/mocks";
-import { createRoot } from "react-dom/client";
 import { emit } from "@tauri-apps/api/event";
 import { applyTheme } from "../src/theme";
-import { ClipboardSettings } from "../src/settings/ClipboardSettings";
 import type { Clip, Status } from "../src/clipboard-shell/model";
-import "../src/Settings.css";
-import "../src/SettingsV2.css";
 const q = new URLSearchParams(location.search),
-	theme = q.get("theme") || "dark",
-	surface = q.get("surface") || "clipboard";
-mockWindows(surface === "settings" ? "settings" : "clipboard");
+	theme = q.get("theme") || "dark";
+mockWindows("clipboard");
 const canvas = document.createElement("canvas");
 canvas.width = 320;
 canvas.height = 180;
@@ -178,20 +173,4 @@ mockIPC(
 	{ shouldMockEvents: true }
 );
 void applyTheme(theme, "#007aff", 0.8, 0.5, 0.15);
-if (surface === "settings")
-	createRoot(document.getElementById("root")!).render(
-		<main
-			className="settings-container bloom-design-system"
-			style={{
-				boxSizing: "border-box",
-				padding: 24,
-				display: "block",
-				height: "100%",
-				overflowY: "auto"
-			}}
-		>
-			<h1>Clipboard Settings</h1>
-			<ClipboardSettings />
-		</main>
-	);
-else void import("../src/clipboard-shell/main");
+void import("../src/clipboard-shell/main");

@@ -204,7 +204,7 @@ async function persistWeather(temp: number | null, condition: string): Promise<v
 	}
 }
 
-export function useWeather(enabled: boolean) {
+export function useWeather(enabled: boolean, fahrenheit = false) {
 	const [temperature, setTemperature] = useState<number | null>(() => {
 		const cached = localStorage.getItem("bloom-weather-cached-temp");
 		return cached !== null ? Number(cached) : null;
@@ -216,9 +216,8 @@ export function useWeather(enabled: boolean) {
 	const [cityName, setCityName] = useState<string>(
 		() => localStorage.getItem("bloom-weather-city") || ""
 	);
-	const [tempUnit, setTempUnit] = useState<string>(
-		() => localStorage.getItem("bloom-temp-unit") || "celsius"
-	);
+	// The unit is chosen by useUnits: what Windows uses, or the user's own.
+	const [tempUnit, setTempUnit] = useState<string>(fahrenheit ? "fahrenheit" : "celsius");
 
 	const tempUnitRef = useRef(tempUnit);
 	tempUnitRef.current = tempUnit;
@@ -288,10 +287,6 @@ export function useWeather(enabled: boolean) {
 					setWeatherCondition(String(cachedCond));
 					setWeatherIcon(() => getWeatherIcon(String(cachedCond)));
 				}
-				const savedUnit = settings["bloom-temp-unit"] ?? localStorage.getItem("bloom-temp-unit");
-				if (savedUnit) {
-					applyTempUnit(savedUnit === "fahrenheit" ? "fahrenheit" : "celsius");
-				}
 				const savedCity =
 					settings["bloom-weather-city"] ?? localStorage.getItem("bloom-weather-city");
 				if (savedCity) {
@@ -299,16 +294,18 @@ export function useWeather(enabled: boolean) {
 				}
 			})
 			.catch(() => {});
-	}, [applyTempUnit]);
+	}, []);
+	useEffect(() => {
+		applyTempUnit(fahrenheit ? "fahrenheit" : "celsius");
+	}, [applyTempUnit, fahrenheit]);
 
 	// Settings events always use bloom-prefixed keys. Handle both UI saves and
 	// external file edits through the same contract so every WebView stays live.
 	useEffect(() => {
 		return listenForWeatherSettings((update) => {
-			if (update.kind === "temp-unit") applyTempUnit(update.value);
-			else setCityName(update.value);
+			if (update.kind === "city-name") setCityName(update.value);
 		});
-	}, [applyTempUnit]);
+	}, []);
 
 	// Listen for instant refresh from Settings (direct Tauri event with coords)
 	useEffect(() => {

@@ -22,7 +22,7 @@ import {
 } from "lucide-react";
 import { motion, AnimatePresence, Reorder } from "framer-motion";
 import { invoke } from "@tauri-apps/api/core";
-import { listen } from "@tauri-apps/api/event";
+import { emit, listen } from "@tauri-apps/api/event";
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 import "./Dock.css";
 import { DockSurface, type DockSurfaceHandle } from "./components/DockSurface";
@@ -53,6 +53,8 @@ import {
 	type FileDragView
 } from "./dockFileDrag";
 import { createWindowPeek } from "./dockPeek";
+import { createEdgeWatch } from "./edgeWatch";
+import { EDGE_EVENT, REVEAL_EVENT, REVEAL_MS, type Surface } from "./surfaceEvents";
 import { activationReport, changedActivation } from "./activationGeometry";
 
 import {
@@ -245,9 +247,6 @@ const Dock = memo(function Dock() {
 		() => localStorage.getItem("bloom-dock-cards") || "attached"
 	);
 	const floating = dockCards === "detached";
-	const [dockSeparatorEnabled, setDockSeparatorEnabled] = useState(
-		() => localStorage.getItem("bloom-dock-separator-enabled") !== "false"
-	);
 	const [dockAdaptive, setDockAdaptive] = useState(
 		() => localStorage.getItem("bloom-dock-adaptive") === "true"
 	);
@@ -384,11 +383,39 @@ const Dock = memo(function Dock() {
 		}
 	}, [isAnyInteraction]);
 
+	// Settings shows a change on the Dock itself for a moment.
+	const [revealed, setRevealed] = useState(false);
+	useEffect(() => {
+		let timer: number | undefined;
+		const stop = listen<Surface[]>(REVEAL_EVENT, ({ payload }) => {
+			if (!payload.includes("dock")) return;
+			window.clearTimeout(timer);
+			setRevealed(true);
+			timer = window.setTimeout(() => setRevealed(false), REVEAL_MS);
+		});
+		return () => {
+			window.clearTimeout(timer);
+			void stop.then((off) => off());
+		};
+	}, []);
+
 	const isIdle = interactionState === "none" && !isAnyInteraction;
 	const isHidden = fullscreenActive
 		? fullscreenAutoHide && isIdle
 		: !startupAnimating &&
+			!revealed &&
 			((dockMode === "smart" && isOverlapped && isIdle) || (dockMode === "peek" && isIdle));
+
+	// Coming out at the edge and going back unused, again and again, is a mistake
+	// worth asking about once.
+	const edgeWatch = useRef(createEdgeWatch()).current;
+	const wasHidden = useRef(isHidden);
+	useEffect(() => {
+		if (wasHidden.current === isHidden) return;
+		wasHidden.current = isHidden;
+		if (!isHidden && isEdgeHovered) edgeWatch.opened(performance.now());
+		else if (isHidden && edgeWatch.closed(performance.now())) void emit(EDGE_EVENT).catch(() => {});
+	}, [isHidden, isEdgeHovered, edgeWatch]);
 
 	// Adaptive mode (fixed dock only): stretch into a full-width taskbar while a
 	// standard maximized window is in the foreground, so the reserved strip no
@@ -545,9 +572,6 @@ const Dock = memo(function Dock() {
 
 			setDockCards(getVal("bloom-dock-cards", "attached") || "attached");
 
-			const separator = getVal("bloom-dock-separator-enabled", "true");
-			setDockSeparatorEnabled(separator === "true");
-
 			const adaptive = getVal("bloom-dock-adaptive", "false");
 			setDockAdaptive(adaptive === "true");
 			setDockTaskView(getVal("bloom-dock-task-view", "false") === "true");
@@ -668,7 +692,6 @@ const Dock = memo(function Dock() {
 			(value: unknown) => setDockCards(String(value)),
 			() => setDockCards("attached")
 		),
-		"bloom-dock-separator-enabled": settingState(setDockSeparatorEnabled, true),
 		"bloom-dock-adaptive": settingState(setDockAdaptive, false),
 		"bloom-dock-task-view": settingState(setDockTaskView, false),
 		"bloom-start-icon": settingState(setStartIcon, "default"),
@@ -1946,9 +1969,7 @@ const Dock = memo(function Dock() {
 	const peekUnderPointer = () => {
 		const at = peekPointer.current;
 		if (!at) return;
-		const card = document
-			.elementFromPoint(at.x, at.y)
-			?.closest<HTMLElement>("[data-preview-hwnd]");
+		const card = document.elementFromPoint(at.x, at.y)?.closest<HTMLElement>("[data-preview-hwnd]");
 		if (card && previewRef.current?.contains(card))
 			windowPeek.over(Number(card.dataset.previewHwnd));
 	};
@@ -2114,7 +2135,11 @@ const Dock = memo(function Dock() {
 					{
 						label: "Open Settings",
 						icon: Settings2,
-						run: run(() => invoke("open_settings_window"))
+						run: run(() =>
+							invoke("open_setting", {
+								id: extra ? "folders" : taskView ? "task-view" : "dock-show"
+							})
+						)
 					},
 					{ label: "Restart Bloom", icon: RotateCw, run: () => void invoke("restart_bloom") },
 					{ label: "Clear Icon Cache", icon: ImageIcon, run: run(handleClearIconCache) }
@@ -2277,6 +2302,7 @@ const Dock = memo(function Dock() {
 					layout
 					className={`dock ${isExpanded && isVisible ? "dock-expanded" : ""} ${isImpacted && !isExpanded && !isHidden ? "dock-impacted" : ""} ${isAdaptive ? "dock-adaptive" : ""}`}
 					onMouseEnter={() => setIsDockHovered(true)}
+					onPointerDownCapture={edgeWatch.used}
 					onMouseLeave={() => {
 						setIsDockHovered(false);
 						leavePreviewApp();
@@ -2590,15 +2616,9 @@ const Dock = memo(function Dock() {
 									))}
 								</Reorder.Group>
 
-								{dockSeparatorEnabled &&
-									unpinnedItems.length > 0 &&
-									(pinnedItems.length > 0 || startItem) && (
-										<div
-											className="dock-app-divider"
-											role="separator"
-											aria-orientation="vertical"
-										/>
-									)}
+								{unpinnedItems.length > 0 && (pinnedItems.length > 0 || startItem) && (
+									<div className="dock-app-divider" role="separator" aria-orientation="vertical" />
+								)}
 
 								{unpinnedItems.map((app) => (
 									<motion.div

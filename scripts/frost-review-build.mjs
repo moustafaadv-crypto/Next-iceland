@@ -7,7 +7,6 @@ fs.mkdirSync(out, { recursive: true });
 for (const version of process.env.BLOOM_REVIEW_CURRENT_ONLY ? ["after"] : ["before", "after"])
 	for (const [surface, entry] of [
 		["clipboard", "scripts/frost-review-fixture.tsx"],
-		["settings", "scripts/frost-review-fixture.tsx"],
 		["launcher", "scripts/launcher-home-fixture.tsx"]
 	]) {
 		const dir = path.join(out, version, surface);

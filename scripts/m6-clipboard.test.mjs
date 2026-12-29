@@ -109,13 +109,17 @@ test("UI has explicit privacy toggle, confirmation, undo, preview and IME-safe k
 		'kind: "undo"'
 	])
 		assert.ok(ui.includes(token));
-	const settings = read("src/settings/ClipboardSettings.tsx");
-	assert.match(settings, /checked=\{status\?\.enabled \?\? false\}/);
-	const settingsText = settings.replace(/\s+/g, " ");
-	assert.match(settingsText, /Sensitive content is not detected automatically/);
-	assert.match(settingsText, /lasts only for this session/);
-	assert.match(settingsText, /does not clear the current Windows clipboard/);
-	assert.match(settingsText, /never history or pinned items/);
+	const services = read("src/settings/services.ts"),
+		catalog = read("src/settings/catalog.ts");
+	assert.match(services, /!status\?\.enabled \? "off" : status\.rememberMonitoring \? "always" : "session"/);
+	for (const words of [
+		"May include passwords",
+		"Items are never saved to disk",
+		"turning it off clears them",
+		"Kept in memory for this session",
+		"Where that isn’t safe, the item is only copied"
+	])
+		assert.ok(catalog.includes(words), words);
 });
 
 test("M6.1 persisted preference is boolean-only and never enables a new user", () => {

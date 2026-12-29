@@ -14,6 +14,7 @@ pub fn allowed(label: &str, command: &str) -> bool {
                 | "clipboard_theme"
                 | "launcher_open_clipboard"
                 | "launcher_open_shelf"
+                | "launcher_open_setting"
                 | "launcher_shell_ready"
                 | "launcher_shell_dismiss"
                 | "launcher_shell_input_ready"
@@ -54,6 +55,7 @@ mod tests {
             "launch_new_instance",
             "focus_window",
             "quit_bloom",
+            "open_setting",
             "restart_bloom",
             "save_setting",
             "launcher_usage_configure",
@@ -76,6 +78,7 @@ mod tests {
             "launcher_pins_mutate",
             "launcher_open_clipboard",
             "launcher_open_shelf",
+            "launcher_open_setting",
             "launcher_shell_ready",
             "launcher_shell_dismiss",
             "load_settings",

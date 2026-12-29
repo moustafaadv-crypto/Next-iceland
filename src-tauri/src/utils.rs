@@ -1345,7 +1345,12 @@ pub fn save_setting_file(
         .lock()
         .map_err(|e| e.to_string())?;
     let mut settings = read_settings_file(path)?;
-    settings.insert(key, value);
+    // No value means the default again, the same as never having been saved.
+    if value.is_null() {
+        settings.remove(&key);
+    } else {
+        settings.insert(key, value);
+    }
     write_settings_file(path, &settings)?;
     replace_settings_cache(settings.clone());
     Ok(settings)
@@ -1631,6 +1636,19 @@ mod tests {
         newest_squirrel_folder, parse_marker_pid, parse_marker_rect, parse_marker_secondaries,
         parse_marker_state, relaunch_executable,
     };
+
+    #[test]
+    fn saving_no_value_leaves_the_default() {
+        let path = std::env::temp_dir().join(format!("bloom-null-{}.json", std::process::id()));
+        std::fs::write(&path, r#"{"bloom-scale":"1.1","kept":"yes"}"#).unwrap();
+        let saved =
+            super::save_setting_file(&path, "bloom-scale".into(), serde_json::Value::Null).unwrap();
+        assert!(!saved.contains_key("bloom-scale"));
+        assert_eq!(saved["kept"], "yes");
+        let written = std::fs::read_to_string(&path).unwrap();
+        std::fs::remove_file(&path).unwrap();
+        assert!(!written.contains("bloom-scale"));
+    }
 
     #[test]
     fn picks_the_newest_squirrel_version_by_number() {

@@ -29,7 +29,7 @@ export function restingBarWidth(bar: BarContents): number {
 export interface Notice {
 	id: string;
 	tone: "good" | "danger" | "plain";
-	icon: "check" | "bolt" | "battery" | "wifi" | "wifi-off" | "update";
+	icon: "check" | "dock" | "bolt" | "battery" | "wifi" | "wifi-off" | "update";
 	text: string;
 	action?: { label: string; run: () => void };
 }

@@ -3,7 +3,7 @@ import { mockIPC } from "@tauri-apps/api/mocks";
 import { invoke } from "@tauri-apps/api/core";
 import { emit } from "@tauri-apps/api/event";
 import { createRoot } from "react-dom/client";
-import { ClipboardSettings } from "../src/settings/ClipboardSettings";
+import { SettingsRows } from "./settings-rows-fixture";
 import type { Clip, Status } from "../src/clipboard-shell/model";
 
 const checks: string[] = [];
@@ -259,23 +259,18 @@ async function run() {
 			settings.id = "settings-test";
 			settings.style.display = "none";
 			document.body.append(settings);
-			createRoot(settings).render(<ClipboardSettings />);
-			await wait(
-				() => settings.querySelectorAll("input[role=switch]:not(:disabled)").length >= 3,
-				"real Settings controls loaded"
-			);
-			const toggles = () =>
-				settings.querySelectorAll<HTMLInputElement>(
-					'input[aria-label="Monitor copied text"],input[aria-label="Remember monitoring after restart"]'
+			createRoot(settings).render(<SettingsRows ids={["clipboard"]} />);
+			const choice = (name: string) =>
+				[...settings.querySelectorAll<HTMLButtonElement>("[role=radio]")].find(
+					(option) => option.textContent === name
 				);
-			check(
-				!toggles()[0].checked && !toggles()[1].checked,
-				"no monitoring or remember consent by default"
-			);
+			const chosen = (name: string) => choice(name)?.getAttribute("aria-checked") === "true";
+			await wait(() => choice("Off")?.disabled === false, "real Settings controls loaded");
+			check(chosen("Off") && !remember, "no monitoring or remember consent by default");
 			seed();
 			await tick();
 			check(order().length === 0, "disabled synthetic capture ignored");
-			toggles()[0].click();
+			choice("This session")!.click();
 			await wait(() => enabled, "explicit enable");
 			seed();
 			await wait(() => order().length === 3, "synthetic notification renders history");
@@ -472,9 +467,9 @@ async function run() {
 			await wait(() => order().length === 0 && enabled, "Clear History preserves monitoring");
 			seed();
 			await wait(() => order().length === 3, "capture continues after clear");
-			toggles()[1].click();
+			choice("Always")!.click();
 			await wait(
-				() => remember && toggles()[1].checked && !toggles()[1].disabled,
+				() => remember && chosen("Always") && !choice("Always")!.disabled,
 				"explicit remember consent"
 			);
 			await tick();
@@ -492,7 +487,7 @@ async function run() {
 				"Clear & Stop stops monitoring and clears"
 			);
 			check(
-				toggles()[1].checked && !toggles()[0].checked,
+				remember && chosen("Off"),
 				"remember consent does not override manual stop"
 			);
 			const shell = document.querySelector<HTMLElement>(".clipboard-shell")!;
@@ -500,7 +495,7 @@ async function run() {
 				shell.scrollHeight <= shell.clientHeight + 1,
 				"panel fits viewport without page overflow"
 			);
-			toggles()[0].click();
+			choice("Always")!.click();
 			await wait(() => enabled, "resume explicitly");
 			seed();
 			await wait(() => order().length === 3, "new session after stop");

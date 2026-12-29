@@ -1,10 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 const root = path.resolve("../m72-m73-review/preview");
-for (const [name, entry] of [
-	["launcher", "scripts/launcher-home-fixture.tsx"],
-	["settings", "scripts/usage-settings-fixture.tsx"]
-]) {
+for (const [name, entry] of [["launcher", "scripts/launcher-home-fixture.tsx"]]) {
 	const out = path.join(root, name);
 	fs.mkdirSync(out, { recursive: true });
 	const result = await Bun.build({

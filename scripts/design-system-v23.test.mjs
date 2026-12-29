@@ -24,31 +24,34 @@ test("one opt-in foundation owns values, V2.2 names are aliases only", () => {
 test("protected production entrypoints remain isolated and Settings opts in", () => {
 	for (const f of ["src/App.tsx", "src/Dock.tsx", "src/Overlay.tsx"])
 		assert.doesNotMatch(read(f), /design-system|SettingsV2\.css/);
-	assert.match(read("src/Settings.tsx"), /settings-container bloom-design-system/);
-	assert.match(read("src/Settings.tsx"), /dir="ltr"/);
-	assert.match(read("src/SettingsV2.css"), /@import "\.\/design-system\/tokens.css"/);
+	const settings = read("src/settings/SettingsWindow.tsx");
+	assert.match(settings, /settings-container bloom-design-system/);
+	assert.match(settings, /dir="ltr"/);
+	assert.match(read("src/Settings.css"), /@import "\.\/design-system\/tokens.css"/);
 	// M7.1 explicitly authorizes the Launcher opt-in; other native surfaces remain isolated.
 	assert.match(read("src/launcher-shell/main.tsx"), /launcher-shell bloom-design-system/);
 	assert.match(read("src/launcher-shell/main.tsx"), /design-system\/foundation\.css/);
-	assert.doesNotMatch(read("src/Settings.tsx"), /data-review-material/);
+	assert.doesNotMatch(settings, /data-review-material/);
 });
 test("shared components preserve native semantics and are reused", () => {
 	const source = read("src/design-system/controls.tsx");
 	assert.match(source, /type="checkbox" role="switch"/);
 	assert.match(source, /aria-hidden="true"/);
 	assert.match(source, /<button[\s\S]*type="button"/);
-	const clipboard = read("src/settings/ClipboardSettings.tsx");
-	assert.equal((clipboard.match(/<BloomSwitch/g) || []).length, 3);
-	assert.match(clipboard, /Capture copied images/);
+	const rows = read("src/settings/rows.tsx");
+	assert.match(rows, /<BloomSwitch/);
+	assert.match(rows, /<NotchButton/);
 	assert.match(read("src/clipboard-shell/main.tsx"), /design-system\/foundation\.css/);
 	assert.match(read("src/theme.ts"), /design-system\/foundation\.css/);
-	assert.match(clipboard, /<BloomNotice tone="warning"/);
-	assert.match(read("src/settings/HotkeySettings.tsx"), /<BloomButton/);
-	assert.doesNotMatch(clipboard, /<label/); // No nested labels when the shared switch supplies its own label.
+	assert.doesNotMatch(rows, /<label/); // No nested labels when the shared switch supplies its own label.
 });
-test("Clipboard metadata IPC, revision, consent and both existing toggle handlers are unchanged", () => {
-	const source = read("src/settings/ClipboardSettings.tsx"),
-		sf = ts.createSourceFile("ClipboardSettings.tsx", source, 99, true, ts.ScriptKind.TSX),
+test("Clipboard metadata IPC, revision and consent stay separate and explicit", () => {
+	const all = read("src/settings/services.ts"),
+		source = all.slice(
+			all.indexOf("export function useClipboardService"),
+			all.indexOf("export interface Usage")
+		),
+		sf = ts.createSourceFile("services.ts", source, 99, true, ts.ScriptKind.TS),
 		calls = [];
 	function visit(n) {
 		if (ts.isCallExpression(n) && n.expression.getText(sf) === "invoke")
@@ -58,42 +61,39 @@ test("Clipboard metadata IPC, revision, consent and both existing toggle handler
 	visit(sf);
 	assert.deepEqual(calls, [
 		['"clipboard_status"'],
-		['"clipboard_status"'],
-		['"clipboard_configure"', "{ enabled, remember }"],
-		['"clipboard_images_configure"', "{ enabled: e.target.checked }"],
-		['"clipboard_open"']
+		['"clipboard_paste_status"'],
+		['"clipboard_configure"', '{ enabled: next !== "off", remember: next === "always" }'],
+		['"clipboard_images_configure"', "{ enabled: next }"],
+		['"clipboard_paste_configure"', "{ enabled: next }"]
 	]);
-	assert.match(source, /value\.revision >= previous\.revision/);
-	assert.match(source, /configure\(event\.target\.checked\)/);
-	assert.match(source, /configure\(status\?\.enabled \?\? false, event\.target\.checked\)/);
+	assert.match(source, /next\.revision >= before\.revision/);
 	assert.doesNotMatch(source, /localStorage|save_setting|clipboard_(history|copy|clear|pin)/);
 });
 test("Clipboard feedback and complete privacy text remain accessible", () => {
-	const source = read("src/settings/ClipboardSettings.tsx"),
-		text = source.replace(/\s+/g, " ");
-	assert.match(source, /aria-busy=\{busy \|\| !status\}/);
-	assert.match(source, /Updating monitoring…/);
-	assert.equal((source.match(/aria-live="polite"/g) || []).length, 2);
-	assert.match(source, /tone="danger" role="alert"/);
+	const rows = read("src/settings/rows.tsx"),
+		window = read("src/settings/SettingsWindow.tsx"),
+		catalog = read("src/settings/catalog.ts");
+	assert.match(rows, /disabled=\{!services\.clipboard\.ready\}/);
+	assert.match(rows, /<Problem>\{services\.clipboard\.problem\}<\/Problem>/);
+	assert.match(read("src/settings/parts.tsx"), /role="alert"/);
+	assert.match(window, /className="set-toast" role="status"/);
 	for (const phrase of [
-		"Passwords",
-		"Sensitive content is not detected automatically",
-		"does not clear the current Windows clipboard",
-		"never history or pinned items",
-		"with your consent",
-		"lasts only for this session"
+		"May include passwords",
+		"Items are never saved to disk",
+		"turning it off clears them",
+		"Kept in memory for this session"
 	])
-		assert.ok(text.includes(phrase), phrase);
+		assert.ok(catalog.includes(phrase), phrase);
 	const files = [
 		"src/Settings.tsx",
 		...fs
 			.readdirSync("src/settings")
-			.filter((n) => n.endsWith(".tsx") && n !== "LauncherSettings.tsx")
+			.filter((n) => n.endsWith(".tsx"))
 			.map((n) => "src/settings/" + n)
 	];
 	for (const f of files) assert.doesNotMatch(read(f), /[\u0600-\u06ff]/, f);
 });
-test("review tooling retains provenance, safe overrides and all eight categories/states", () => {
+test("review tooling retains provenance, safe overrides and all six pages", () => {
 	const build = read("scripts/settings-v2-build.mjs");
 	for (const s of [
 		"BLOOM_SETTINGS_REVIEW_DIR",
@@ -106,24 +106,9 @@ test("review tooling retains provenance, safe overrides and all eight categories
 	])
 		assert.ok(build.includes(s), s);
 	const fixture = read("scripts/settings-v2-fixture.tsx");
-	for (const s of [
-		"clipboard-contract",
-		"clipboard-pending",
-		"switch-focus",
-		"Synthetic Clipboard failure",
-		"__reviewApplyTheme"
-	])
+	for (const s of ["Synthetic Clipboard failure", "Synthetic save failure", "__settings"])
 		assert.ok(fixture.includes(s), s);
 	const ui = read("scripts/settings-v2-ui.mjs");
-	for (const page of [
-		"general",
-		"appearance",
-		"notch",
-		"dock",
-		"overlays",
-		"launcher",
-		"clipboard",
-		"about"
-	])
-		assert.ok(ui.includes('"' + page + '"'));
+	for (const page of ["general", "look", "notch", "dock", "levels", "search"])
+		assert.ok(ui.includes('"' + page + '"'), page);
 });

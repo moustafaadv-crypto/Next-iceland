@@ -5,6 +5,7 @@ import {
 	Check,
 	Flag,
 	Music,
+	PanelBottom,
 	Pause,
 	Play,
 	Plus,
@@ -80,6 +81,7 @@ export function LanguageItem({ label, onOpen }: { label: string; onOpen: () => v
 
 const NOTICE_ICONS = {
 	check: Check,
+	dock: PanelBottom,
 	bolt: Zap,
 	battery: BatteryLow,
 	wifi: Wifi,

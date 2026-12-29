@@ -227,9 +227,7 @@ const compositionKeys = (target: EventTarget, name: string) => {
 		{ Calendar },
 		{ WifiPanel },
 		{ BluetoothPanel },
-		{ ClipboardSettings },
-		{ NotchTab },
-		{ useSettings }
+		{ SettingsRows }
 	] = await Promise.all([
 		import("../src/App"),
 		import("../src/Dock"),
@@ -237,9 +235,7 @@ const compositionKeys = (target: EventTarget, name: string) => {
 		import("../src/components/Calendar"),
 		import("../src/components/WifiPanel"),
 		import("../src/components/BluetoothPanel"),
-		import("../src/settings/ClipboardSettings"),
-		import("../src/settings/NotchTab"),
-		import("../src/settings/useSettings")
+		import("./settings-rows-fixture")
 	]);
 
 	// F02: the actual App effect runs. No other App startup effects run in this copy.
@@ -311,12 +307,13 @@ const compositionKeys = (target: EventTarget, name: string) => {
 		"Timer action prevents the native repeated-Enter click default without blocking normal buttons"
 	);
 
-	// F03: rendering, status/errors and switches all use production ClipboardSettings.
+	// F03: rendering, status/errors and consents all use the production Settings rows.
 	await show(
 		<div className="settings-container">
-			<ClipboardSettings />
+			<SettingsRows ids={["clipboard", "images", "paste"]} />
 		</div>
 	);
+	await tick();
 	check(count("clipboard_configure") === 0, "Settings rendering never configures monitoring");
 	check(
 		!/[\u0600-\u06ff]/.test(document.getElementById("root")!.textContent!),
@@ -329,12 +326,15 @@ const compositionKeys = (target: EventTarget, name: string) => {
 		check(matches.length === 1, "one named switch: " + name);
 		return matches[0];
 	};
-	for (const name of [
-		"Monitor copied text",
-		"Remember monitoring after restart",
-		"Capture copied images",
-		"Extended Paste"
-	]) {
+	const history = (name: string) =>
+		[...document.querySelectorAll<HTMLButtonElement>('[data-row="clipboard"] [role="radio"]')].find(
+			(choice) => choice.textContent === name
+		)!;
+	check(
+		history("Off").getAttribute("aria-checked") === "true" && !history("Off").disabled,
+		"monitoring is off until it is chosen"
+	);
+	for (const name of ["Save images too", "Paste directly in more apps"]) {
 		const input = control(name);
 		check(
 			input.type === "checkbox" && !input.checked && !input.disabled,
@@ -345,30 +345,27 @@ const compositionKeys = (target: EventTarget, name: string) => {
 		count("clipboard_images_configure") === 0 && count("clipboard_paste_configure") === 0,
 		"rendering never opts into image capture or Extended Paste"
 	);
-
 	check(
-		document.body.textContent?.includes("Sensitive content is not detected automatically") &&
-			document.body.textContent?.includes("does not clear the current Windows clipboard") &&
-			document.body.textContent?.includes("never history or pinned items"),
-		"privacy and consent warnings keep their exact meaning"
+		["May include passwords", "never saved to disk", "turning it off clears them"].every((words) =>
+			document.querySelector('[data-row="clipboard"]')!.textContent!.includes(words)
+		),
+		"privacy and consent warnings stay beside the choice"
 	);
-	(document.querySelector('[aria-label="Monitor copied text"]') as HTMLInputElement).click();
+	history("This session").click();
 	await tick();
 	check(
 		calls.filter((c) => c.cmd === "clipboard_configure").at(-1)?.args.enabled === true &&
 			clipboard.rememberMonitoring === false,
-		"explicit monitoring switch does not silently remember consent"
+		"explicit monitoring choice does not silently remember consent"
 	);
-	(
-		document.querySelector('[aria-label="Remember monitoring after restart"]') as HTMLInputElement
-	).click();
+	history("Always").click();
 	await tick();
 	check(
 		clipboard.enabled && clipboard.rememberMonitoring,
-		"remember switch preserves current monitoring state"
+		"remembering preserves current monitoring state"
 	);
 	const monitoringWrites = count("clipboard_configure");
-	control("Capture copied images").click();
+	control("Save images too").click();
 	await tick();
 	check(
 		clipboard.imageCapture &&
@@ -378,7 +375,7 @@ const compositionKeys = (target: EventTarget, name: string) => {
 			count("clipboard_configure") === monitoringWrites,
 		"image consent changes independently of monitoring/remember/paste"
 	);
-	control("Extended Paste").click();
+	control("Paste directly in more apps").click();
 	await tick();
 	check(
 		extendedPaste &&
@@ -388,26 +385,23 @@ const compositionKeys = (target: EventTarget, name: string) => {
 			count("clipboard_configure") === monitoringWrites,
 		"Extended Paste changes independently of other consents"
 	);
-	control("Capture copied images").click();
+	control("Save images too").click();
 	await tick();
 	check(
 		!clipboard.imageCapture && extendedPaste && clipboard.enabled && clipboard.rememberMonitoring,
 		"image consent can turn off without changing paste or monitoring"
 	);
-	control("Extended Paste").click();
+	control("Paste directly in more apps").click();
 	await tick();
 	check(
 		!extendedPaste && !clipboard.imageCapture && clipboard.enabled && clipboard.rememberMonitoring,
 		"Extended Paste returns to Safe Paste independently"
 	);
 	check(
-		document
-			.getElementById("extended-paste-description")
-			?.textContent?.includes("residual focus race") &&
-			document
-				.getElementById("extended-paste-description")
-				?.textContent?.includes("Insertion is not confirmed"),
-		"Extended Paste retains focus-race and insertion limitations"
+		["Presses Ctrl+V for you", "the item is only copied"].every((words) =>
+			document.querySelector('[data-row="paste"]')!.textContent!.includes(words)
+		),
+		"Extended Paste says what it does and when it only copies"
 	);
 	check(
 		!calls.some((c) => ["clipboard_snapshot", "clipboard_action"].includes(c.cmd)),
@@ -416,9 +410,12 @@ const compositionKeys = (target: EventTarget, name: string) => {
 	root!.unmount();
 	root = null;
 	failClipboardRead = true;
-	await show(<ClipboardSettings />);
+	await show(<SettingsRows ids={["clipboard"]} />);
 	await wait(
-		() => document.body.textContent?.includes("Could not read clipboard status"),
+		() =>
+			document
+				.querySelector('[role="alert"]')
+				?.textContent?.includes("could not read the Clipboard status"),
 		"Settings read error is English"
 	);
 	failClipboardRead = false;
@@ -582,34 +579,40 @@ const compositionKeys = (target: EventTarget, name: string) => {
 	await tick();
 	check(changes === 2, "Calendar repeated month navigation remains intentional");
 
-	let citySelections = 0,
-		cityCloses = 0;
-	function CityProbe() {
-		const state = useSettings();
-		return (
-			<NotchTab
-				{...(state as any)}
-				statusControls={null}
-				weatherEnabled
-				citySearchResults={[{ name: "Synthetic City", country: "QA", latitude: 10, longitude: 20 }]}
-				selectCity={() => citySelections++}
-				showCityDropdown
-				setShowCityDropdown={(value: boolean) => {
-					if (!value) cityCloses++;
-				}}
-			/>
-		);
-	}
-	await show(<CityProbe />);
-	const city = document.querySelector<HTMLInputElement>('[aria-label="Search city"]')!;
-	compositionKeys(city, "Enter");
-	check(citySelections === 0, "City search does not select a result during composition/repeat");
-	key(city, "Enter");
-	check(citySelections === 1, "City search selects once on deliberate Enter");
-	compositionKeys(city, "Escape");
-	check(cityCloses === 0, "City IME/repeat Escape preserves input");
-	key(city, "Escape");
-	check(cityCloses === 1, "City deliberate Escape closes only its results");
+	const emptyFetch = window.fetch;
+	window.fetch = (async () =>
+		new Response(
+			JSON.stringify({
+				results: [{ name: "Synthetic City", country: "QA", latitude: 10, longitude: 20 }]
+			})
+		)) as typeof fetch;
+	await show(<SettingsRows ids={["city"]} opened="city" />);
+	const city = () => document.querySelector<HTMLInputElement>('[aria-label="Weather city"]')!;
+	// The place is saved but never mirrored to localStorage, which this page shares.
+	const picked = () =>
+		calls.find((c) => c.cmd === "save_setting" && c.args.key === "bloom-weather-lat")?.args.value ??
+		null;
+	const found = () => document.body.textContent?.includes("Synthetic CityQA");
+	fill(city(), "Synth");
+	await wait(found, "City search shows the found places");
+	compositionKeys(city(), "Enter");
+	await tick();
+	check(picked() === null, "City search does not select a result during composition/repeat");
+	compositionKeys(city(), "Escape");
+	await tick();
+	check(found() && city().value === "Synth", "City IME/repeat Escape preserves input");
+	check(key(city(), "Escape").defaultPrevented, "City deliberate Escape is its own");
+	await tick();
+	check(!found() && city().value === "", "City deliberate Escape closes only its results");
+	fill(city(), "Synth");
+	await wait(found, "City search opens again");
+	key(city(), "Enter");
+	await wait(() => picked() === "10", "City search selects on deliberate Enter");
+	check(
+		calls.filter((c) => c.cmd === "save_setting" && c.args.key === "bloom-weather-lat").length === 1,
+		"and saves it once"
+	);
+	window.fetch = emptyFetch;
 
 	const volumeChanges: number[] = [],
 		brightnessChanges: number[] = [],

@@ -126,7 +126,7 @@ fn notch_edge_hover(
     let within = inside && cursor.y >= bounds.1 && cursor.y < bounds.1 + (8.0 * dpi).ceil() as i32;
     let delay = crate::utils::get_setting_str(app, "bloom-notch-edge-delay")
         .and_then(|s| s.parse::<i64>().ok())
-        .unwrap_or(200)
+        .unwrap_or(150)
         .clamp(0, 2000);
     NOTCH_EDGE_DWELLS
         .lock()
@@ -287,7 +287,7 @@ fn dock_edge_hover(
             let in_release = within_x && (0..release).contains(&distance);
             let delay = crate::utils::get_setting_str(app, "bloom-dock-edge-delay")
                 .and_then(|value| value.parse::<i64>().ok())
-                .unwrap_or(100)
+                .unwrap_or(150)
                 .clamp(0, 2000);
             (in_band, in_release, delay)
         },

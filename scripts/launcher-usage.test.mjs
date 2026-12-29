@@ -29,18 +29,20 @@ test("recording is attached only to confirmed native launch results", () => {
 	assert.match(read("src-tauri/src/launcher_usage.rs"), /let Ok\(actual\) = result else/);
 });
 test("frontend has no recording command, activity watcher or networking", () => {
-	const s = read("src/launcher-shell/usage.ts") + read("src/settings/UsageSettings.tsx");
+	const services = read("src/settings/services.ts");
+	const s = read("src/launcher-shell/usage.ts") + services.slice(services.indexOf("interface Usage "));
 	assert.doesNotMatch(
 		s,
 		/launcher_usage_record|setInterval|fetch\(|navigator\.clipboard|save_setting|hotkey_configure/
 	);
+	const catalog = read("src/settings/catalog.ts");
 	for (const copy of [
-		"Record local usage",
-		"Show suggestions",
+		"Suggest from my usage",
+		"Stays on this PC",
 		"Clear usage history",
-		"Excluded applications"
+		"Excluded apps"
 	])
-		assert.ok(s.includes(copy));
+		assert.ok(catalog.includes(copy), copy);
 	assert.ok(read("src/launcher-shell/home.tsx").includes('activity("Suggestions"'));
 	assert.ok(read("src/launcher-shell/home.tsx").includes('activity("Recent"'));
 });

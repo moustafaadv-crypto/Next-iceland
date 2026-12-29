@@ -195,14 +195,14 @@ try {
 				surface === "launcher"
 					? "!!document.querySelector('.launcher-home')"
 					: "!!window.__frostFixture&&!!document.querySelector(" +
-							JSON.stringify(surface === "clipboard" ? ".clipboard-shell" : ".settings-container") +
+							JSON.stringify(".clipboard-shell") +
 							")"
 			)
 		);
 	};
 	for (const version of ["before", "after"])
 		for (const theme of ["light", "dark"])
-			for (const surface of ["launcher", "clipboard", "settings"]) {
+			for (const surface of ["launcher", "clipboard"]) {
 				await open(version, surface, theme);
 				if (version === "after" && surface === "clipboard") {
 					check(
@@ -340,28 +340,6 @@ try {
 		"Undo restores the item",
 		await evaluate("window.__frostFixture.snapshot().items.length===6")
 	);
-	await open("after", "settings", "light");
-	check(
-		"Clipboard shortcut defaults off",
-		await evaluate(
-			"!document.querySelector('[aria-label=\"Enable Clipboard shortcut\"]').checked&&!window.__frostFixture.calls.some(c=>c.cmd==='clipboard_hotkey_configure')"
-		)
-	);
-	await click('[aria-label="Capture copied images"]');
-	check(
-		"image capture uses separate explicit consent",
-		await evaluate(
-			"window.__frostFixture.calls.some(c=>c.cmd==='clipboard_images_configure'&&c.args.enabled===true)"
-		)
-	);
-	await click('[aria-label="Enable Clipboard shortcut"]');
-	await text("Apply shortcut", ".settings-container");
-	check(
-		"hotkey enabled only by explicit Apply",
-		await evaluate(
-			"window.__frostFixture.calls.some(c=>c.cmd==='clipboard_hotkey_configure'&&c.args.config.enabled===true&&c.args.config.shortcut==='Ctrl+Shift+V')"
-		)
-	);
 	check("no runtime errors", errors.length === 0);
 	check("no external requests", requests.length === 0);
 	fs.writeFileSync(
@@ -372,7 +350,7 @@ try {
 			2
 		)
 	);
-	const rows = ["launcher", "clipboard", "settings", "notch", "dock", "overlay"]
+	const rows = ["launcher", "clipboard", "notch", "dock", "overlay"]
 		.map(
 			(surface) =>
 				"<h2>" +
@@ -408,7 +386,7 @@ try {
 		'<!doctype html><html lang="en"><meta charset="utf-8"><title>Bloom M7.4 production review</title><style>body{font:14px Segoe UI;background:#e5e9ee;color:#182435;margin:24px}.pair{display:flex;gap:16px;align-items:flex-start}figure{margin:0;max-width:48%}img{max-width:100%;border:1px solid #9aa8b5}h2{margin-top:40px}figcaption{text-transform:capitalize;margin:6px 0}</style><h1>M7.4 Frost · Production component review</h1><p>Existing M7.3 baseline versus current production source. Synthetic data only; solid fallback is shown. Native acrylic, focus, hotkey registration and paste acceptance are NOT verified by these screenshots.</p>' +
 			rows
 	);
-	console.log(checks.length + " focused UI checks PASS; 24 before/after screenshots.");
+	console.log(checks.length + " focused UI checks PASS; 20 before/after screenshots.");
 	await call("Browser.close");
 } catch (error) {
 	console.error(error);

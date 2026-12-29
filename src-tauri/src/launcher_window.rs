@@ -347,7 +347,11 @@ pub fn limit_capture(app: &AppHandle, view: CommandView) {
     let Ok(hwnd) = window.hwnd() else {
         return;
     };
-    let affinity = if hide { WDA_EXCLUDEFROMCAPTURE } else { WDA_NONE };
+    let affinity = if hide {
+        WDA_EXCLUDEFROMCAPTURE
+    } else {
+        WDA_NONE
+    };
     if unsafe { SetWindowDisplayAffinity(hwnd, affinity) }.is_err() {
         crate::diagnostics::record("clipboard_capture", &format!("hide={hide} result=failed"));
     }
@@ -481,6 +485,22 @@ pub fn launcher_shell_ready(window: WebviewWindow, generation: u64) -> Result<()
 #[tauri::command]
 pub fn launcher_shell_dismiss(window: WebviewWindow, generation: u64) -> Result<(), String> {
     coordinator(&window, generation)?.dispatch(Event::Dismiss(generation, true));
+    Ok(())
+}
+/// Closes Search and opens Settings at the chosen setting.
+#[tauri::command]
+pub fn launcher_open_setting(
+    app: AppHandle,
+    window: WebviewWindow,
+    generation: u64,
+    id: String,
+) -> Result<(), String> {
+    let coordinator = coordinator(&window, generation)?;
+    if !coordinator.current(generation, Phase::Open) {
+        return Err("Launcher is closing or closed.".into());
+    }
+    crate::commands::open_setting(app, id)?;
+    coordinator.dispatch(Event::Dismiss(generation, false));
     Ok(())
 }
 /// Closes Search and opens the Shelf in the Notch, ready for the keyboard.

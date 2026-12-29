@@ -268,76 +268,7 @@ try {
 			"!document.querySelector('[aria-label=Suggestions]')&&!document.querySelector('[aria-label=Recent]')"
 		)
 	);
-	const settings = async (theme = "light", mode = "usage") => {
-		await metrics(760, 760);
-		await call("Page.navigate", {
-			url:
-				pathToFileURL(path.join(out, "settings/index.html")).href +
-				"?" +
-				new URLSearchParams({ theme, mode })
-		});
-		await sleep(550);
-		await call("Page.bringToFront");
-		check(
-			"Settings " + theme + "/" + mode + " mounted",
-			await evaluate("!!document.querySelector('.usage-settings')&&!!window.__usageSettingsFixture")
-		);
-	};
-	await settings("light", "first-use");
-	check(
-		"local recording is explicitly opt in",
-		await evaluate(
-			"!document.querySelector('[aria-label=\"Record local usage\"]').checked&&document.querySelector('[aria-label=\"Show suggestions\"]').disabled&&!window.__usageSettingsFixture.calls.some(c=>c.cmd==='launcher_usage_configure')"
-		)
-	);
-	await click('[aria-label="Record local usage"]');
-	check(
-		"opt in is a confirmed Settings mutation",
-		await evaluate(
-			"window.__usageSettingsFixture.usage.recording&&document.querySelector('[aria-label=\"Record local usage\"]').checked"
-		)
-	);
-	await click('[aria-label="Show suggestions"]');
-	check(
-		"suggestions can be disabled independently",
-		await evaluate(
-			"window.__usageSettingsFixture.usage.recording&&!window.__usageSettingsFixture.usage.suggestions"
-		)
-	);
-	await settings();
-	await click(".usage-exclusions summary");
-	await evaluate(
-		"(()=>{const e=document.querySelector('[aria-label=\"Application to exclude\"]');Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,'value').set.call(e,'app-0000000000000004');e.dispatchEvent(new Event('change',{bubbles:true}));})()"
-	);
-	await sleep(100);
-	await text("Exclude", ".usage-settings");
-	check(
-		"excluding removes saved usage and displays a manageable entry",
-		await evaluate(
-			"window.__usageSettingsFixture.usage.records.length===9&&document.querySelector('.usage-exclusions ul').textContent.includes('Microsoft Edge')"
-		)
-	);
-	await click('[aria-label="Remove exclusion for Microsoft Edge"]');
-	check(
-		"removing exclusion does not resurrect deleted usage",
-		await evaluate(
-			"window.__usageSettingsFixture.usage.records.length===9&&window.__usageSettingsFixture.usage.excluded.length===0"
-		)
-	);
-	await text("Clear history", ".usage-settings");
-	check(
-		"clear requires confirmation",
-		await evaluate(
-			"window.__usageSettingsFixture.usage.records.length===9&&!!document.querySelector('[aria-label=\"Clear usage confirmation\"]')"
-		)
-	);
-	await text("Clear local history", ".usage-settings");
-	check(
-		"clear preserves consent and never mutates pins or shortcut preferences",
-		await evaluate(
-			"window.__usageSettingsFixture.usage.records.length===0&&window.__usageSettingsFixture.usage.recording&&!window.__usageSettingsFixture.calls.some(c=>/launcher_pins_mutate|save_setting|hotkey_configure/.test(c.cmd))"
-		)
-	);
+	// Consent, exclusions and clearing are checked in settings-v2-ui.mjs.
 	for (const theme of ["light", "dark"]) {
 		await nav("usage", theme);
 		check(
@@ -351,33 +282,6 @@ try {
 			captureBeyondViewport: false
 		});
 		fs.writeFileSync(path.join(out, "home-" + theme + ".png"), Buffer.from(shot.data, "base64"));
-		await settings(theme);
-		check(
-			theme + " Settings rows use the actual base layout",
-			await evaluate(
-				"[...document.querySelectorAll('.usage-settings .setting-item')].every(e=>getComputedStyle(e).display==='flex')&&getComputedStyle(document.querySelector('.setting-info')).flexDirection==='column'"
-			)
-		);
-		check(
-			theme + " Settings fit without horizontal overflow",
-			await evaluate(
-				"document.querySelector('.settings-container').scrollWidth<=innerWidth&&document.documentElement.scrollWidth<=innerWidth"
-			)
-		);
-		check(
-			theme + " Settings labels use the readable semantic foreground",
-			await evaluate(
-				"[...document.querySelectorAll('.usage-settings .setting-label')].every(e=>getComputedStyle(e).color===getComputedStyle(document.querySelector('.usage-settings')).color)"
-			)
-		);
-		const image = await call("Page.captureScreenshot", {
-			format: "png",
-			captureBeyondViewport: false
-		});
-		fs.writeFileSync(
-			path.join(out, "settings-" + theme + ".png"),
-			Buffer.from(image.data, "base64")
-		);
 		console.log(theme + " previews PASS");
 	}
 	check("no runtime errors", errors.length === 0);
@@ -389,7 +293,7 @@ try {
 				checks,
 				errors,
 				externalRequests: requests,
-				previewCount: 4,
+				previewCount: 2,
 				nativeAcceptance: "Not performed"
 			},
 			null,

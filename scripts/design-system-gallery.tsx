@@ -2,7 +2,7 @@
 import { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { mockIPC } from "@tauri-apps/api/mocks";
-import { Search, Settings, MoreHorizontal, AppWindow, Pin, X } from "lucide-react";
+import { Search, MoreHorizontal, AppWindow, Pin, X } from "lucide-react";
 import { applyTheme } from "../src/theme";
 import {
 	BloomSwitch,
@@ -18,9 +18,8 @@ import {
 	BloomToast
 } from "../src/design-system/controls";
 import { BloomContextMenu } from "../src/design-system/ContextMenu";
-import { SettingRow } from "../src/settings/SettingRow";
+import { Choice } from "../src/settings/parts";
 import "../src/Settings.css";
-import "../src/SettingsV2.css";
 mockIPC((cmd) => {
 	if (cmd === "frost_material") return false;
 	throw Error("Native command disabled in gallery: " + cmd);
@@ -145,27 +144,32 @@ function Gallery() {
 				</div>
 			</section>
 			<section>
-				<h2>Settings rows and native inputs</h2>
-				<div className="setting-group">
-					<SettingRow icon={Settings} label="Example toggle" desc="Fixture state only">
+				<h2>Settings rows</h2>
+				<div className="set-row">
+					<div className="set-line">
+						<div className="set-label">
+							Example toggle<small>Fixture state only</small>
+						</div>
 						<BloomSwitch
 							aria-label="Example toggle"
 							checked={enabled}
 							onChange={(e) => setEnabled(e.target.checked)}
 						/>
-					</SettingRow>
-					<SettingRow icon={Settings} label="Density sample">
-						<select className="settings-select" defaultValue="Compact">
-							<option>Compact</option>
-							<option>Comfortable</option>
-						</select>
-					</SettingRow>
-					<SettingRow icon={Settings} label="Level sample">
-						<input aria-label="Level sample" type="range" min="0" max="100" defaultValue="50" />
-					</SettingRow>
-					<SettingRow icon={Settings} label="Native checkbox">
-						<input type="checkbox" />
-					</SettingRow>
+					</div>
+				</div>
+				<div className="set-row">
+					<div className="set-line">
+						<div className="set-label">Example choice</div>
+						<Choice
+							label="Example choice"
+							value={enabled ? "on" : "off"}
+							options={[
+								{ id: "off", label: "Off" },
+								{ id: "on", label: "On" }
+							]}
+							onChoose={(next) => setEnabled(next === "on")}
+						/>
+					</div>
 				</div>
 			</section>
 			<section>
