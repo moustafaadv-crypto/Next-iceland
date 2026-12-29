@@ -1063,8 +1063,7 @@ pub async fn focus_window(app: AppHandle, hwnd: isize) -> bool {
     tauri::async_runtime::spawn_blocking(move || unsafe {
         use windows::Win32::UI::WindowsAndMessaging::{
             BringWindowToTop, FlashWindow, GetAncestor, GetForegroundWindow, IsIconic, IsWindow,
-            IsWindowVisible, SetForegroundWindow, ShowWindow, GA_ROOTOWNER, SW_MINIMIZE,
-            SW_RESTORE, SW_SHOW,
+            IsWindowVisible, SetForegroundWindow, ShowWindow, GA_ROOTOWNER, SW_SHOW,
         };
         let hwnd = HWND(hwnd as *mut _);
         if !IsWindow(Some(hwnd)).as_bool() {
@@ -1087,8 +1086,7 @@ pub async fn focus_window(app: AppHandle, hwnd: isize) -> bool {
             && IsWindowVisible(hwnd).as_bool()
             && !IsIconic(hwnd).as_bool()
         {
-            let _ = ShowWindow(hwnd, SW_MINIMIZE);
-            return IsIconic(hwnd).as_bool();
+            return crate::window_commands::minimize(hwnd);
         }
 
         if !IsWindowVisible(hwnd).as_bool() {
@@ -1096,7 +1094,7 @@ pub async fn focus_window(app: AppHandle, hwnd: isize) -> bool {
         }
         if IsIconic(hwnd).as_bool() {
             bring_restore_position_on_screen(hwnd);
-            let _ = ShowWindow(hwnd, SW_RESTORE);
+            crate::window_commands::restore(hwnd);
         }
 
         if SetForegroundWindow(hwnd).as_bool() && GetForegroundWindow() == hwnd {
@@ -1127,7 +1125,7 @@ pub async fn focus_app_windows(hwnds: Vec<isize>) {
     tauri::async_runtime::spawn_blocking(move || unsafe {
         use windows::Win32::UI::WindowsAndMessaging::{
             GetForegroundWindow, IsIconic, IsWindowVisible, SetForegroundWindow, ShowWindow,
-            SW_RESTORE, SW_SHOW,
+            SW_SHOW,
         };
         let Some(&most_recent) = hwnds.first() else {
             return;
@@ -1146,7 +1144,7 @@ pub async fn focus_app_windows(hwnds: Vec<isize>) {
         }
         if IsIconic(hwnd).as_bool() {
             bring_restore_position_on_screen(hwnd);
-            let _ = ShowWindow(hwnd, SW_RESTORE);
+            crate::window_commands::restore(hwnd);
         }
         let _ = SetForegroundWindow(hwnd);
     })
@@ -3167,15 +3165,8 @@ pub async fn restart_bloom(handle: AppHandle) {
 
 #[tauri::command]
 pub async fn close_window(hwnd: isize) {
-    tauri::async_runtime::spawn_blocking(move || unsafe {
-        use windows::Win32::UI::WindowsAndMessaging::{PostMessageW, WM_CLOSE};
-        let hwnd = HWND(hwnd as *mut _);
-        let _ = PostMessageW(
-            Some(hwnd),
-            WM_CLOSE,
-            windows::Win32::Foundation::WPARAM(0),
-            windows::Win32::Foundation::LPARAM(0),
-        );
+    tauri::async_runtime::spawn_blocking(move || {
+        crate::window_commands::close(HWND(hwnd as *mut _));
     })
     .await
     .unwrap_or_default();

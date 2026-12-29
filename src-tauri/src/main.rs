@@ -50,6 +50,7 @@ mod updater;
 mod usb;
 mod utils;
 mod wifi;
+mod window_commands;
 mod window_region;
 
 use std::sync::atomic::Ordering;
