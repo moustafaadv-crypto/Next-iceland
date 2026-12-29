@@ -83,7 +83,9 @@ mockIPC(
 				addEventListener("pointerup", () => resolve(true), { once: true })
 			);
 		}
-		if (cmd === "focus_window") calls.push(`focus_window ${(args as any).hwnd}`);
+		if (cmd === "focus_window") calls.push(`focus_window ${(args as any).hwnd} ${(args as any).open}`);
+		if (cmd === "dock_window_peek")
+			calls.push(`dock_window_peek ${(args as any).hwnd} ${JSON.stringify((args as any).cards)}`);
 		if (cmd === "load_settings") return settings;
 		if (cmd === "load_pinned_apps" || cmd === "get_active_windows") return structuredClone(apps);
 		if (["get_installed_apps", "get_dock_extras", "get_tray_apps"].includes(cmd)) return [];

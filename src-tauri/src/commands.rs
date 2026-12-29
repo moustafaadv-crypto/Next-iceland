@@ -1055,7 +1055,7 @@ fn last_focused_window() -> Option<HWND> {
 }
 
 #[tauri::command]
-pub async fn focus_window(app: AppHandle, hwnd: isize) -> bool {
+pub async fn focus_window(app: AppHandle, hwnd: isize, open: Option<bool>) -> bool {
     let dock = app
         .get_webview_window("dock")
         .and_then(|window| window.hwnd().ok())
@@ -1085,6 +1085,8 @@ pub async fn focus_window(app: AppHandle, hwnd: isize) -> bool {
         if (foreground == hwnd || GetAncestor(foreground, GA_ROOTOWNER) == hwnd)
             && IsWindowVisible(hwnd).as_bool()
             && !IsIconic(hwnd).as_bool()
+            // A card in the Dock preview only ever opens its window.
+            && open != Some(true)
         {
             return crate::window_commands::minimize(hwnd);
         }

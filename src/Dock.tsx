@@ -51,6 +51,7 @@ import {
 	type DropTarget,
 	type FileDragView
 } from "./dockFileDrag";
+import { createWindowPeek } from "./dockPeek";
 import { activationReport, changedActivation } from "./activationGeometry";
 
 import {
@@ -1928,6 +1929,57 @@ const Dock = memo(function Dock() {
 			window.removeEventListener("pointercancel", windowDrag.release);
 		};
 	}, [windowDrag]);
+	// Resting on a card shows that window in full, without opening it.
+	const peekPointer = useRef<{ x: number; y: number } | null>(null);
+	const windowPeek = useMemo(
+		() =>
+			createWindowPeek({
+				show: (hwnd) => {
+					const preview = previewRef.current?.getBoundingClientRect();
+					if (!preview) return;
+					invoke("dock_window_peek", {
+						hwnd,
+						cards: physicalBox(preview, window.devicePixelRatio)
+					}).catch(() => {});
+				},
+				hide: () => {
+					invoke("dock_window_peek", { hwnd: null, cards: null }).catch(() => {});
+				}
+			}),
+		[]
+	);
+	// The wheel can bring another window under a resting pointer.
+	const peekUnderPointer = () => {
+		const at = peekPointer.current;
+		if (!at) return;
+		const card = document
+			.elementFromPoint(at.x, at.y)
+			?.closest<HTMLElement>("[data-preview-hwnd]");
+		if (card && previewRef.current?.contains(card))
+			windowPeek.over(Number(card.dataset.previewHwnd));
+	};
+	const stopPeek = () => {
+		peekPointer.current = null;
+		windowPeek.stop();
+	};
+	const peekBlocked =
+		!dockPreviewEnabled ||
+		isHidden ||
+		isDragging ||
+		dockPopupRequested ||
+		fileDragActive ||
+		draggedWindow !== null ||
+		!previewData ||
+		hoveredApp !== previewData.id;
+	useEffect(() => {
+		if (peekBlocked) stopPeek();
+	}, [peekBlocked, previewData?.id]);
+	useEffect(() => stopPeek, []);
+	const openPreviewed = async (hwnd: number) => {
+		// The picture stays until the window itself is in front of it.
+		await invoke("focus_window", { hwnd, open: true }).catch(() => {});
+		stopPeek();
+	};
 	const previewCard = (hwnd: number) => ({
 		"data-window-drag": draggedWindow === hwnd ? "out" : undefined,
 		onPointerDown: (e: React.PointerEvent) => {
@@ -1935,7 +1987,7 @@ const Dock = memo(function Dock() {
 				windowDrag.press(hwnd, { x: e.clientX, y: e.clientY });
 		},
 		onClick: () => {
-			if (windowDrag.clicks()) void invoke("focus_window", { hwnd });
+			if (windowDrag.clicks()) void openPreviewed(hwnd);
 		}
 	});
 	// The window list is the ordinary preview, opened by the hold.
@@ -2317,9 +2369,15 @@ const Dock = memo(function Dock() {
 												isPreviewHoveredRef.current = true;
 												enterPreviewApp(id);
 											}}
+											onPointerMove={(e) => {
+												if (e.pointerType === "touch" || e.buttons || peekBlocked) return;
+												peekPointer.current = { x: e.clientX, y: e.clientY };
+												peekUnderPointer();
+											}}
 											onMouseLeave={(e) => {
 												if (hoveredAppRef.current !== e.currentTarget.dataset.previewId) return;
 												isPreviewHoveredRef.current = false;
+												stopPeek();
 												leavePreviewApp();
 												setPressedApp(null);
 											}}
@@ -2332,7 +2390,10 @@ const Dock = memo(function Dock() {
 												holding={fileDrag.holding}
 												cardProps={previewCard}
 												onClose={handleClosePreview}
-												onShow={() => loadVisiblePreviews.current()}
+												onShow={() => {
+													loadVisiblePreviews.current();
+													peekUnderPointer();
+												}}
 											/>
 										</motion.div>
 									)}

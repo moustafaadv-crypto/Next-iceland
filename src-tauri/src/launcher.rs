@@ -225,7 +225,7 @@ pub async fn launcher_activate(app: AppHandle, window: WebviewWindow, path: Stri
     // ShellExecute; matching a PWA by browser executable would open the wrong app.
     let running = crate::commands::get_active_windows().await;
     if let Some(hwnd) = running.iter().find(|a| a.path.eq_ignore_ascii_case(&path)).and_then(|a| a.hwnd) {
-        if crate::commands::focus_window(app.clone(),hwnd).await { return Ok(()); }
+        if crate::commands::focus_window(app.clone(),hwnd,None).await { return Ok(()); }
     }
     crate::commands::open_app_checked(app,path).await
 }

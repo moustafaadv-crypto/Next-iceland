@@ -51,6 +51,7 @@ mod usb;
 mod utils;
 mod wifi;
 mod window_commands;
+mod window_peek;
 mod window_region;
 
 use std::sync::atomic::Ordering;
@@ -304,6 +305,7 @@ fn main() {
                     dock_drop::dock_drop_raise,
                     dock_drop::dock_drop_cancel,
                     dock_window_drag::dock_window_drag,
+                    window_peek::dock_window_peek,
                     dock_extras::get_dock_extras,
                     dock_extras::open_dock_extra,
                     dock_extras::eject_dock_extra,
