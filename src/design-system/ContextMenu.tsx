@@ -8,11 +8,14 @@ export interface BloomMenuAction {
 }
 export function BloomContextMenu({
 	anchor,
+	at,
 	title,
 	actions,
 	close
 }: {
 	anchor: HTMLElement;
+	/** Where the pointer asked for it; beside the anchor when left out. */
+	at?: { x: number; y: number };
 	title: string;
 	actions: BloomMenuAction[];
 	close(restore?: boolean): void;
@@ -21,8 +24,12 @@ export function BloomContextMenu({
 		r = anchor.getBoundingClientRect();
 	const width = Math.min(236, innerWidth - 16),
 		height = 48 + actions.length * 36;
-	const x = r.right + width + 16 < innerWidth ? r.right + 6 : Math.max(8, r.left - width - 6),
-		y = Math.max(8, Math.min(r.top, innerHeight - height - 8));
+	const x = at
+			? Math.max(8, Math.min(at.x, innerWidth - width - 8))
+			: r.right + width + 16 < innerWidth
+				? r.right + 6
+				: Math.max(8, r.left - width - 6),
+		y = Math.max(8, Math.min(at?.y ?? r.top, innerHeight - height - 8));
 	useEffect(() => {
 		ref.current?.querySelector<HTMLButtonElement>("button:not(:disabled)")?.focus();
 		const outside = (e: PointerEvent) => {
@@ -31,7 +38,7 @@ export function BloomContextMenu({
 		};
 		document.addEventListener("pointerdown", outside);
 		return () => document.removeEventListener("pointerdown", outside);
-	}, [anchor]);
+	}, [anchor, at]);
 	return (
 		<div
 			ref={ref}

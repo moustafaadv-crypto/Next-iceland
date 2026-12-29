@@ -46,6 +46,11 @@ export function ClipboardApp() {
 	const [selectedId, setSelectedId] = useState<number | null>(null);
 	const [preview, setPreview] = useState(false);
 	const [management, setManagement] = useState<HTMLElement | null>(null);
+	const [itemMenu, setItemMenu] = useState<{
+		anchor: HTMLElement;
+		at: { x: number; y: number };
+		id: number;
+	} | null>(null);
 	const [confirmation, setConfirmation] = useState<{ revision: number; stop: boolean } | null>(
 		null
 	);
@@ -62,6 +67,7 @@ export function ClipboardApp() {
 	const rows = filteredResults(snapshot?.items ?? [], query, pinned, filter);
 	const selected = selection(rows, selectedId);
 	const item = rows.find((row) => row.id === selected);
+	const menuRow = itemMenu && rows.find((row) => row.id === itemMenu.id);
 	useEffect(() => {
 		let disposed = false;
 		setFullImage("");
@@ -483,6 +489,16 @@ export function ClipboardApp() {
 								role="presentation"
 								className={`clip-row ${selected === row.id ? "selected" : ""}`}
 								key={row.id}
+								onContextMenu={(event) => {
+									event.preventDefault();
+									setSelectedId(row.id);
+									setManagement(null);
+									setItemMenu({
+										anchor: event.currentTarget.querySelector<HTMLElement>(".clip-text")!,
+										at: { x: event.clientX, y: event.clientY },
+										id: row.id
+									});
+								}}
 							>
 								<button
 									type="button"
@@ -657,6 +673,52 @@ export function ClipboardApp() {
 					Arrows Navigate · Enter Paste · Ctrl+C Copy · Space Image preview · Escape Back
 				</CommandFooter>
 			</div>
+			{menuRow && itemMenu && confirmation === null && (
+				<BloomContextMenu
+					anchor={itemMenu.anchor}
+					at={itemMenu.at}
+					title={menuRow.image ? "Image" : menuRow.text.trim().slice(0, 40)}
+					close={(restore = true) => {
+						if (restore) itemMenu.anchor.focus();
+						setItemMenu(null);
+					}}
+					actions={[
+						{
+							label: "Paste",
+							disabled: busy,
+							run: () => void act({ kind: "paste", id: menuRow.id })
+						},
+						{
+							label: "Copy",
+							disabled: busy,
+							run: () => void act({ kind: "copy", id: menuRow.id })
+						},
+						menuRow.image
+							? {
+									label: "Save As…",
+									disabled: busy,
+									run: () => void act({ kind: "save", id: menuRow.id })
+								}
+							: {
+									label: "Put on Shelf",
+									disabled: busy,
+									run: () => void act({ kind: "shelf", id: menuRow.id })
+								},
+						{
+							label: menuRow.pinned ? "Unpin" : "Pin",
+							disabled: busy,
+							run: () => void act({ kind: "pin", id: menuRow.id })
+						},
+						{ label: "Preview", run: () => setPreview(true) },
+						{
+							label: "Delete",
+							destructive: true,
+							disabled: busy,
+							run: () => void act({ kind: "delete", id: menuRow.id })
+						}
+					]}
+				/>
+			)}
 			{management && confirmation === null && (
 				<BloomContextMenu
 					anchor={management}

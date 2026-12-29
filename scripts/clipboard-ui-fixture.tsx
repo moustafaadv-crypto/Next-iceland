@@ -359,6 +359,38 @@ async function run() {
 				"toast Undo restores original position"
 			);
 			check(order().join() === "clip-1,clip-2,clip-3", "Undo restores correct row order");
+			const rightClick = async (id: number) => {
+				document.getElementById(`clip-${id}`)!.dispatchEvent(
+					new MouseEvent("contextmenu", {
+						bubbles: true,
+						cancelable: true,
+						clientX: 60,
+						clientY: 90
+					})
+				);
+				await wait(() => !!document.querySelector('[role="menu"]'), "right click opens a menu");
+			};
+			await rightClick(2);
+			check(
+				[...document.querySelectorAll('[role="menuitem"]')].map((e) => e.textContent).join() ===
+					"Paste,Copy,Put on Shelf,Pin,Preview,Delete",
+				"text menu offers the Shelf"
+			);
+			const box = document.querySelector('[role="menu"]')!.getBoundingClientRect();
+			check(box.left >= 0 && box.right <= innerWidth && box.bottom <= innerHeight, "menu fits");
+			(document.querySelectorAll('[role="menuitem"]')[2] as HTMLElement).click();
+			await wait(
+				() =>
+					!document.querySelector('[role="menu"]') &&
+					calls.some(({ args }: any) => args?.action?.kind === "shelf" && args.action.id === 2),
+				"Put on Shelf acts on the clicked row"
+			);
+			await rightClick(3);
+			key(document.activeElement as HTMLElement, "Escape");
+			await wait(
+				() => !document.querySelector('[role="menu"]') && closed === 0,
+				"Escape closes only the menu"
+			);
 			rowAction(1, "Delete item").click();
 			await tick();
 			rowAction(3, "Delete item").click();
