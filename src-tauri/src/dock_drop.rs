@@ -63,7 +63,7 @@ static RAISED: Mutex<Vec<Raised>> = Mutex::new(Vec::new());
 static WATCHING: AtomicBool = AtomicBool::new(false);
 
 #[derive(Clone, Copy)]
-struct Raised {
+pub(crate) struct Raised {
     window: isize,
     previous_foreground: isize,
     above: isize,
@@ -285,7 +285,7 @@ fn register(window: &WebviewWindow) {
     drop(previous);
 }
 
-fn is_dock(window: &WebviewWindow) -> bool {
+pub(crate) fn is_dock(window: &WebviewWindow) -> bool {
     crate::activation::surface(window.label()) == Some("dock")
 }
 
@@ -470,7 +470,7 @@ fn with_shell<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static) -> O
 }
 
 /// A process we may not even query the token of runs above our own level.
-fn is_elevated(hwnd: isize) -> bool {
+pub(crate) fn is_elevated(hwnd: isize) -> bool {
     use windows::Win32::Foundation::{ERROR_ACCESS_DENIED, HANDLE};
     use windows::Win32::Security::{
         GetTokenInformation, TokenElevation, TOKEN_ELEVATION, TOKEN_QUERY,
@@ -610,7 +610,7 @@ pub async fn dock_drop_open(
     Ok(())
 }
 
-fn valid(hwnd: isize) -> Option<HWND> {
+pub(crate) fn valid(hwnd: isize) -> Option<HWND> {
     let window = HWND(hwnd as *mut _);
     (hwnd != 0 && unsafe { IsWindow(Some(window)) }.as_bool()).then_some(window)
 }
@@ -641,7 +641,7 @@ unsafe fn window_above(hwnd: HWND) -> isize {
 
 /// Brings a window forward without ever minimizing it. `None` when it is gone
 /// or not responding.
-fn raise(hwnd: isize) -> Option<Raised> {
+pub(crate) fn raise(hwnd: isize) -> Option<Raised> {
     let window = valid(hwnd)?;
     let flags = SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_ASYNCWINDOWPOS;
     unsafe {

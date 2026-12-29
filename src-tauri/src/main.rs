@@ -18,6 +18,7 @@ mod commands;
 mod desktop_recovery;
 mod diagnostics;
 mod dock_drop;
+mod dock_window_drag;
 mod dock_extras;
 mod emergency_exit;
 mod frost;
@@ -300,6 +301,7 @@ fn main() {
                     dock_drop::dock_drop_open,
                     dock_drop::dock_drop_raise,
                     dock_drop::dock_drop_cancel,
+                    dock_window_drag::dock_window_drag,
                     dock_extras::get_dock_extras,
                     dock_extras::open_dock_extra,
                     dock_extras::eject_dock_extra,

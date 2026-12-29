@@ -60,6 +60,15 @@ mockIPC(
 				);
 			return;
 		}
+		if (cmd === "dock_window_drag") {
+			const { start } = args as any;
+			calls.push(`dock_window_drag ${JSON.stringify(start)}`);
+			if (start.hwnd === 60) throw "This app runs as administrator, so Bloom can’t move it.";
+			return new Promise((resolve) =>
+				addEventListener("pointerup", () => resolve(true), { once: true })
+			);
+		}
+		if (cmd === "focus_window") calls.push(`focus_window ${(args as any).hwnd}`);
 		if (cmd === "load_settings") return settings;
 		if (cmd === "load_pinned_apps" || cmd === "get_active_windows") return structuredClone(apps);
 		if (["get_installed_apps", "get_dock_extras", "get_tray_apps"].includes(cmd)) return [];

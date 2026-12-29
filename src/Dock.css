@@ -877,3 +877,7 @@ body {
 		transform: scaleX(0.13);
 	}
 }
+/* A window being dragged out of its preview card. */
+.preview-item[data-window-drag="out"] {
+	opacity: 0.25;
+}

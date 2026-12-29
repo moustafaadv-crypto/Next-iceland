@@ -11,6 +11,7 @@ import { settingHandler, settingState, useSettingsSync } from "./hooks/useSettin
 import { reloadIfMirrorWasStale } from "./hooks/settingsMirror";
 import { GLOBAL_RADIUS_KEY, readRadius } from "./radiusSettings";
 import { reconcilePreviewWindows } from "./dockPreview";
+import { createWindowDrag, physicalBox } from "./dockWindowDrag";
 import { currentMonitor } from "@tauri-apps/api/window";
 import { previewWorkArea, previewLayout, placePreview, previewRetention } from "./previewGeometry";
 import { dockOverlapSpan } from "./dockGeometry";
@@ -262,6 +263,7 @@ const Dock = memo(function Dock() {
 	const [fileDragActive, setFileDragActive] = useState(false);
 	const [fileDrag, setFileDrag] = useState<FileDragView>(NO_FILE_DRAG);
 	const [pressedApp, setPressedApp] = useState<string | null>(null);
+	const [draggedWindow, setDraggedWindow] = useState<number | null>(null);
 	const [isReady, setIsReady] = useState(false);
 	const [isImpacted, setIsImpacted] = useState(false);
 	const [isExpanded, setIsExpanded] = useState(false);
@@ -1801,6 +1803,58 @@ const Dock = memo(function Dock() {
 			void unlisten.then((stop) => stop());
 		};
 	}, []);
+	// A window dragged out of its preview. Native code follows the pointer from
+	// the first movement on; the list closes by itself once the pointer leaves.
+	const windowDrag = useMemo(
+		() =>
+			createWindowDrag({
+				start: async (hwnd, down) => {
+					const bar = dockRef.current?.getBoundingClientRect();
+					const preview = previewRef.current?.getBoundingClientRect();
+					const picture = previewRef.current
+						?.querySelector(`[data-preview-hwnd="${hwnd}"]`)
+						?.firstElementChild?.getBoundingClientRect();
+					if (!bar || !preview || !picture) return;
+					const ratio = window.devicePixelRatio;
+					const { x, y } = physicalBox({ ...down, width: 0, height: 0 }, ratio);
+					await invoke("dock_window_drag", {
+						start: {
+							hwnd,
+							x,
+							y,
+							thumbnail: physicalBox(picture, ratio),
+							bar: physicalBox(bar, ratio),
+							preview: physicalBox(preview, ratio)
+						}
+					});
+				},
+				view: setDraggedWindow,
+				fail: showActionError
+			}),
+		[]
+	);
+	useEffect(() => {
+		const move = (e: PointerEvent) =>
+			windowDrag.move({ x: e.clientX, y: e.clientY }, (e.buttons & 1) === 1);
+		window.addEventListener("pointermove", move);
+		window.addEventListener("pointerup", windowDrag.release);
+		window.addEventListener("pointercancel", windowDrag.release);
+		return () => {
+			window.removeEventListener("pointermove", move);
+			window.removeEventListener("pointerup", windowDrag.release);
+			window.removeEventListener("pointercancel", windowDrag.release);
+		};
+	}, [windowDrag]);
+	const previewCard = (hwnd: number) => ({
+		"data-window-drag": draggedWindow === hwnd ? "out" : undefined,
+		onPointerDown: (e: React.PointerEvent) => {
+			if (e.button === 0 && e.pointerType !== "touch" && !(e.target as Element).closest("button"))
+				windowDrag.press(hwnd, { x: e.clientX, y: e.clientY });
+		},
+		onClick: () => {
+			if (windowDrag.clicks()) void invoke("focus_window", { hwnd });
+		}
+	});
 	// The window list is the ordinary preview, opened by the hold.
 	useEffect(() => {
 		if (fileDragActive) setHoveredApp(fileDrag.list);
@@ -2165,12 +2219,14 @@ const Dock = memo(function Dock() {
 																					data-file-drop={
 																						fileDrag.hwnd === prev.hwnd ? "over" : undefined
 																					}
-																					onClick={() =>
-																						invoke("focus_window", { hwnd: prev.hwnd })
-																					}
+																					{...previewCard(prev.hwnd)}
 																				>
 																					{prev.image ? (
-																						<img src={prev.image} alt={`Preview ${idx}`} />
+																						<img
+																							src={prev.image}
+																							alt={`Preview ${idx}`}
+																							draggable={false}
+																						/>
 																					) : (
 																						<div className="preview-placeholder">
 																							{prev.unavailable
@@ -2379,10 +2435,14 @@ const Dock = memo(function Dock() {
 																			data-file-drop={
 																				fileDrag.hwnd === prev.hwnd ? "over" : undefined
 																			}
-																			onClick={() => invoke("focus_window", { hwnd: prev.hwnd })}
+																			{...previewCard(prev.hwnd)}
 																		>
 																			{prev.image ? (
-																				<img src={prev.image} alt={`Preview ${idx}`} />
+																				<img
+																					src={prev.image}
+																					alt={`Preview ${idx}`}
+																					draggable={false}
+																				/>
 																			) : (
 																				<div className="preview-placeholder">
 																					{prev.unavailable
