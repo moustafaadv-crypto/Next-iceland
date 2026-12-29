@@ -322,3 +322,18 @@
 	border-color: var(--ui-accent);
 	outline-offset: calc(-1 * var(--ui-border-width));
 }
+
+/* Buttons drawn on the Notch or the Dock; each surface adds its own look. */
+:where(.notch-button) {
+	margin: 0;
+	padding: 0;
+	border: 0;
+	background: none;
+	color: inherit;
+	font: inherit;
+	cursor: pointer;
+}
+.notch-button:focus-visible {
+	outline: 2px solid var(--bloom-text);
+	outline-offset: 2px;
+}

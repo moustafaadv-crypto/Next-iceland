@@ -2747,19 +2747,6 @@ img {
 .bloom.has-nav {
 	--notch-nav-height: 42px; /* NOTCH_NAV_HEIGHT */
 }
-.notch-button {
-	margin: 0;
-	padding: 0;
-	border: 0;
-	background: none;
-	color: inherit;
-	font: inherit;
-	cursor: pointer;
-}
-.notch-button:focus-visible {
-	outline: 2px solid var(--bloom-text);
-	outline-offset: 2px;
-}
 .notch-nav {
 	position: absolute;
 	right: 0;

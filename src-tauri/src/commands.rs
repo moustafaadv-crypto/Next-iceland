@@ -3276,6 +3276,42 @@ pub fn get_cached_window_thumbnail(hwnd: isize) -> Option<(String, i64)> {
         .cloned()
 }
 
+#[derive(serde::Serialize)]
+pub struct DockWindowInfo {
+    hwnd: isize,
+    title: String,
+    minimized: bool,
+}
+
+/// Current titles for a Dock card. Windows keeps these outside the app, so an
+/// app that is not responding cannot hold this up.
+#[tauri::command]
+pub async fn dock_window_info(hwnds: Vec<isize>) -> Vec<DockWindowInfo> {
+    tauri::async_runtime::spawn_blocking(move || {
+        use windows::Win32::Foundation::HWND;
+        use windows::Win32::UI::WindowsAndMessaging::{GetWindowTextW, IsIconic, IsWindow};
+        hwnds
+            .into_iter()
+            .take(100)
+            .filter_map(|hwnd| {
+                let window = HWND(hwnd as *mut _);
+                if !unsafe { IsWindow(Some(window)) }.as_bool() {
+                    return None;
+                }
+                let mut text = [0u16; 512];
+                let length = unsafe { GetWindowTextW(window, &mut text) }.max(0) as usize;
+                Some(DockWindowInfo {
+                    hwnd,
+                    title: String::from_utf16_lossy(&text[..length]),
+                    minimized: unsafe { IsIconic(window) }.as_bool(),
+                })
+            })
+            .collect()
+    })
+    .await
+    .unwrap_or_default()
+}
+
 #[tauri::command]
 pub async fn capture_window_thumbnail(
     hwnd: isize,

@@ -13,7 +13,7 @@ const app = (name: string, n: number, windows = 1) => ({
 });
 const apps = [
 	app("Files", 1),
-	app("Browser", 2, 3),
+	app("Browser", 2, Number(new URLSearchParams(location.search).get("windows") || 3)),
 	app("Design", 3),
 	app("Idle", 4, 0),
 	app("Chat", 5),
@@ -43,8 +43,12 @@ paint.fillRect(0, 0, 320, 180);
 paint.fillStyle = "#8dbbca";
 paint.fillRect(0, 0, 320, 18);
 const thumbnail = canvas.toDataURL("image/png");
+paint.fillStyle = "#ffffff";
+paint.fillRect(0, 0, 320, 180);
+const blank = canvas.toDataURL("image/png");
 const settings = {
 	"bloom-dock-mode": "fixed",
+	"bloom-dock-cards": new URLSearchParams(location.search).get("cards") || "attached",
 	"bloom-theme-mode": new URLSearchParams(location.search).get("theme") || "dark"
 };
 mockIPC(
@@ -59,6 +63,17 @@ mockIPC(
 					({ Chat: "hold", Admin: "elevated" } as Record<string, string>)[target.name] ?? "open"
 				);
 			return;
+		}
+		if (cmd === "dock_window_info") {
+			calls.push("dock_window_info");
+			return ((args as any).hwnds as number[]).map((hwnd) => ({
+				hwnd,
+				minimized: hwnd % 10 === 2,
+				title:
+					hwnd >= 20 && hwnd < 40
+						? `${["Brand references: Behance", "Type specimen", "هوية بصرية لمطعم", "Inbox (12)"][hwnd % 4]} ${hwnd}${hwnd % 3 ? "" : " and 5 more pages"} - Browser`
+						: `Window ${hwnd}`
+			}));
 		}
 		if (cmd === "dock_window_drag") {
 			const { start } = args as any;
@@ -75,7 +90,7 @@ mockIPC(
 		if (cmd === "get_custom_icons") return {};
 		if (cmd === "get_app_icon") return null;
 		if (cmd === "capture_window_thumbnail" || cmd === "get_cached_window_thumbnail")
-			return [thumbnail, Date.now()];
+			return [(args as any).hwnd % 10 === 1 ? blank : thumbnail, Date.now()];
 		if (cmd === "get_system_accent_color") return "#007aff";
 		if (cmd === "frost_material") return false;
 		if (cmd === "plugin:window|is_visible") return true;

@@ -23,196 +23,12 @@ body {
 
 /* Dock Bar */
 
-/* Tooltip */
-.tooltip {
-	position: absolute;
-	top: -36px;
-	left: 50%;
-	transform: translate(-50%, 4px) scale(0.95);
-	padding: 4px 10px;
-	font-size: 12px;
-	pointer-events: none;
-	opacity: 0;
-	transition: all 0.2s ease;
-	white-space: nowrap;
-}
-
-.dock-container:not(.dragging) .dock-icon-wrapper:hover .tooltip:not(.tooltip-hidden) {
-	opacity: 1;
-	transform: translate(-50%, 0) scale(1);
-}
-
-.tooltip.tooltip-hidden {
-	opacity: 0 !important;
-	transition: opacity 0.1s ease !important;
-}
-
-/* App Preview Tooltip */
-.preview-tooltip {
-	position: absolute;
-	bottom: calc(100% + 20px);
-	left: 50%;
-	transform: translateX(-50%) !important;
-	-webkit-backdrop-filter: blur(20px);
-	border: 1px solid rgba(255, 255, 255, 0.15);
-	padding: 8px;
-	display: flex;
-	flex-direction: column;
-	align-items: center;
-	gap: 8px;
-	pointer-events: auto;
-	z-index: var(--ui-layer-popover);
-	max-width: calc(100vw - 24px);
-	transform-origin: bottom center;
-}
-
-.preview-tooltip::after {
-	content: "";
-	position: absolute;
-	top: 100%;
-	left: 0;
-	right: 0;
-	height: 25px;
-	background: transparent;
-}
-
-.preview-tooltip.multi {
-	max-width: calc(100vw - 24px);
-}
-
-.preview-items {
-	display: flex;
-	flex-wrap: wrap;
-	justify-content: center;
-	gap: 12px;
-	width: max-content;
-	max-width: min(calc(100vw - 40px), 680px);
-	max-height: min(55vh, 520px);
-	overflow-y: auto;
-	overflow-x: hidden;
-	padding: 4px;
-	box-sizing: border-box;
-}
-
-.preview-item {
-	position: relative;
-	display: flex;
-	flex-direction: column;
-	align-items: center;
-	gap: 6px;
-	cursor: pointer;
-	transition: all 0.15s ease;
-	padding: 6px;
-	border-radius: 8px;
-	pointer-events: auto;
-	border: 2px solid transparent;
-	flex: 0 0 216px;
-	width: 216px;
-	box-sizing: border-box;
-}
-
-.preview-close-btn {
-	position: absolute;
-	top: 10px;
-	right: 10px;
-	background: rgba(18, 18, 18, 0.85);
-	box-shadow:
-		inset 0 0 0 1px rgba(255, 255, 255, 0.3),
-		0 2px 8px rgba(0, 0, 0, 0.45);
-	border: none;
-	color: rgba(255, 255, 255, 0.9);
-	border-radius: 50%;
-	width: 24px;
-	height: 24px;
-	padding: 0;
-	margin: 0;
-	cursor: pointer;
-	opacity: 0;
-	transform: scale(1);
-	transform-origin: center;
-	transition: all 0.15s cubic-bezier(0.16, 1, 0.3, 1);
-	z-index: 10;
-	outline: none;
-}
-
-.preview-item:hover .preview-close-btn {
-	opacity: 1;
-}
-
-.preview-close-btn:hover {
-	background: rgba(239, 68, 68, 1);
-	box-shadow:
-		inset 0 0 0 1px rgba(239, 68, 68, 1),
-		0 4px 12px rgba(239, 68, 68, 0.4);
-	color: white;
-	transform: scale(1.08);
-}
-
-.preview-close-btn:active {
-	transform: scale(0.95);
-}
-
-.preview-close-btn svg {
-	position: absolute;
-	top: 50%;
-	left: 50%;
-	transform: translate(-50%, -50%);
-	width: 10px;
-	height: 10px;
-	display: block;
-	pointer-events: none;
-}
-
-.preview-item:hover {
-	background: rgba(255, 255, 255, 0.12);
-	transform: translateY(-4px);
-	border-color: rgba(59, 130, 246, 0.6);
-	z-index: 3;
-}
-
-.preview-item:active {
-	transform: translateY(-1px) scale(0.98);
-	border-color: rgba(59, 130, 246, 0.9);
-}
-
-.preview-item img {
-	width: 200px;
-	height: 112px;
-	border-radius: 6px;
-	object-fit: contain;
-	background: rgba(0, 0, 0, 0.5);
-	box-shadow: 0 4px 12px rgba(0, 0, 0, 0.3);
-}
-
-.preview-placeholder {
-	width: 200px;
-	height: 112px;
-	border-radius: 6px;
-	background: rgba(255, 255, 255, 0.08);
-	display: grid;
-	place-items: center;
-	font-size: 11px;
-	color: rgba(255, 255, 255, 0.65);
-}
-
-.preview-label {
-	color: rgba(255, 255, 255, 0.9);
-	font-size: 12px;
-	font-weight: 500;
-	white-space: nowrap;
-	text-overflow: ellipsis;
-	overflow: hidden;
-	max-width: 100%;
-	padding: 0 4px;
-}
-
 .dock {
 	display: flex;
 	flex-direction: row;
 	align-items: center;
 	justify-content: center;
-	gap: 12px;
-	padding: 8px 8px;
+	padding: 0 4px;
 	border-radius: var(--dock-radius, 18px) var(--dock-radius, 18px) 0 0;
 	/* Painted by the .edge-surface child (see components/EdgeSurface.css). */
 	--surface-bg: var(--bloom-bg, rgba(0, 0, 0, 0.8));
@@ -232,14 +48,13 @@ body {
 }
 
 .dock.dock-impacted {
-	padding: 8px 14px;
+	padding: 0 8px;
 }
 
 .dock-reorder-container {
 	display: flex;
 	flex-direction: row;
 	align-items: center;
-	gap: 12px;
 	overflow: visible;
 }
 
@@ -247,21 +62,20 @@ body {
 	display: flex;
 	flex-direction: row;
 	align-items: center;
-	gap: 12px;
 }
 
+/* A gap, not a line, before the apps that are only running. */
 .dock-app-divider {
-	width: 1px;
+	width: 14px;
 	height: 26px;
 	flex: none;
-	margin: 0 2px;
-	border-radius: 1px;
-	background: color-mix(in srgb, var(--bloom-text, white) 24%, transparent);
 	pointer-events: none;
 }
 
+/* Slots touch each other and the screen edge. */
 .dock-icon-wrapper {
 	position: relative;
+	padding: 8px 6px;
 	display: flex;
 	justify-content: center;
 	align-items: center;
@@ -275,16 +89,13 @@ body {
 	display: flex;
 	justify-content: center;
 	align-items: center;
-	border-radius: 12px;
-	background: linear-gradient(135deg, rgba(255, 255, 255, 0.2) 0%, rgba(255, 255, 255, 0.05) 100%);
 	color: var(--bloom-text, white);
-	box-shadow: 0 4px 12px rgba(0, 0, 0, 0.1);
 	transition: opacity 0.2s ease;
 }
 
 .dock-icon img {
-	width: 28px;
-	height: 28px;
+	width: 34px;
+	height: 34px;
 	object-fit: contain;
 	pointer-events: none;
 	-webkit-user-drag: none;
@@ -297,25 +108,10 @@ body {
 	stroke: rgba(255, 255, 255, 0.9);
 }
 
-.dock-icon-only .dock-icon {
-	background: transparent;
-	border-radius: 0;
-	box-shadow: none;
-}
-
-.dock-icon-only .dock-icon img {
-	width: 32px;
-	height: 32px;
-}
-
-.dock-icon-only .fallback-icon {
-	font-size: 16px;
-}
-
 /* Active application indicator */
 .active-indicator {
 	position: absolute;
-	bottom: -4px;
+	bottom: 4px;
 	width: 4px;
 	height: 4px;
 	background: white;
@@ -325,7 +121,7 @@ body {
 
 .window-dots {
 	position: absolute;
-	bottom: -4px;
+	bottom: 4px;
 	display: flex;
 	gap: 3px;
 }
@@ -364,96 +160,8 @@ body {
 .fallback-icon {
 	font-size: 16px;
 	font-weight: 600;
-	color: rgba(255, 255, 255, 0.7);
+	color: var(--bloom-text-muted);
 	text-transform: uppercase;
-}
-
-/* Context Menu */
-.context-menu {
-	position: fixed;
-	border: 1px solid var(--bloom-border, rgba(255, 255, 255, 0.1));
-	padding: 6px;
-	z-index: var(--ui-layer-popover);
-	min-width: 160px;
-	pointer-events: auto;
-	display: flex;
-	flex-direction: column;
-}
-
-.menu-item {
-	padding: 8px 12px;
-	color: var(--bloom-text, white);
-	font-size: 13px;
-	border-radius: 6px;
-	cursor: pointer;
-	font-weight: 500;
-	transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
-}
-
-.menu-item:hover {
-	background: var(--ui-selected);
-}
-
-.menu-item.quit:hover {
-	background: var(--ui-danger);
-}
-
-.menu-divider {
-	height: 1px;
-	background: var(--bloom-border, rgba(255, 255, 255, 0.1));
-	margin: 4px 8px;
-}
-
-.menu-item.has-submenu {
-	display: flex;
-	justify-content: space-between;
-	align-items: center;
-	position: relative;
-}
-
-.submenu-arrow {
-	font-size: 8px;
-	opacity: 0.5;
-	margin-left: 10px;
-}
-
-.submenu {
-	position: absolute;
-	left: 100%;
-	bottom: -6px;
-	border: 1px solid var(--bloom-border, rgba(255, 255, 255, 0.1));
-	padding: 6px;
-	min-width: 140px;
-	display: none;
-	flex-direction: column;
-	z-index: var(--ui-layer-popover);
-}
-
-/* Bridge the gap to prevent losing hover */
-.submenu::before {
-	content: "";
-	position: absolute;
-	left: -20px;
-	top: -20px;
-	bottom: -20px;
-	width: 40px;
-	z-index: -1;
-}
-
-.menu-item.has-submenu:hover {
-	background: var(--ui-selected);
-}
-
-.menu-item.has-submenu:hover .submenu {
-	display: flex;
-}
-
-.menu-item.has-submenu .submenu .menu-item:hover {
-	background: var(--ui-selected);
-}
-
-.menu-item.has-submenu .submenu .menu-item.quit:hover {
-	background: var(--ui-danger);
 }
 
 /* Add App Popup — card fused into the top of the dock.
@@ -683,49 +391,13 @@ body {
 }
 
 /* Light mode overrides for Dock */
-.light-mode .dock-icon {
-	background: linear-gradient(135deg, rgba(0, 0, 0, 0.04) 0%, rgba(0, 0, 0, 0.01) 100%);
-	border-color: rgba(0, 0, 0, 0.08);
-}
-
 .light-mode .dock-icon svg {
 	stroke: var(--bloom-text);
-}
-
-.light-mode .dock-icon-only .dock-icon {
-	background: none;
 }
 
 .light-mode .active-indicator {
 	background: var(--bloom-text);
 	box-shadow: 0 0 3px var(--bloom-text);
-}
-
-.light-mode .tooltip {
-	background: var(--bloom-bg-expanded);
-	color: var(--bloom-text);
-	border-color: var(--bloom-border);
-	box-shadow: 0 4px 12px rgba(0, 0, 0, 0.08);
-}
-
-.light-mode .start-menu,
-.light-mode .context-menu,
-.light-mode .submenu {
-	background: var(--bloom-bg-expanded);
-	border-color: var(--bloom-border);
-	box-shadow: 0 8px 32px rgba(0, 0, 0, 0.08);
-}
-
-.light-mode .menu-item {
-	color: var(--bloom-text);
-}
-
-.light-mode .menu-item:hover {
-	background: var(--bloom-group-bg);
-}
-
-.light-mode .menu-divider {
-	background: var(--bloom-border);
 }
 
 .light-mode .add-app-popup {
@@ -782,83 +454,19 @@ body {
 	box-shadow: none;
 }
 
-/* V04 D01/D02: retain slot sizes, icon-only overrides, transforms and all window dots. */
-.dock:not(.dock-icon-only) .dock-icon {
-	background: var(--bloom-group-bg);
-	box-shadow: inset 0 0 0 1px var(--bloom-border);
-}
-.dock-container:not(.dragging) .dock:not(.dock-icon-only) .dock-icon-wrapper:hover > .dock-icon {
-	background: var(--bloom-border);
-	box-shadow: inset 0 0 0 1px var(--bloom-accent);
-}
-.dock-app-divider,
-.menu-divider {
-	background: var(--bloom-border);
-}
-.preview-tooltip {
-	border-color: var(--bloom-border);
-}
-.preview-label {
-	color: var(--bloom-text);
-	font-weight: 550;
-	letter-spacing: 0;
-	text-align: start;
-}
-
-/* Preview-only client bounds, computed from native work area intersected with host. */
-.preview-tooltip,
-.preview-tooltip.multi {
-	left: var(--preview-left, 0px);
-	top: var(--preview-top, 0px);
-	bottom: auto;
-	transform: scale(var(--preview-scale, 1)) !important;
-	transform-origin: top left;
-	box-sizing: border-box;
-	width: var(--preview-width, 242px);
-	max-width: none;
-}
-.preview-tooltip:not([data-preview-spatial="ready"]) {
-	visibility: hidden;
-	pointer-events: none;
-}
-.preview-tooltip::after {
-	display: none;
-}
-.preview-items {
-	width: 100%;
-	max-width: 100%;
-	max-height: var(--preview-max-height, 520px);
-	scrollbar-gutter: stable;
-}
-.preview-item {
-	flex-basis: var(--preview-card-width, 216px);
-	width: var(--preview-card-width, 216px);
-}
-.preview-item img,
-.preview-placeholder {
-	width: 100%;
-	height: var(--preview-image-height, 112px);
-	flex-shrink: 0;
-}
-
 /* Files dragged over the Dock from another app. */
-.dock-container .file-drop-label.tooltip {
-	z-index: 2;
-	opacity: 1;
-	transform: translate(-50%, 0) scale(1);
-	transition: none;
-}
 .dock-icon-wrapper[data-file-drop="blocked"] .dock-icon {
 	opacity: 0.35;
 }
-.preview-item[data-file-drop="over"] {
+.window-card[data-file-drop="over"],
+.window-row[data-file-drop="over"] {
 	background: var(--bloom-border);
 	box-shadow: inset 0 0 0 1px var(--bloom-accent);
 }
 /* Fills while the files are held; must last as long as HOLD_MS. */
 .file-hold {
 	position: absolute;
-	bottom: -4px;
+	bottom: 2px;
 	left: 50%;
 	z-index: 1;
 	width: 30px;
@@ -869,15 +477,281 @@ body {
 	pointer-events: none;
 	animation: file-hold 500ms linear both;
 }
-.preview-item .file-hold {
-	bottom: 4px;
-}
 @keyframes file-hold {
 	from {
 		transform: scaleX(0.13);
 	}
 }
 /* A window being dragged out of its preview card. */
-.preview-item[data-window-drag="out"] {
+.dock-container [data-window-drag="out"] {
 	opacity: 0.25;
+}
+
+/* The surface while a card stands on the Dock (see DockSurface.tsx). Painted
+   opaque, then faded once to the theme's opacity, as in EdgeSurface.css. */
+.dock-joined {
+	position: absolute;
+	z-index: -1;
+	pointer-events: none;
+	-webkit-mask-image: linear-gradient(var(--surface-bg), var(--surface-bg));
+	mask-image: linear-gradient(var(--surface-bg), var(--surface-bg));
+}
+.dock-joined svg {
+	display: block;
+	overflow: visible;
+}
+.dock-joined-fill {
+	fill: var(--surface-solid);
+}
+.dock-joined-rim {
+	fill: none;
+	stroke: var(--surface-highlight);
+	stroke-width: 2;
+}
+
+/* Cards: the window previews, the right-click menu and an app's name. Attached
+   ones are drawn on the Dock's own surface; detached ones float with theirs. */
+#root .dock-container :is(.preview-tooltip, .context-menu, .dock-label) {
+	background: none;
+	border: 0;
+	border-radius: 0;
+	box-shadow: none;
+	color: var(--bloom-text);
+	backdrop-filter: none;
+}
+#root .dock-container[data-dock-cards="detached"]
+	:is(.preview-tooltip, .context-menu, .dock-label) {
+	background: var(--card-surface, var(--bloom-bg));
+	border-radius: 22px;
+	box-shadow: inset 0 0 0 1px var(--bloom-border);
+}
+/* The same material as the Dock itself wherever transparency is off. */
+:root:not(.native-frost) #root .dock-container {
+	--card-surface: var(--frost-solid);
+}
+@media (prefers-reduced-transparency: reduce) {
+	#root .dock-container {
+		--card-surface: var(--frost-solid);
+	}
+}
+.dock-label {
+	position: fixed;
+	z-index: var(--ui-layer-popover);
+	padding: 8px 16px 4px;
+	font-size: 12px;
+	font-weight: 600;
+	line-height: 16px;
+	white-space: nowrap;
+	pointer-events: none;
+	animation: dock-card-in 0.14s ease;
+}
+[data-dock-cards="detached"] .dock-label {
+	padding-block: 6px;
+}
+@keyframes dock-card-in {
+	from {
+		opacity: 0;
+	}
+}
+
+.preview-tooltip {
+	position: absolute;
+	left: var(--preview-left, 0px);
+	top: var(--preview-top, 0px);
+	z-index: var(--ui-layer-popover);
+	box-sizing: border-box;
+	width: var(--preview-width, 252px);
+	padding: 8px;
+	transform: scale(var(--preview-scale, 1)) !important;
+	transform-origin: top left;
+	pointer-events: auto;
+}
+.preview-tooltip:not([data-preview-spatial="ready"]) {
+	visibility: hidden;
+	pointer-events: none;
+}
+.window-cards {
+	display: flex;
+	gap: 4px;
+}
+.window-card,
+.window-large {
+	position: relative;
+	box-sizing: border-box;
+	width: var(--preview-card-width, 236px);
+	flex: none;
+	cursor: pointer;
+}
+.window-card {
+	padding: 6px 6px 0;
+	border-radius: 16px;
+}
+.window-card:hover {
+	background: var(--bloom-group-bg);
+}
+.window-picture {
+	display: grid;
+	place-items: center;
+	width: 100%;
+	height: var(--preview-image-height, 126px);
+	overflow: hidden;
+	border-radius: 10px;
+	background: var(--bloom-group-bg);
+}
+.window-picture > img:not(.window-icon) {
+	width: 100%;
+	height: 100%;
+	object-fit: contain;
+}
+.window-icon {
+	width: 34px;
+	height: 34px;
+	object-fit: contain;
+	text-align: center;
+	font-size: 20px;
+	font-weight: 600;
+	line-height: 34px;
+	opacity: 0.85;
+}
+.window-title,
+.window-row {
+	display: flex;
+	align-items: center;
+	gap: 7px;
+	font-size: 12px;
+	font-weight: 600;
+}
+.window-title {
+	height: 30px;
+	padding-left: 4px;
+}
+.window-name {
+	flex: 1;
+	min-width: 0;
+	overflow: hidden;
+	text-align: left;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+.window-note {
+	flex: none;
+	color: var(--bloom-text-muted);
+	font-size: 11px;
+	font-weight: 500;
+}
+.window-close {
+	display: grid;
+	flex: none;
+	place-items: center;
+	width: 24px;
+	height: 24px;
+	border-radius: 12px;
+	color: var(--bloom-text-muted);
+	opacity: 0;
+}
+.window-close:hover {
+	background: var(--bloom-border);
+	color: var(--bloom-text);
+}
+.window-close:focus-visible,
+.window-card:hover .window-close,
+.window-row[data-current] .window-close {
+	opacity: 1;
+}
+.window-list {
+	display: flex;
+	gap: 8px;
+}
+.window-caption {
+	display: -webkit-box;
+	max-height: 43px;
+	margin: 8px 6px 0;
+	overflow: hidden;
+	font-size: 12.5px;
+	font-weight: 600;
+	line-height: 1.45;
+	text-align: left;
+	-webkit-box-orient: vertical;
+	-webkit-line-clamp: 2;
+}
+.window-rows {
+	flex: none;
+	width: var(--preview-list-width, 268px);
+	height: var(--preview-list-height, 240px);
+	overflow-y: auto;
+	scrollbar-width: none;
+}
+.window-rows[data-more="down"] {
+	mask-image: linear-gradient(currentColor 82%, transparent);
+}
+.window-rows[data-more="up"] {
+	mask-image: linear-gradient(transparent, currentColor 18%);
+}
+.window-rows[data-more="up down"] {
+	mask-image: linear-gradient(transparent, currentColor 18% 82%, transparent);
+}
+.window-row {
+	position: relative;
+	height: 32px;
+	padding: 0 4px 0 11px;
+	border-radius: 10px;
+	font-size: 12.5px;
+	cursor: pointer;
+}
+.window-row[data-current] {
+	background: var(--bloom-border);
+}
+.window-row[data-current] .state {
+	display: none;
+}
+
+.context-menu {
+	position: fixed;
+	z-index: var(--ui-layer-popover);
+	box-sizing: border-box;
+	width: 216px;
+	padding: 8px;
+	overflow-y: auto;
+	scrollbar-width: none;
+	pointer-events: auto;
+}
+.dock-menu-group + .dock-menu-group {
+	margin-top: 6px;
+}
+.dock-menu-item {
+	display: flex;
+	align-items: center;
+	gap: 10px;
+	width: 100%;
+	height: 32px;
+	padding: 0 10px;
+	border-radius: 10px;
+	font-size: 13px;
+	font-weight: 500;
+	text-align: left;
+}
+.dock-menu-item.back {
+	margin-bottom: 6px;
+}
+.dock-menu-item:hover,
+.dock-menu-item:focus-visible {
+	background: var(--bloom-border);
+}
+.dock-menu-item.danger {
+	color: var(--ui-danger);
+}
+.dock-menu-item .more {
+	margin-left: auto;
+}
+@media (prefers-reduced-motion: reduce) {
+	.dock-label {
+		animation: none;
+	}
+}
+@media (forced-colors: active) {
+	#root .dock-container :is(.preview-tooltip, .context-menu, .dock-label) {
+		background: Canvas;
+		color: CanvasText;
+		outline: 1px solid CanvasText;
+	}
 }

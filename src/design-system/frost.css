@@ -159,7 +159,7 @@
 	) {
 	font-family: var(--frost-font);
 }
-:root:not(.native-frost) #root .edge-surface {
+:root:not(.native-frost) #root :is(.edge-surface, .dock-joined) {
 	--surface-bg: var(--frost-solid);
 }
 :root:is(.theme-custom, .theme-adaptive) {
@@ -169,7 +169,7 @@
 	--frost-solid: color-mix(in srgb, rgb(from var(--bloom-bg, #f8fbff) r g b / 1) 12%, #f8fbff);
 }
 @media (prefers-reduced-transparency: reduce) {
-	#root .edge-surface {
+	#root :is(.edge-surface, .dock-joined) {
 		--surface-bg: var(--frost-solid);
 	}
 }
@@ -183,7 +183,7 @@
 		--frost-ink: HighlightText;
 		color: CanvasText;
 	}
-	#root .edge-surface {
+	#root :is(.edge-surface, .dock-joined) {
 		--surface-bg: Canvas;
 	}
 }

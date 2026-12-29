@@ -1,19 +1,48 @@
 import { useState, useEffect, useLayoutEffect, useMemo, useRef, memo } from "react";
 import { createPortal } from "react-dom";
+import {
+	AppWindow,
+	Copy,
+	ExternalLink,
+	Eye,
+	EyeOff,
+	Image as ImageIcon,
+	Menu,
+	Monitor,
+	Pin,
+	PinOff,
+	Plus,
+	Power,
+	RotateCcw,
+	RotateCw,
+	Settings2,
+	Trash2,
+	X
+} from "lucide-react";
 import { motion, AnimatePresence, Reorder } from "framer-motion";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 import "./Dock.css";
-import { EdgeSurface } from "./components/EdgeSurface";
+import { DockSurface, type DockSurfaceHandle } from "./components/DockSurface";
+import { DockWindows } from "./components/DockWindows";
+import { DockMenu, type MenuGroup } from "./components/DockMenu";
 import { initTheme } from "./theme";
 import { settingHandler, settingState, useSettingsSync } from "./hooks/useSettingsSync";
 import { reloadIfMirrorWasStale } from "./hooks/settingsMirror";
 import { GLOBAL_RADIUS_KEY, readRadius } from "./radiusSettings";
-import { reconcilePreviewWindows } from "./dockPreview";
+import { reconcilePreviewWindows, type PreviewWindow } from "./dockPreview";
 import { createWindowDrag, physicalBox } from "./dockWindowDrag";
 import { currentMonitor } from "@tauri-apps/api/window";
-import { previewWorkArea, previewLayout, placePreview, previewRetention } from "./previewGeometry";
+import {
+	LIST_FROM,
+	cardSpan,
+	floatingLeft,
+	previewWorkArea,
+	previewLayout,
+	previewRetention,
+	type CardSpan
+} from "./previewGeometry";
 import { dockOverlapSpan } from "./dockGeometry";
 import {
 	createFileDrag,
@@ -210,9 +239,10 @@ const Dock = memo(function Dock() {
 	const [edgeShineEnabled, setEdgeShineEnabled] = useState(
 		() => localStorage.getItem("bloom-edge-shine-enabled") !== "false"
 	);
-	const [dockIconOnly, setDockIconOnly] = useState(
-		() => localStorage.getItem("bloom-dock-icon-only") === "true"
+	const [dockCards, setDockCards] = useState(
+		() => localStorage.getItem("bloom-dock-cards") || "attached"
 	);
+	const floating = dockCards === "detached";
 	const [dockSeparatorEnabled, setDockSeparatorEnabled] = useState(
 		() => localStorage.getItem("bloom-dock-separator-enabled") !== "false"
 	);
@@ -233,7 +263,7 @@ const Dock = memo(function Dock() {
 	const [isMaximized, setIsMaximized] = useState(false);
 	const [previewData, setPreviewData] = useState<{
 		id: string;
-		previews: { hwnd: number; title: string; image: string; unavailable?: boolean }[];
+		previews: PreviewWindow[];
 	} | null>(null);
 	const [isDockHovered, setIsDockHovered] = useState(false);
 	const [isEdgeHovered, setIsEdgeHovered] = useState(false);
@@ -253,7 +283,6 @@ const Dock = memo(function Dock() {
 		extra?: DockExtra | null;
 		taskView?: boolean;
 	} | null>(null);
-	const [activeSubmenu, setActiveSubmenu] = useState<string | null>(null);
 	const [activeOrder, setActiveOrder] = useState<string[]>([]);
 	const observedTrayPathsRef = useRef(new Set<string>());
 	const [isDragging, setIsDragging] = useState(false);
@@ -275,6 +304,9 @@ const Dock = memo(function Dock() {
 	const dockRef = useRef<HTMLDivElement>(null);
 	const dockContainerRef = useRef<HTMLDivElement>(null);
 	const previewRef = useRef<HTMLDivElement>(null);
+	const labelRef = useRef<HTMLDivElement>(null);
+	const surfaceRef = useRef<DockSurfaceHandle>(null);
+	const cardSpans = useRef(new WeakMap<HTMLElement, CardSpan>());
 	const [popupBottom, setPopupBottom] = useState(56);
 	const pinnedItemsRef = useRef<AppInfo[]>([]);
 	const handleAppClickRef = useRef<(app: AppInfo) => void>(() => {});
@@ -512,8 +544,7 @@ const Dock = memo(function Dock() {
 			setDockRadius(readRadius("dock", getVal(GLOBAL_RADIUS_KEY) ?? getVal("bloom-notch-radius")));
 			setFullscreenAutoHide(getVal("bloom-dock-fullscreen-autohide", "true") !== "false");
 
-			const iconOnly = getVal("bloom-dock-icon-only", "false");
-			setDockIconOnly(iconOnly === "true");
+			setDockCards(getVal("bloom-dock-cards", "attached") || "attached");
 
 			const separator = getVal("bloom-dock-separator-enabled", "true");
 			setDockSeparatorEnabled(separator === "true");
@@ -638,7 +669,10 @@ const Dock = memo(function Dock() {
 		"bloom-dock-mode": settingState(setDockMode, "smart"),
 		"bloom-dock-preview-enabled": settingState(setDockPreviewEnabled, true),
 		"bloom-edge-shine-enabled": settingState(setEdgeShineEnabled, true),
-		"bloom-dock-icon-only": settingState(setDockIconOnly, false),
+		"bloom-dock-cards": settingHandler(
+			(value: unknown) => setDockCards(String(value)),
+			() => setDockCards("attached")
+		),
 		"bloom-dock-separator-enabled": settingState(setDockSeparatorEnabled, true),
 		"bloom-dock-adaptive": settingState(setDockAdaptive, false),
 		"bloom-dock-task-view": settingState(setDockTaskView, false),
@@ -866,8 +900,7 @@ const Dock = memo(function Dock() {
 		}
 	};
 
-	const handleClosePreview = async (e: React.MouseEvent, hwnd: number) => {
-		e.stopPropagation();
+	const handleClosePreview = async (hwnd: number) => {
 		try {
 			await invoke("close_window", { hwnd });
 			setPreviewData((prev) => {
@@ -1031,26 +1064,39 @@ const Dock = memo(function Dock() {
 		closeMenu();
 	};
 
-	// Measured before paint: the menu's height depends on which items it shows,
-	// so it opens just above the cursor and stays inside the dock window.
+	// Where an item's card stands: the middle of its slot in the Dock.
+	const anchorCenter = (key: string | null) => {
+		const slot = Array.from(
+			dockRef.current?.querySelectorAll<HTMLElement>("[data-dock-anchor]") ?? []
+		).find((node) => node.dataset.dockAnchor === key);
+		const box = slot?.getBoundingClientRect();
+		return box ? box.left + box.width / 2 : null;
+	};
+	// Puts a menu or a name on the Dock, or floating over it. In window pixels.
+	const placeCard = (element: HTMLElement, center: number) => {
+		const bar = dockRef.current!.getBoundingClientRect();
+		const box = element.getBoundingClientRect();
+		const area = { left: 8, right: window.innerWidth - 8 };
+		const top = Math.max(8, bar.top - box.height - (floating ? 8 * scale : 0));
+		if (floating) return { left: floatingLeft(center, box.width, area), top };
+		const span = cardSpan(bar, center, box.width, scale, area);
+		cardSpans.current.set(element, span);
+		return { left: span.left, top };
+	};
+
+	// Measured before paint: the menu's height depends on which items it shows.
 	// Positions are in visual pixels; the menu's CSS zoom scales left/top.
 	const [menuPos, setMenuPos] = useState<{ left: number; top: number } | null>(null);
-	useLayoutEffect(() => {
-		if (!contextMenu || !menuRef.current) {
-			setMenuPos(null);
-			return;
-		}
-		const margin = 8;
-		const r = menuRef.current.getBoundingClientRect();
-		setMenuPos({
-			left: Math.max(margin, Math.min(contextMenu.x, window.innerWidth - r.width - margin)),
-			top: Math.max(margin, contextMenu.y - r.height - margin)
-		});
-	}, [contextMenu, scale]);
+	const placeMenu = () => {
+		if (!contextMenu || !menuRef.current || !dockRef.current) return setMenuPos(null);
+		const { app, extra, taskView } = contextMenu;
+		const key = extra ? extra.id : taskView ? "task-view" : app ? itemKey(app) : null;
+		setMenuPos(placeCard(menuRef.current, anchorCenter(key) ?? contextMenu.x));
+	};
+	useLayoutEffect(placeMenu, [contextMenu, scale, floating]);
 
 	const closeMenu = () => {
 		setContextMenu(null);
-		setActiveSubmenu(null);
 		invoke("set_menu_open", { open: false, rect: null }).catch(() => {});
 	};
 
@@ -1065,7 +1111,6 @@ const Dock = memo(function Dock() {
 	useEffect(() => {
 		const unlisten = listen("dock-dismiss-menu", () => {
 			setContextMenu(null);
-			setActiveSubmenu(null);
 			setShowAddPopup(false);
 		});
 		return () => {
@@ -1104,7 +1149,7 @@ const Dock = memo(function Dock() {
 			wanted.push(
 				...measureElements([
 					[".context-menu", 34],
-					[".submenu", 34],
+					[".dock-label", 16],
 					[".dock-toast", 20]
 				])
 			);
@@ -1118,7 +1163,12 @@ const Dock = memo(function Dock() {
 				!isHidden
 			) {
 				const r = activePreview.getBoundingClientRect();
-				wanted.push({ x: r.x, y: r.y, width: r.width, height: r.height });
+				// The surface under an attached card may be wider than the Dock.
+				wanted.push(
+					floating
+						? { x: r.x, y: r.y, width: r.width, height: r.height }
+						: { x: r.x - 14, y: r.y, width: r.width + 28, height: window.innerHeight - r.y }
+				);
 			}
 			// The Add App popup grows from scaleY 0, and that animation doesn't
 			// re-render the dock, so its own box would be measured collapsed. Its
@@ -1149,7 +1199,7 @@ const Dock = memo(function Dock() {
 			rect = {
 				x: Math.round(r.x),
 				y: Math.round(r.y),
-				width: Math.round(r.width + (activeSubmenu ? 160 : 0)),
+				width: Math.round(r.width),
 				height: Math.round(r.height)
 			};
 			open = true;
@@ -1165,7 +1215,7 @@ const Dock = memo(function Dock() {
 		}
 
 		invoke("set_menu_open", { open, rect }).catch(() => {});
-	}, [contextMenu, menuPos, showAddPopup, pinnedApps, activeApps, activeSubmenu, scale]);
+	}, [contextMenu, menuPos, showAddPopup, pinnedApps, activeApps, scale]);
 
 	const dockItems = useMemo(() => {
 		const runningMap = new Map();
@@ -1380,13 +1430,15 @@ const Dock = memo(function Dock() {
 		previewArea.current = null;
 		const preview = previewRef.current;
 		const items = preview?.querySelector<HTMLElement>(".preview-items");
+		const bar = dockRef.current;
 		const anchor = Array.from(
-			dockRef.current?.querySelectorAll<HTMLElement>("[data-preview-anchor]") ?? []
+			bar?.querySelectorAll<HTMLElement>("[data-preview-anchor]") ?? []
 		).find((node) => node.dataset.previewAnchor === previewData?.id);
 		if (
 			!preview ||
 			!items ||
 			!anchor ||
+			!bar ||
 			!dockPreviewEnabled ||
 			isDragging ||
 			previewData?.id !== hoveredApp ||
@@ -1398,17 +1450,15 @@ const Dock = memo(function Dock() {
 			if (disposed || !preview.isConnected) return;
 			const area = previewArea.current;
 			const box = anchor.getBoundingClientRect();
+			const edge = bar.getBoundingClientRect();
 			const factor = anchor.offsetWidth ? box.width / anchor.offsetWidth : scale;
-			const layout =
-				area &&
-				previewLayout(
-					area,
-					box,
-					factor,
-					previewData?.previews.length ?? 0,
-					items.offsetWidth - items.clientWidth,
-					window.innerHeight
-				);
+			const gap = floating ? 8 * factor : 0;
+			// A list stays a list while its windows are closed one by one.
+			const count = Math.max(
+				previewData?.previews.length ?? 0,
+				items.classList.contains("window-list") ? LIST_FROM : 0
+			);
+			const layout = area && previewLayout(area, edge.top, factor, count, gap);
 			preview.dataset.previewSpatial = "unavailable";
 			if (layout) {
 				const css = (key: string, value: number) => {
@@ -1419,24 +1469,25 @@ const Dock = memo(function Dock() {
 				css("--preview-width", layout.width);
 				css("--preview-card-width", layout.cardWidth);
 				css("--preview-image-height", layout.imageHeight);
-				css("--preview-max-height", layout.maxItemsHeight);
+				css("--preview-list-width", layout.listWidth);
+				css("--preview-list-height", layout.listHeight);
 				const measured = preview.getBoundingClientRect();
-				const target = placePreview(
-					layout.bounds,
-					box,
-					measured.width,
-					measured.height,
-					layout.gap
-				);
+				const bounds = { left: area.x + 12, right: area.x + area.width - 12 };
+				const center = box.left + box.width / 2;
+				let left = floatingLeft(center, measured.width, bounds);
+				if (!floating) {
+					const span = cardSpan(edge, center, measured.width, factor, bounds);
+					cardSpans.current.set(preview, span);
+					left = span.left;
+				}
+				const top = edge.top - gap - measured.height;
 				const host = dockContainerRef.current!.getBoundingClientRect();
-				css("--preview-left", target.x - host.x);
-				css("--preview-top", target.y - host.y);
-				if (
-					measured.width <= layout.bounds.width + 0.5 &&
-					measured.height <= layout.bounds.height + 0.5
-				)
+				css("--preview-left", left - host.x);
+				css("--preview-top", top - host.y);
+				if (measured.width <= area.width + 0.5 && top >= area.y - 0.5)
 					preview.dataset.previewSpatial = "ready";
 			}
+			syncSurface.current();
 			reportDockRect.current();
 			reportDockRegion.current();
 			loadVisiblePreviews.current();
@@ -1511,9 +1562,38 @@ const Dock = memo(function Dock() {
 		previewData?.previews.length,
 		hoveredApp,
 		scale,
+		floating,
 		dockPreviewEnabled,
 		isDragging
 	]);
+
+	// The Dock's surface grows to whichever card stands on it.
+	const syncSurface = useRef<() => void>(() => {});
+	useLayoutEffect(() => {
+		syncSurface.current = () => {
+			const preview = previewRef.current;
+			const ready =
+				preview?.dataset.previewSpatial === "ready" &&
+				preview.dataset.previewId === hoveredApp &&
+				previewData?.id === hoveredApp;
+			const element =
+				floating || isHidden || isDragging
+					? null
+					: contextMenu
+						? menuPos && menuRef.current
+						: ready
+							? preview
+							: labelRef.current;
+			const span = element && cardSpans.current.get(element);
+			const bar = dockRef.current?.getBoundingClientRect();
+			surfaceRef.current?.extend(
+				element && span && bar
+					? { element, span, height: bar.top - element.getBoundingClientRect().top }
+					: null
+			);
+		};
+		syncSurface.current();
+	});
 
 	useEffect(() => () => cancelPreviewLeave(), []);
 	useEffect(() => {
@@ -1547,14 +1627,42 @@ const Dock = memo(function Dock() {
 			const app = dockItems.find((a) => itemKey(a) === hoveredApp);
 			if (app && app.is_running && !app.is_background) {
 				const hwndsToCapture = app.all_hwnds || (app.hwnd ? [[app.hwnd, app.name]] : []);
+				const hwnds = hwndsToCapture.map(([hwnd]) => hwnd as number);
 				if (!hwndsToCapture.length) {
 					setPreviewData(null);
 					return;
 				}
 
+				// Read again each time the card opens; the running list only
+				// carries the app's name.
+				const info = invoke<{ hwnd: number; title: string; minimized: boolean }[]>(
+					"dock_window_info",
+					{ hwnds }
+				).catch(() => []);
 				previewTimerRef.current = setTimeout(() => {
 					const id = itemKey(app);
 					if (hoveredAppRef.current !== id) return;
+					void info.then((windows) => {
+						if (cancelled || hoveredAppRef.current !== id || !windows?.length) return;
+						const known = new Map(windows.map((window) => [window.hwnd, window]));
+						setPreviewData((current) =>
+							current?.id === id
+								? {
+										...current,
+										previews: current.previews.map((preview) => {
+											const window = known.get(preview.hwnd);
+											return window
+												? {
+														...preview,
+														title: window.title || preview.title,
+														minimized: window.minimized
+													}
+												: preview;
+										})
+									}
+								: current
+						);
+					});
 					setPreviewData((previous) => ({
 						id,
 						previews: reconcilePreviewWindows(
@@ -1605,20 +1713,7 @@ const Dock = memo(function Dock() {
 							hoveredAppRef.current === id
 						) {
 							const hwnd = captureQueue.shift()!;
-							const card = previewRef.current?.querySelector<HTMLElement>(
-								`[data-preview-hwnd="${hwnd}"]`
-							);
-							const viewport = card?.closest(".preview-items");
-							const box = card?.getBoundingClientRect(),
-								visible = viewport?.getBoundingClientRect();
-							if (
-								!box ||
-								!visible ||
-								box.bottom <= visible.top ||
-								box.top >= visible.bottom ||
-								box.right <= visible.left ||
-								box.left >= visible.right
-							) {
+							if (!previewRef.current?.querySelector(`[data-window-picture="${hwnd}"]`)) {
 								requested.delete(hwnd);
 								continue;
 							}
@@ -1640,23 +1735,11 @@ const Dock = memo(function Dock() {
 					const requested = new Set<number>();
 					const requestVisible = () => {
 						if (cancelled || hoveredAppRef.current !== id) return;
-						const viewport = previewRef.current?.querySelector<HTMLElement>(".preview-items");
-						if (
-							!viewport ||
-							viewport.closest<HTMLElement>(".preview-tooltip")?.dataset.previewSpatial !== "ready"
-						)
-							return;
-						const visible = viewport.getBoundingClientRect();
-						for (const card of viewport.querySelectorAll<HTMLElement>("[data-preview-hwnd]")) {
-							const box = card.getBoundingClientRect();
-							if (
-								box.bottom <= visible.top ||
-								box.top >= visible.bottom ||
-								box.right <= visible.left ||
-								box.left >= visible.right
-							)
-								continue;
-							const hwnd = Number(card.dataset.previewHwnd);
+						const preview = previewRef.current;
+						if (preview?.dataset.previewSpatial !== "ready") return;
+						// Only pictures on show are taken: one in a list, up to four in a row.
+						for (const picture of preview.querySelectorAll<HTMLElement>("[data-window-picture]")) {
+							const hwnd = Number(picture.dataset.windowPicture);
 							if (requested.has(hwnd)) continue;
 							requested.add(hwnd);
 							void invoke<[string, number] | null>("get_cached_window_thumbnail", { hwnd })
@@ -1812,8 +1895,8 @@ const Dock = memo(function Dock() {
 					const bar = dockRef.current?.getBoundingClientRect();
 					const preview = previewRef.current?.getBoundingClientRect();
 					const picture = previewRef.current
-						?.querySelector(`[data-preview-hwnd="${hwnd}"]`)
-						?.firstElementChild?.getBoundingClientRect();
+						?.querySelector(`[data-window-picture="${hwnd}"]`)
+						?.getBoundingClientRect();
 					if (!bar || !preview || !picture) return;
 					const ratio = window.devicePixelRatio;
 					const { x, y } = physicalBox({ ...down, width: 0, height: 0 }, ratio);
@@ -1866,20 +1949,216 @@ const Dock = memo(function Dock() {
 			: fileDrag.support === "elevated"
 				? "blocked"
 				: "over";
-	const renderFileDrop = (app: AppInfo) => {
-		if (fileDrag.key !== itemKey(app)) return null;
-		const label = fileDragLabel(fileDrag, app.name);
+	const renderFileDrop = (app: AppInfo) =>
+		fileDrag.key === itemKey(app) && fileDrag.holding && fileDrag.hwnd === null ? (
+			<span className="file-hold" />
+		) : null;
+
+	const iconFor = (app: AppInfo) => {
+		const isHost = isBrowserHost(app.path);
+		const cacheKey = isHost
+			? `${app.path}:${app.name.toLowerCase()}`
+			: app.hwnd
+				? `${app.path}-${app.hwnd}`
+				: app.path;
+		// Running host items must not use the shared path fallback: the browser
+		// and its PWAs share one path, so it would leak one item's icon onto the
+		// others.
+		const allowPathFallback = !isHost || !app.is_running;
 		return (
-			<>
-				{label && <div className="tooltip file-drop-label">{label}</div>}
-				{fileDrag.holding && fileDrag.hwnd === null && <span className="file-hold" />}
-			</>
+			customIcons[cacheKey] ||
+			(allowPathFallback && customIcons[app.path]) ||
+			iconsRef.current[dockIconKey(app, isHost)] ||
+			iconsRef.current[cacheKey] ||
+			(allowPathFallback && iconsRef.current[app.path]) ||
+			app.icon
 		);
+	};
+	const renderIcon = (app: AppInfo) => {
+		const icon = iconFor(app);
+		const own =
+			["settings", "bloom"].includes(app.name.toLowerCase()) ||
+			app.path.toLowerCase().includes("bloom-next.exe");
+		return icon ? (
+			<img src={icon} alt={app.name} className={own ? "bloom-icon-img" : ""} draggable={false} />
+		) : (
+			<div className="fallback-icon">{app.name[0]}</div>
+		);
+	};
+
+	// The name of what the pointer or a dragged file is on, unless its windows
+	// are about to show instead.
+	const label = (() => {
+		if (isHidden || dockPopupRequested || isDragging) return null;
+		const find = (key: string) => dockItems.find((item) => itemKey(item) === key);
+		if (fileDrag.key) {
+			const app = find(fileDrag.key);
+			const text = app && fileDragLabel(fileDrag, app.name);
+			return text ? { key: fileDrag.key, text } : null;
+		}
+		if (!hoveredApp || fileDragActive) return null;
+		if (hoveredApp === "task-view") return { key: hoveredApp, text: "Task View" };
+		const extra = dockExtras.find((item) => item.id === hoveredApp);
+		if (extra) return { key: hoveredApp, text: extra.name };
+		const app = find(hoveredApp);
+		if (!app) return null;
+		const windows = app.is_running && !app.is_background && (app.all_hwnds?.length || app.hwnd);
+		return windows && dockPreviewEnabled ? null : { key: hoveredApp, text: app.name };
+	})();
+	useLayoutEffect(() => {
+		const element = labelRef.current;
+		const center = label && anchorCenter(label.key);
+		if (!element || center === null) return;
+		const { left, top } = placeCard(element, center);
+		element.style.left = `${left / scale}px`;
+		element.style.top = `${top / scale}px`;
+		syncSurface.current();
+		reportDockRegion.current();
+	}, [label?.key, label?.text, scale, floating]);
+	const previewApp = previewData && dockItems.find((item) => itemKey(item) === previewData.id);
+
+	const menuGroups = (): MenuGroup[] => {
+		if (!contextMenu) return [];
+		const { app, extra, taskView } = contextMenu;
+		const run = (action: () => unknown) => () => {
+			closeMenu();
+			void action();
+		};
+		const system = (action: string, name: string, icon = Monitor) => ({
+			label: name,
+			icon,
+			run: run(() => invoke("open_system_action", { action }).catch(showActionError))
+		});
+		if (extra)
+			return [
+				[
+					{ label: "Open", icon: ExternalLink, run: run(() => handleExtraClick(extra)) },
+					extra.kind === "drive" &&
+						extra.removable && {
+							label: "Eject",
+							icon: AppWindow,
+							run: () => ejectExtra(extra)
+						}
+				],
+				[
+					(extra.kind === "drive" || extra.kind === "custom") && {
+						label: "Remove from Dock",
+						icon: Trash2,
+						danger: true,
+						run: () =>
+							extra.kind === "drive" ? hideDriveFromDock(extra) : removeExtraFromDock(extra)
+					}
+				]
+			];
+		if (taskView)
+			return [
+				[{ label: "Open Task View", icon: Eye, run: run(openTaskView) }],
+				[{ label: "Hide Task View", icon: EyeOff, run: hideTaskView }]
+			];
+		const options = {
+			label: "Bloom Options",
+			icon: Settings2,
+			items: [
+				[
+					{
+						label: "Open Settings",
+						icon: Settings2,
+						run: run(() => invoke("open_settings_window"))
+					},
+					{ label: "Restart Bloom", icon: RotateCw, run: () => void invoke("restart_bloom") },
+					{ label: "Clear Icon Cache", icon: ImageIcon, run: run(handleClearIconCache) }
+				],
+				[
+					{
+						label: "Quit Bloom",
+						icon: Power,
+						danger: true,
+						run: () => void invoke("quit_bloom")
+					}
+				]
+			]
+		};
+		const add = {
+			label: "Add App to Dock…",
+			icon: Plus,
+			run: run(() => setShowAddPopup(true))
+		};
+		if (!app)
+			return [
+				[system("task-manager", "Task Manager"), system("taskbar-settings", "Taskbar Settings")],
+				[add, options]
+			];
+		const isStart = app.path === "start";
+		const iconKey = isBrowserHost(app.path) ? `${app.path}:${app.name.toLowerCase()}` : app.path;
+		const windows = app.all_hwnds?.map(([hwnd]) => hwnd) ?? (app.hwnd ? [app.hwnd] : []);
+		return [
+			isStart
+				? [
+						system("installed-apps", "Installed Apps", AppWindow),
+						system("power-options", "Power Options", Power),
+						system("device-manager", "Device Manager"),
+						system("network-connections", "Network Connections"),
+						system("disk-management", "Disk Management"),
+						system("computer-management", "Computer Management"),
+						system("task-manager", "Task Manager"),
+						system("settings", "Settings", Settings2)
+					]
+				: [
+						...(app.tray_ids ?? []).map((id, index, ids) => ({
+							label: ids.length > 1 ? `Tray menu ${index + 1}` : "App tray menu",
+							icon: Menu,
+							run: () => void openTrayMenu(id)
+						})),
+						app.is_running
+							? {
+									label: "Open New Instance",
+									icon: Copy,
+									run: run(() => handleNewInstance(app))
+								}
+							: { label: "Open", icon: AppWindow, run: run(() => handleAppClick(app)) }
+					],
+			[
+				!!app.is_pinned &&
+					!isStart && {
+						label: "Change Icon…",
+						icon: ImageIcon,
+						run: run(() => {
+							iconPickerTargetRef.current = iconKey;
+							setTimeout(() => document.getElementById("icon-file-input")?.click(), 50);
+						})
+					},
+				!!app.is_pinned &&
+					!isStart &&
+					!!customIcons[iconKey] && {
+						label: "Reset Icon",
+						icon: RotateCcw,
+						run: run(() => handleRemoveCustomIcon(app))
+					},
+				{
+					label: app.is_pinned ? "Unpin from Dock" : "Pin to Dock",
+					icon: app.is_pinned ? PinOff : Pin,
+					run: () => void togglePin(app)
+				},
+				add,
+				options
+			],
+			[
+				!!app.is_running &&
+					!app.is_background &&
+					windows.length > 0 && {
+						label: windows.length > 1 ? "Close all windows" : "Close window",
+						icon: X,
+						danger: true,
+						// Every window of the item, like the taskbar's own command.
+						run: run(() => Promise.all(windows.map((hwnd) => invoke("close_window", { hwnd }))))
+					}
+			]
+		];
 	};
 
 	const iconVariants = {
 		idle: { y: 0, scale: 1 },
-		hover: { y: -5, scale: 1.1 },
+		hover: { y: -4, scale: 1.1 },
 		drag: { y: -10, scale: 1.1, opacity: 0.8 },
 		tap: { scale: 0.95 }
 	};
@@ -1892,6 +2171,7 @@ const Dock = memo(function Dock() {
 			animate={{ opacity: 1, scale: 1 }}
 			exit={{ opacity: 0, scale: 0, transition: { duration: 0.12 } }}
 			className="dock-icon-wrapper"
+			data-dock-anchor={extra.id}
 			onContextMenu={(e) => handleExtraContextMenu(e, extra)}
 			onMouseEnter={() => setHoveredApp(extra.id)}
 			onMouseLeave={() => {
@@ -1906,9 +2186,6 @@ const Dock = memo(function Dock() {
 				handleExtraClick(extra);
 			}}
 		>
-			{hoveredApp === extra.id && !dockPopupRequested && (
-				<div className="tooltip">{extra.name}</div>
-			)}
 			<motion.div
 				className="dock-icon"
 				variants={iconVariants}
@@ -1930,6 +2207,7 @@ const Dock = memo(function Dock() {
 		<div
 			ref={dockContainerRef}
 			className={`dock-container ${isDragging ? "dragging" : ""}`}
+			data-dock-cards={floating ? "detached" : "attached"}
 			onClick={closeMenu}
 		>
 			<div
@@ -1946,7 +2224,7 @@ const Dock = memo(function Dock() {
 					onAnimationComplete={() => refreshPreviewLayout.current()}
 					onLayoutAnimationComplete={() => refreshPreviewLayout.current()}
 					layout
-					className={`dock ${isExpanded && isVisible ? "dock-expanded" : ""} ${isImpacted && !isExpanded && !isHidden ? "dock-impacted" : ""} ${dockIconOnly ? "dock-icon-only" : ""} ${isAdaptive ? "dock-adaptive" : ""}`}
+					className={`dock ${isExpanded && isVisible ? "dock-expanded" : ""} ${isImpacted && !isExpanded && !isHidden ? "dock-impacted" : ""} ${isAdaptive ? "dock-adaptive" : ""}`}
 					onMouseEnter={() => setIsDockHovered(true)}
 					onMouseLeave={() => {
 						setIsDockHovered(false);
@@ -2000,11 +2278,67 @@ const Dock = memo(function Dock() {
 					}
 					onContextMenu={(e) => handleContextMenu(e, null)}
 				>
-					<EdgeSurface
-						edge="bottom"
+					<DockSurface
+						ref={surfaceRef}
 						flares={isExpanded && !isHidden}
 						reflective={edgeShineEnabled}
 					/>
+					{/* Inside the Dock's tree, so that resting on a card still counts as
+					    being on the Dock. */}
+					{dockContainerRef.current &&
+						createPortal(
+							<AnimatePresence>
+								{dockPreviewEnabled &&
+									!isHidden &&
+									!dockPopupRequested &&
+									isVisible &&
+									previewData &&
+									previewApp &&
+									hoveredApp === previewData.id && (
+										<motion.div
+											key={previewData.id}
+											ref={(node) => {
+												if (!node) return;
+												previewRef.current = node;
+												return () => {
+													if (previewRef.current === node) previewRef.current = null;
+												};
+											}}
+											data-preview-id={previewData.id}
+											className="preview-tooltip"
+											data-preview-spatial="pending"
+											initial={{ opacity: 0 }}
+											animate={{ opacity: 1 }}
+											exit={{ opacity: 0, transition: { duration: 0.08 } }}
+											transition={{ duration: 0.14 }}
+											onMouseEnter={(e) => {
+												const id = e.currentTarget.dataset.previewId!;
+												if (hoveredAppRef.current !== id) return;
+												isPreviewHoveredRef.current = true;
+												enterPreviewApp(id);
+											}}
+											onMouseLeave={(e) => {
+												if (hoveredAppRef.current !== e.currentTarget.dataset.previewId) return;
+												isPreviewHoveredRef.current = false;
+												leavePreviewApp();
+												setPressedApp(null);
+											}}
+										>
+											<DockWindows
+												app={previewApp.name}
+												icon={iconFor(previewApp)}
+												windows={previewData.previews}
+												over={fileDrag.hwnd}
+												holding={fileDrag.holding}
+												cardProps={previewCard}
+												onClose={handleClosePreview}
+												onShow={() => loadVisiblePreviews.current()}
+											/>
+										</motion.div>
+									)}
+							</AnimatePresence>,
+							dockContainerRef.current
+						)}
 					<AnimatePresence>
 						{isExpanded && (
 							<motion.div
@@ -2024,6 +2358,7 @@ const Dock = memo(function Dock() {
 											scale: { type: "spring", stiffness: 400, damping: 25, delay: 0.15 }
 										}}
 										className="dock-icon-wrapper"
+										data-dock-anchor={itemKey(startItem)}
 										onContextMenu={(e) => handleContextMenu(e, startItem)}
 										onMouseEnter={() => setHoveredApp(itemKey(startItem))}
 										onMouseLeave={() => {
@@ -2031,11 +2366,6 @@ const Dock = memo(function Dock() {
 											setPressedApp(null);
 										}}
 									>
-										{!dockPopupRequested &&
-											(!dockPreviewEnabled ||
-												(dockPreviewEnabled && hoveredApp === itemKey(startItem))) && (
-												<div className="tooltip">{startItem.name}</div>
-											)}
 										<motion.div
 											className="dock-icon"
 											variants={iconVariants}
@@ -2074,6 +2404,7 @@ const Dock = memo(function Dock() {
 										animate={{ opacity: 1, scale: 1 }}
 										exit={{ opacity: 0, scale: 0, transition: { duration: 0.12 } }}
 										className="dock-icon-wrapper"
+										data-dock-anchor="task-view"
 										onContextMenu={(e) => {
 											e.stopPropagation();
 											e.preventDefault();
@@ -2085,9 +2416,6 @@ const Dock = memo(function Dock() {
 											setPressedApp(null);
 										}}
 									>
-										{!dockPopupRequested && (!dockPreviewEnabled || hoveredApp === "task-view") && (
-											<div className="tooltip">Task View</div>
-										)}
 										<motion.div
 											className="dock-icon"
 											variants={iconVariants}
@@ -2158,6 +2486,7 @@ const Dock = memo(function Dock() {
 												exit={ITEM_EXIT}
 												transition={ITEM_ENTRY_TRANSITION}
 												data-preview-anchor={itemKey(app)}
+												data-dock-anchor={itemKey(app)}
 												data-file-drop={fileDropState(app)}
 												onAnimationComplete={() => refreshPreviewLayout.current()}
 												onLayoutAnimationComplete={() => refreshPreviewLayout.current()}
@@ -2169,110 +2498,6 @@ const Dock = memo(function Dock() {
 													}
 												}}
 											>
-												{dockContainerRef.current &&
-													createPortal(
-														<AnimatePresence>
-															{dockPreviewEnabled &&
-																!isHidden &&
-																!dockPopupRequested &&
-																isVisible &&
-																previewData &&
-																previewData.id === itemKey(app) &&
-																hoveredApp === itemKey(app) && (
-																	<motion.div
-																		ref={(node) => {
-																			if (!node) return;
-																			previewRef.current = node;
-																			return () => {
-																				if (previewRef.current === node) previewRef.current = null;
-																			};
-																		}}
-																		data-preview-id={itemKey(app)}
-																		className={`preview-tooltip ${previewData.previews.length > 1 ? "multi" : ""}`}
-																		data-preview-spatial="pending"
-																		onAnimationComplete={() => refreshPreviewLayout.current()}
-																		initial={{ opacity: 0, y: 10, scale: 0.95 }}
-																		animate={{ opacity: 1, y: 0, scale: 1 }}
-																		exit={{ opacity: 0, scale: 0.95 }}
-																		transition={{ duration: 0.15 }}
-																		onMouseEnter={() => {
-																			if (hoveredAppRef.current !== itemKey(app)) return;
-																			isPreviewHoveredRef.current = true;
-																			enterPreviewApp(itemKey(app));
-																		}}
-																		onMouseLeave={() => {
-																			if (hoveredAppRef.current !== itemKey(app)) return;
-																			isPreviewHoveredRef.current = false;
-																			leavePreviewApp();
-																			setPressedApp(null);
-																		}}
-																	>
-																		<div
-																			className="preview-items"
-																			onScroll={() => loadVisiblePreviews.current()}
-																		>
-																			{previewData.previews.map((prev, idx) => (
-																				<div
-																					key={prev.hwnd}
-																					className="preview-item"
-																					data-preview-hwnd={prev.hwnd}
-																					data-file-drop={
-																						fileDrag.hwnd === prev.hwnd ? "over" : undefined
-																					}
-																					{...previewCard(prev.hwnd)}
-																				>
-																					{prev.image ? (
-																						<img
-																							src={prev.image}
-																							alt={`Preview ${idx}`}
-																							draggable={false}
-																						/>
-																					) : (
-																						<div className="preview-placeholder">
-																							{prev.unavailable
-																								? "Preview unavailable"
-																								: "Loading preview…"}
-																						</div>
-																					)}
-																					<div className="preview-label">
-																						{prev.title || app.name}
-																					</div>
-																					{fileDrag.holding && fileDrag.hwnd === prev.hwnd && (
-																						<span className="file-hold" />
-																					)}
-																					<button
-																						className="preview-close-btn"
-																						onClick={(e) => handleClosePreview(e, prev.hwnd)}
-																						title="Close Window"
-																					>
-																						<svg
-																							width="10"
-																							height="10"
-																							viewBox="0 0 24 24"
-																							fill="none"
-																							stroke="currentColor"
-																							strokeWidth="3"
-																							strokeLinecap="round"
-																						>
-																							<line x1="18" y1="6" x2="6" y2="18"></line>
-																							<line x1="6" y1="6" x2="18" y2="18"></line>
-																						</svg>
-																					</button>
-																				</div>
-																			))}
-																		</div>
-																	</motion.div>
-																)}
-														</AnimatePresence>,
-														dockContainerRef.current
-													)}
-
-												{/* Fallback to text tooltip if previews are disabled, app isn't running, or preview failed to load */}
-												{!dockPopupRequested &&
-													(!dockPreviewEnabled ||
-														(dockPreviewEnabled &&
-															hoveredApp === itemKey(app) &&
-															!previewData)) && <div className="tooltip">{app.name}</div>}
 												{renderFileDrop(app)}
 												<motion.div
 													className="dock-icon"
@@ -2292,41 +2517,7 @@ const Dock = memo(function Dock() {
 													onPointerUp={() => setPressedApp(null)}
 													onPointerCancel={() => setPressedApp(null)}
 												>
-													{(() => {
-														const isHost = isBrowserHost(app.path);
-														const cacheKey = isHost
-															? `${app.path}:${app.name.toLowerCase()}`
-															: app.hwnd
-																? `${app.path}-${app.hwnd}`
-																: app.path;
-														// Running host items must not use the shared path fallback: the
-														// browser and its PWAs share one path, so it would leak one item's
-														// icon onto the others.
-														const allowPathFallback = !isHost || !app.is_running;
-														const icon =
-															customIcons[cacheKey] ||
-															(allowPathFallback && customIcons[app.path]) ||
-															iconsRef.current[dockIconKey(app, isHost)] ||
-															iconsRef.current[cacheKey] ||
-															(allowPathFallback && iconsRef.current[app.path]) ||
-															app.icon;
-
-														const isBloomOrSettings =
-															app.name.toLowerCase() === "settings" ||
-															app.name.toLowerCase() === "bloom" ||
-															app.path.toLowerCase().includes("bloom-next.exe");
-
-														return icon ? (
-															<img
-																src={icon}
-																alt={app.name}
-																className={isBloomOrSettings ? "bloom-icon-img" : ""}
-																draggable={false}
-															/>
-														) : (
-															<div className="fallback-icon">{app.name[0]}</div>
-														);
-													})()}
+													{renderIcon(app)}
 												</motion.div>
 												{app.is_running && !app.is_background && (
 													<WindowDots
@@ -2366,6 +2557,7 @@ const Dock = memo(function Dock() {
 										className="dock-icon-wrapper"
 										onContextMenu={(e) => handleContextMenu(e, app)}
 										data-preview-anchor={itemKey(app)}
+										data-dock-anchor={itemKey(app)}
 										data-file-drop={fileDropState(app)}
 										onAnimationComplete={() => refreshPreviewLayout.current()}
 										onLayoutAnimationComplete={() => refreshPreviewLayout.current()}
@@ -2385,106 +2577,6 @@ const Dock = memo(function Dock() {
 											handleAppClick(app);
 										}}
 									>
-										{dockContainerRef.current &&
-											createPortal(
-												<AnimatePresence>
-													{dockPreviewEnabled &&
-														!isHidden &&
-														!dockPopupRequested &&
-														isVisible &&
-														previewData &&
-														previewData.id === itemKey(app) &&
-														hoveredApp === itemKey(app) && (
-															<motion.div
-																ref={(node) => {
-																	if (!node) return;
-																	previewRef.current = node;
-																	return () => {
-																		if (previewRef.current === node) previewRef.current = null;
-																	};
-																}}
-																data-preview-id={itemKey(app)}
-																className={`preview-tooltip ${previewData.previews.length > 1 ? "multi" : ""}`}
-																data-preview-spatial="pending"
-																onAnimationComplete={() => refreshPreviewLayout.current()}
-																initial={{ opacity: 0, y: 10, scale: 0.95 }}
-																animate={{ opacity: 1, y: 0, scale: 1 }}
-																exit={{ opacity: 0, scale: 0.95 }}
-																transition={{ duration: 0.15 }}
-																onMouseEnter={() => {
-																	if (hoveredAppRef.current !== itemKey(app)) return;
-																	isPreviewHoveredRef.current = true;
-																	enterPreviewApp(itemKey(app));
-																}}
-																onMouseLeave={() => {
-																	if (hoveredAppRef.current !== itemKey(app)) return;
-																	isPreviewHoveredRef.current = false;
-																	leavePreviewApp();
-																	setPressedApp(null);
-																}}
-															>
-																<div
-																	className="preview-items"
-																	onScroll={() => loadVisiblePreviews.current()}
-																>
-																	{previewData.previews.map((prev, idx) => (
-																		<div
-																			key={prev.hwnd}
-																			className="preview-item"
-																			data-preview-hwnd={prev.hwnd}
-																			data-file-drop={
-																				fileDrag.hwnd === prev.hwnd ? "over" : undefined
-																			}
-																			{...previewCard(prev.hwnd)}
-																		>
-																			{prev.image ? (
-																				<img
-																					src={prev.image}
-																					alt={`Preview ${idx}`}
-																					draggable={false}
-																				/>
-																			) : (
-																				<div className="preview-placeholder">
-																					{prev.unavailable
-																						? "Preview unavailable"
-																						: "Loading preview…"}
-																				</div>
-																			)}
-																			<div className="preview-label">{prev.title || app.name}</div>
-																			{fileDrag.holding && fileDrag.hwnd === prev.hwnd && (
-																				<span className="file-hold" />
-																			)}
-																			<button
-																				className="preview-close-btn"
-																				onClick={(e) => handleClosePreview(e, prev.hwnd)}
-																				title="Close Window"
-																			>
-																				<svg
-																					width="10"
-																					height="10"
-																					viewBox="0 0 24 24"
-																					fill="none"
-																					stroke="currentColor"
-																					strokeWidth="3"
-																					strokeLinecap="round"
-																				>
-																					<line x1="18" y1="6" x2="6" y2="18"></line>
-																					<line x1="6" y1="6" x2="18" y2="18"></line>
-																				</svg>
-																			</button>
-																		</div>
-																	))}
-																</div>
-															</motion.div>
-														)}
-												</AnimatePresence>,
-												dockContainerRef.current
-											)}
-										{!dockPopupRequested &&
-											(!dockPreviewEnabled ||
-												(dockPreviewEnabled && hoveredApp === itemKey(app) && !previewData)) && (
-												<div className="tooltip">{app.name}</div>
-											)}
 										{renderFileDrop(app)}
 										<motion.div
 											className="dock-icon"
@@ -2501,39 +2593,7 @@ const Dock = memo(function Dock() {
 											onPointerUp={() => setPressedApp(null)}
 											onPointerCancel={() => setPressedApp(null)}
 										>
-											{(() => {
-												const isHost = isBrowserHost(app.path);
-												const cacheKey = isHost
-													? `${app.path}:${app.name.toLowerCase()}`
-													: app.hwnd
-														? `${app.path}-${app.hwnd}`
-														: app.path;
-												// Running host items must not use the shared path fallback: the
-												// browser and its PWAs share one path, so it would leak one item's
-												// icon onto the others.
-												const allowPathFallback = !isHost || !app.is_running;
-												const icon =
-													customIcons[cacheKey] ||
-													(allowPathFallback && customIcons[app.path]) ||
-													iconsRef.current[dockIconKey(app, isHost)] ||
-													iconsRef.current[cacheKey] ||
-													(allowPathFallback && iconsRef.current[app.path]) ||
-													app.icon;
-												const isBloomOrSettings =
-													app.name.toLowerCase() === "settings" ||
-													app.name.toLowerCase() === "bloom" ||
-													app.path.toLowerCase().includes("bloom-next.exe");
-												return icon ? (
-													<img
-														src={icon}
-														alt={app.name}
-														className={isBloomOrSettings ? "bloom-icon-img" : ""}
-														draggable={false}
-													/>
-												) : (
-													<div className="fallback-icon">{app.name[0]}</div>
-												);
-											})()}
+											{renderIcon(app)}
 										</motion.div>
 										{app.is_running && !app.is_background && (
 											<WindowDots
@@ -2560,6 +2620,12 @@ const Dock = memo(function Dock() {
 				</motion.div>
 			</div>
 
+			{label && (
+				<div key={label.key} ref={labelRef} className="tooltip dock-label" style={{ zoom: scale }}>
+					{label.text}
+				</div>
+			)}
+
 			{contextMenu && (
 				<div
 					ref={menuRef}
@@ -2567,295 +2633,13 @@ const Dock = memo(function Dock() {
 					style={{
 						left: (menuPos?.left ?? contextMenu.x) / scale,
 						top: (menuPos?.top ?? contextMenu.y) / scale,
+						maxHeight: (window.innerHeight - 80 * scale) / scale,
 						visibility: menuPos ? "visible" : "hidden",
 						zoom: scale
 					}}
 					onClick={(e) => e.stopPropagation()}
 				>
-					{!contextMenu.extra &&
-						!contextMenu.taskView &&
-						(!contextMenu.app || contextMenu.app.path === "start") && (
-							<div
-								style={{
-									maxHeight: Math.max(64, window.innerHeight / scale - 200),
-									overflowY: "auto"
-								}}
-							>
-								{(contextMenu.app
-									? [
-											["installed-apps", "Installed Apps"],
-											["power-options", "Power Options"],
-											["device-manager", "Device Manager"],
-											["network-connections", "Network Connections"],
-											["disk-management", "Disk Management"],
-											["computer-management", "Computer Management"],
-											["task-manager", "Task Manager"],
-											["settings", "Settings"]
-										]
-									: [
-											["task-manager", "Task Manager"],
-											["taskbar-settings", "Taskbar Settings"]
-										]
-								).map(([action, label]) => (
-									<div
-										key={action}
-										className="menu-item"
-										onClick={() => {
-											closeMenu();
-											invoke("open_system_action", { action }).catch(showActionError);
-										}}
-									>
-										{label}
-									</div>
-								))}
-								<div className="menu-divider" />
-							</div>
-						)}
-					{contextMenu.extra ? (
-						<>
-							<div
-								className="menu-item"
-								onClick={() => {
-									const extra = contextMenu.extra!;
-									closeMenu();
-									handleExtraClick(extra);
-								}}
-							>
-								Open
-							</div>
-							{contextMenu.extra.kind === "drive" && contextMenu.extra.removable && (
-								<div className="menu-item" onClick={() => ejectExtra(contextMenu.extra!)}>
-									Eject
-								</div>
-							)}
-							{contextMenu.extra.kind === "drive" && (
-								<>
-									<div className="menu-divider" />
-									<div
-										className="menu-item quit"
-										onClick={() => hideDriveFromDock(contextMenu.extra!)}
-									>
-										Remove from Dock
-									</div>
-								</>
-							)}
-							{contextMenu.extra.kind === "custom" && (
-								<>
-									<div className="menu-divider" />
-									<div
-										className="menu-item quit"
-										onClick={() => removeExtraFromDock(contextMenu.extra!)}
-									>
-										Remove from Dock
-									</div>
-								</>
-							)}
-						</>
-					) : contextMenu.taskView ? (
-						<>
-							<div
-								className="menu-item"
-								onClick={() => {
-									closeMenu();
-									openTaskView();
-								}}
-							>
-								Open Task View
-							</div>
-							<div className="menu-divider" />
-							<div className="menu-item" onClick={hideTaskView}>
-								Hide Task View
-							</div>
-						</>
-					) : contextMenu.app ? (
-						<>
-							<div className="menu-item" onClick={() => togglePin(contextMenu.app!)}>
-								{contextMenu.app.is_pinned ? "Unpin from Dock" : "Pin to Dock"}
-							</div>
-							{contextMenu.app.is_pinned && contextMenu.app.path !== "start" && (
-								<>
-									<div className="menu-divider" />
-									<div
-										className="menu-item"
-										onClick={() => {
-											const isHost = isBrowserHost(contextMenu.app!.path);
-											const ck = isHost
-												? `${contextMenu.app!.path}:${contextMenu.app!.name.toLowerCase()}`
-												: contextMenu.app!.path;
-											iconPickerTargetRef.current = ck;
-											closeMenu();
-											setTimeout(() => {
-												document.getElementById("icon-file-input")?.click();
-											}, 50);
-										}}
-									>
-										Change Icon...
-									</div>
-									{(() => {
-										const isHost = isBrowserHost(contextMenu.app!.path);
-										const ck = isHost
-											? `${contextMenu.app!.path}:${contextMenu.app!.name.toLowerCase()}`
-											: contextMenu.app!.path;
-										return customIcons[ck] ? (
-											<div
-												className="menu-item"
-												onClick={() => {
-													handleRemoveCustomIcon(contextMenu.app!);
-													closeMenu();
-												}}
-											>
-												Reset Icon
-											</div>
-										) : null;
-									})()}
-								</>
-							)}
-							<div className="menu-divider" />
-							<div
-								className="menu-item"
-								onClick={() => {
-									setShowAddPopup(true);
-									closeMenu();
-								}}
-							>
-								Add App to Dock...
-							</div>
-							<div
-								className="menu-item has-submenu"
-								onMouseEnter={() => setActiveSubmenu("bloom")}
-								onMouseLeave={() => setActiveSubmenu(null)}
-							>
-								Bloom Options
-								<span className="submenu-arrow">▶</span>
-								<div className="submenu">
-									<div
-										className="menu-item"
-										onClick={() => {
-											invoke("open_settings_window");
-											closeMenu();
-										}}
-									>
-										Open Settings
-									</div>
-									<div className="menu-item" onClick={() => invoke("restart_bloom")}>
-										Restart Bloom
-									</div>
-									<div
-										className="menu-item"
-										onClick={() => {
-											handleClearIconCache();
-											closeMenu();
-										}}
-									>
-										Clear Icon Cache
-									</div>
-									<div className="menu-divider" />
-									<div className="menu-item quit" onClick={() => invoke("quit_bloom")}>
-										Quit Bloom
-									</div>
-								</div>
-							</div>
-							{(() => {
-								// App actions sit together just above Close, like the taskbar's
-								// jump list: the app's tray menus, then a new instance.
-								const app = contextMenu.app!;
-								const canOpenNew = app.is_running && app.path !== "start";
-								if (!app.tray_ids?.length && !canOpenNew) return null;
-								return (
-									<>
-										<div className="menu-divider" />
-										{app.tray_ids?.map((id, index, ids) => (
-											<div key={id} className="menu-item" onClick={() => void openTrayMenu(id)}>
-												{ids.length > 1 ? `Tray menu ${index + 1}` : "App tray menu"}
-											</div>
-										))}
-										{canOpenNew && (
-											<div
-												className="menu-item"
-												onClick={() => {
-													handleNewInstance(app);
-													closeMenu();
-												}}
-											>
-												Open New Instance
-											</div>
-										)}
-									</>
-								);
-							})()}
-							{contextMenu.app.is_running && !contextMenu.app.is_background && (
-								<>
-									{contextMenu.app.path === "start" && !contextMenu.app.tray_ids?.length && (
-										<div className="menu-divider" />
-									)}
-									<div
-										className="menu-item quit"
-										onClick={async () => {
-											// Close every window of the item, like the taskbar's
-											// "Close all windows", not just the first one.
-											const app = contextMenu.app;
-											const hwnds =
-												app?.all_hwnds?.map(([hwnd]) => hwnd) ?? (app?.hwnd ? [app.hwnd] : []);
-											await Promise.all(hwnds.map((hwnd) => invoke("close_window", { hwnd })));
-											closeMenu();
-										}}
-									>
-										Close{" "}
-										{contextMenu.app.all_hwnds && contextMenu.app.all_hwnds.length > 1
-											? "all windows"
-											: "window"}
-									</div>
-								</>
-							)}
-						</>
-					) : (
-						<>
-							<div
-								className="menu-item"
-								onClick={() => {
-									setShowAddPopup(true);
-									closeMenu();
-								}}
-							>
-								Add App to Dock...
-							</div>
-							<div
-								className="menu-item has-submenu"
-								onMouseEnter={() => setActiveSubmenu("bloom")}
-								onMouseLeave={() => setActiveSubmenu(null)}
-							>
-								Bloom Options
-								<span className="submenu-arrow">▶</span>
-								<div className="submenu">
-									<div
-										className="menu-item"
-										onClick={() => {
-											invoke("open_settings_window");
-											closeMenu();
-										}}
-									>
-										Open Settings
-									</div>
-									<div className="menu-item" onClick={() => invoke("restart_bloom")}>
-										Restart Bloom
-									</div>
-									<div
-										className="menu-item"
-										onClick={() => {
-											handleClearIconCache();
-											closeMenu();
-										}}
-									>
-										Clear Icon Cache
-									</div>
-									<div className="menu-divider" />
-									<div className="menu-item quit" onClick={() => invoke("quit_bloom")}>
-										Quit Bloom
-									</div>
-								</div>
-							</div>
-						</>
-					)}
+					<DockMenu groups={menuGroups()} onResize={placeMenu} />
 				</div>
 			)}
 

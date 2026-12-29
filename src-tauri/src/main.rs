@@ -274,6 +274,7 @@ fn main() {
                     settings_file_readable,
                     get_cached_window_thumbnail,
                     capture_window_thumbnail,
+                    dock_window_info,
                     get_wifi_status,
                     set_wifi_state,
                     get_bluetooth_state,

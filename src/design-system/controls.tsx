@@ -3,7 +3,8 @@ import {
 	type ButtonHTMLAttributes,
 	type HTMLAttributes,
 	type InputHTMLAttributes,
-	type ReactNode
+	type ReactNode,
+	type SelectHTMLAttributes
 } from "react";
 
 /** Native checkbox semantics; the established 42 × 24 Bloom geometry. */
@@ -16,6 +17,11 @@ export function BloomSwitch(
 			<span className="slider" aria-hidden="true" />
 		</label>
 	);
+}
+
+/** A native select with the established Settings look. */
+export function BloomSelect(props: Omit<SelectHTMLAttributes<HTMLSelectElement>, "className">) {
+	return <select {...props} className="settings-select" />;
 }
 
 /** Native inputs retain their caller's IME, combobox, selection and keyboard contracts. */

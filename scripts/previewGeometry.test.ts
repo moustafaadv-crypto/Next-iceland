@@ -2,7 +2,8 @@ import { describe, expect, test } from "bun:test";
 import {
 	previewWorkArea,
 	previewLayout,
-	placePreview,
+	cardSpan,
+	floatingLeft,
 	previewRetention
 } from "../src/previewGeometry";
 describe("preview spatial ownership", () => {
@@ -34,54 +35,54 @@ describe("preview spatial ownership", () => {
 			})
 		).toBeNull();
 	});
-	test("outer frame clamps at both edges without a count-based mode", () => {
-		for (const x of [0, 400, 790]) {
-			const b = { x: 12, y: 12, width: 776, height: 576 },
-				a = { x, y: 550, width: 40, height: 40 };
-			const p = placePreview(b, a, 698, 338, 20);
-			expect(p.x).toBeGreaterThanOrEqual(12);
-			expect(p.x + p.width).toBeLessThanOrEqual(788);
-			expect(p.y).toBeGreaterThanOrEqual(12);
-			expect(p.y + p.height).toBeLessThanOrEqual(588);
-		}
+	const area = { x: 0, y: 0, width: 1920, height: 1080 };
+	test("up to four windows stand in one row, from five on a list of one size", () => {
+		const widths = [1, 2, 3, 4].map((count) => previewLayout(area, 1028, 1, count, 0)!);
+		expect(widths.map((card) => card.cardWidth)).toEqual([236, 224, 204, 176]);
+		expect(widths.every((card) => card.kind === "row")).toBe(true);
+		const lists = [5, 6, 16, 50].map((count) => previewLayout(area, 1028, 1, count, 0));
+		for (const list of lists)
+			expect(list).toEqual({
+				kind: "list",
+				width: 628,
+				cardWidth: 336,
+				listWidth: 268,
+				listHeight: 240,
+				imageHeight: 189
+			});
 	});
-	test("50 windows remain represented; columns depend on width, not thresholds", () => {
-		for (const count of [1, 2, 3, 4, 5, 6, 8, 10, 15, 20, 30, 50]) {
-			const a = previewLayout(
-				{ x: 0, y: 0, width: 800, height: 600 },
-				{ x: 300, y: 550, width: 40, height: 40 },
-				1,
-				count,
-				17,
-				600
-			)!;
-			expect(a).not.toBeNull();
-			expect(a.cardWidth).toBe(216);
-			expect(a.columns).toBe(Math.min(count, 3));
+	test("cards shrink to a small area but never past reading", () => {
+		for (const count of [1, 4, 5, 50]) {
+			const card = previewLayout({ x: 0, y: 0, width: 600, height: 400 }, 350, 1, count, 0)!;
+			expect(card.width).toBeLessThanOrEqual(576);
+			expect(card.cardWidth).toBeGreaterThanOrEqual(104);
 		}
+		expect(previewLayout({ x: 0, y: 0, width: 200, height: 150 }, 90, 2, 50, 0)).toBeNull();
+		expect(previewLayout({ x: 0, y: 0, width: 200, height: 150 }, 90, 2, 1, 0)).toBeNull();
 	});
-	test("bounded small effective area adapts but has a readable minimum", () => {
-		const small = previewLayout(
-			{ x: 0, y: 0, width: 400, height: 360 },
-			{ x: 300, y: 270, width: 80, height: 80 },
-			2,
-			50,
-			17,
-			360
-		);
-		expect(small).not.toBeNull();
-		expect(small!.cardWidth).toBeGreaterThanOrEqual(144);
-		expect(small!.imageHeight).toBeGreaterThanOrEqual(48);
-		expect(
-			previewLayout(
-				{ x: 0, y: 0, width: 200, height: 150 },
-				{ x: 100, y: 90, width: 40, height: 40 },
-				2,
-				50,
-				17,
-				150
-			)
-		).toBeNull();
+	test("a card stands over its icon and lines up with an end it is close to", () => {
+		const dock = { left: 500, right: 1300 };
+		const screen = { left: 8, right: 1912 };
+		expect(cardSpan(dock, 900, 200, 1, screen)).toEqual({
+			left: 800,
+			right: 1000,
+			baseLeft: 500,
+			baseRight: 1300
+		});
+		expect(cardSpan(dock, 520, 200, 1, screen).left).toBe(500);
+		expect(cardSpan(dock, 1290, 200, 1, screen).right).toBe(1300);
+	});
+	test("the Dock's base widens under a card that is wider than it", () => {
+		const span = cardSpan({ left: 800, right: 1100 }, 820, 628, 1, { left: 8, right: 1912 });
+		expect(span).toEqual({ left: 636, right: 1264, baseLeft: 636, baseRight: 1264 });
+		const near = cardSpan({ left: 0, right: 300 }, 20, 628, 1, { left: 8, right: 1912 });
+		expect(near.left).toBe(8);
+		expect(near.baseLeft).toBe(0);
+	});
+	test("floating cards stay on screen", () => {
+		const screen = { left: 8, right: 792 };
+		expect(floatingLeft(20, 200, screen)).toBe(8);
+		expect(floatingLeft(790, 200, screen)).toBe(592);
 	});
 	test("retention joins only the current preview and natural bar; clearing returns bar", () => {
 		const bar = { x: 300, y: 550, width: 200, height: 50 },

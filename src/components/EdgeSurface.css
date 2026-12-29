@@ -10,7 +10,8 @@
    pixel off a curve that should meet it. Every piece therefore paints 1px
    beyond its box and is clipped back to its exact shape, which puts all the
    visible edges on the same unrounded geometry. */
-.edge-surface {
+.edge-surface,
+.dock-joined {
 	--surface-solid: rgb(from var(--surface-bg) r g b / 1);
 	/* A continuous reflection around the free edge and into both sides.
 	   Mix into the opaque fill before masking so the reflection shares the
@@ -30,6 +31,9 @@
 		var(--surface-line),
 		var(--surface-light, var(--surface-solid)) 5%
 	);
+}
+
+.edge-surface {
 	position: absolute;
 	inset: 0;
 	z-index: -1;
