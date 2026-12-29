@@ -14,6 +14,7 @@
 - `window_peek.rs`: live DWM thumbnails in one click-through, unfocusable window above ordinary windows and below topmost ones, on its own thread that lives only during a peek. The app's window is never touched. It closes by itself after 300 ms off the cards. `src/dockPeek.ts` holds the timing.
 - Windows keeps a full picture of minimized windows here; one without a picture of the right shape is not shown.
 - Seen on the real screen by the ignored test `a_covered_or_minimized_window_is_seen_and_nothing_else_changes`; the card wiring was tried in the isolated Dock page. Passed: 341 Rust, 231 TypeScript, 137 node.
+- Build run 52440692263, artifact 18110084851, zip SHA-256 `aaf26d3822f0776ad3544e426fbe98c3a02911530f1bcff04921732790ba212b`. Hosted run 52442072871 on it: hover, mixed and the new `peek` workload (77 real peeks in 240 s) all NO HANG with 0 stalls. Owner trial pending.
 
 ## Window corners and the title bar beside the Notch: in `next.9-p0a.8`, not run in Bloom yet (2026-12-29)
 
