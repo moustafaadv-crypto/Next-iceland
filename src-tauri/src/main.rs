@@ -39,6 +39,7 @@ mod multi_monitor;
 mod native_frame;
 mod runtime_identity;
 mod services;
+mod settings_blur;
 mod settings_window;
 mod shelf;
 mod shelf_actions;
@@ -211,6 +212,7 @@ fn main() {
                     select_keyboard_layout,
                     multi_monitor::get_display_count,
                     open_settings_window,
+                    settings_blur::settings_blur,
                     open_setting,
                     take_settings_target,
                     windows_units,

@@ -57,7 +57,11 @@ test("every surface follows the chosen opacity, with a solid accessibility fallb
 		"prefers-reduced-motion"
 	])
 		assert.ok(css.includes(s), s);
-	// A native backdrop paints the whole window and caps its corners at 8px.
+	// A native backdrop paints the whole window and caps its corners at 8px, so
+	// only Settings has it (approved 2027-01-01), and nothing here or in the Dock.
+	assert.match(read("src-tauri/src/settings_blur.rs"), /label == "settings"/);
+	assert.match(read("src/Settings.css"), /:root\.native-blur #root \.settings-container/);
+	assert.doesNotMatch(css + read("src/theme.ts") + read("src/Dock.css"), /native-blur|settings_blur/);
 	assert.doesNotMatch(css + read("src/theme.ts") + read("src/Dock.css"), /native-frost|frost_material/);
 	assert.doesNotMatch(read("src-tauri/Cargo.toml"), /window-vibrancy/);
 	assert.match(css, /--frost-surface: var\(--bloom-bg-expanded/);

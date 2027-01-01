@@ -1,4 +1,11 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import {
+	useCallback,
+	useEffect,
+	useLayoutEffect,
+	useRef,
+	useState,
+	type CSSProperties
+} from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { getVersion } from "@tauri-apps/api/app";
 import { listen } from "@tauri-apps/api/event";
@@ -62,6 +69,23 @@ export function SettingsWindow() {
 	const scale = Number(store.value("bloom-scale")) || 1;
 
 	useEffect(() => initTheme(), []);
+	// Windows blurs what is behind the window, and tints it dark or light.
+	useEffect(() => {
+		const root = document.documentElement;
+		let last: boolean | undefined;
+		const sync = () => {
+			const dark = !root.classList.contains("light-mode");
+			if (dark === last) return;
+			last = dark;
+			invoke<boolean>("settings_blur", { dark })
+				.then((on) => root.classList.toggle("native-blur", on === true))
+				.catch(() => {});
+		};
+		sync();
+		const themes = new MutationObserver(sync);
+		themes.observe(root, { attributes: true, attributeFilter: ["class"] });
+		return () => themes.disconnect();
+	}, []);
 	useEffect(() => {
 		if (!loaded) return;
 		document.documentElement.dataset.settingsReady = "true";
@@ -304,7 +328,7 @@ export function SettingsWindow() {
 		<div
 			className="settings-container bloom-design-system"
 			dir="ltr"
-			style={{ zoom: scale }}
+			style={{ zoom: scale, "--panel-zoom": scale } as CSSProperties}
 			inert={closing}
 		>
 			<div className="set-drag" data-tauri-drag-region />
