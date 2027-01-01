@@ -8,7 +8,7 @@
 - Watchdog independently registers Ctrl+Alt+Shift+F11 before readiness acknowledgement. Deliberate two-press confirmation arms one worker: initial journal-bound immutable owner capability, pinned process revalidation, process-specific graceful event, 500ms grace, revalidation before same-process termination. Existing watchdog alone performs exclusive verified recovery after observed exit. Startup reveals pass one backend gate; direct renderer show denied. Routine shell restoration no longer revokes emergency coverage; readiness-event collisions are rejected. Full details/limitations and isolated QA gates: `P0_RECOVERY.md`.
 - Added pure confirmation/identity tests and `scripts/p0-emergency.test.mjs` source contracts. They have NOT been compiled/run. Local validation remains formatting/static inspection only; GitHub-hosted CI is authorized for the complete existing suites and artifact packaging, including P0-A contracts. Windows API/type integration, registration/failure/recovery behavior and native UX remain unverified. No stability claim; review before further steps.
 
-## Owner's repair plan: `next.9-p0a.15` test build, hosted tests and owner trial pending (2027-01-01)
+## Owner's repair plan: `next.9-p0a.15` test build, hosted tests NO HANG, owner trial pending (2027-01-01)
 
 - Plan, status and trial list: `../BLOOM_NEXT_FIX_PLAN_2027-01-01_AR.md`. Smart Displays moves to p0a.16. Written by five parallel sessions, reviewed and tested together here.
 - Start with Windows: the NSIS uninstaller deletes the Run value on upgrade. The choice is now saved in `bloom-autostart` and the value restored at startup (`runtime_identity.rs`); never without a saved on, never over a Task Manager disable. On the owner's machine the value is already gone with no saved choice, so it must be switched on once.
@@ -20,6 +20,8 @@
 - Edges: over full screen, or where another display continues, a 24 px band that opens after about 300 ms of slow or resting pointer. Other edges are unchanged.
 - Also fixed: tray menu and Settings open on the display in use, `.exe` starts in its own folder, offline network folders no longer stall the Dock, failed USB and jack lookups are not remembered, and the last of several display changes wins.
 - Local checks: 275 TypeScript, 134 Node and 387 Rust tests passed (8 ignored), frontend build and clippy passed. Nothing has been tried in a running Bloom or on two real displays.
+- Build run 53184723567 on `92dc4f4`, artifact 18420430616, zip SHA-256 `47936ef496eb519a8bff911a69eeab71f334eb243c05f429e0c93c8ad552e32b`.
+- Hosted run 53186005304: hover, mixed, peek and notch NO HANG, 0 stalls; `late-chord` 2 of 2 with the taskbar hidden; `long-hang` ended by the emergency chord. One display only; an upgrade install was not tested.
 - Open: an app that hangs can hold a minimize or restore (`window_commands.rs`); Wi-Fi panel waits on a slow WLAN service; mapped network drives (`Z:`) still stall; paths over 260 characters; displays are still chosen by number.
 
 ## Restart left the Windows taskbar and no Bloom: fixed in `next.9-p0a.14`, hosted tests passed, owner trial pending (2027-01-01)
