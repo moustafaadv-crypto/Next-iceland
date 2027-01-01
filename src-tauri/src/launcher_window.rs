@@ -516,7 +516,7 @@ pub fn launcher_open_shelf(
         return Err("Launcher is closing or closed.".into());
     }
     coordinator.dispatch(Event::Dismiss(generation, false));
-    app.emit_to("main", "shelf-open", ())
+    app.emit_to(crate::shelf::lead_notch(&app), "shelf-open", ())
         .map_err(|error| error.to_string())
 }
 #[tauri::command]

@@ -1,8 +1,10 @@
-/** Pages the open Notch moves between, in the order of the icons below them. */
+/** Pages the open Notch moves between, in the order of their icons. */
 export const NOTCH_PAGES = ["home", "calendar", "command-center", "devices", "shelf"] as const;
 export type NotchPage = (typeof NOTCH_PAGES)[number];
 
-/** Height the page icons add under every page. */
+/** The clock row, the same height on every page. */
+export const BAR_HEIGHT = 36;
+/** Height the page icons add between the clock row and every page. */
 export const NOTCH_NAV_HEIGHT = 42;
 export const HOME_WIDTH = 456;
 /** Clock row, padding and one row of cards. */
@@ -24,9 +26,12 @@ export function nextPage(
 	return pages[(index + direction + pages.length) % pages.length];
 }
 
-/** The chosen card size, held back only where the page would leave the window. */
-export function fittingScale(scale: number, height: number): number {
-	return height * scale > TALLEST_NOTCH ? TALLEST_NOTCH / height : scale;
+/**
+ * The chosen card size, held back only where the page would leave the window.
+ * The top `fixed` px (clock row and page icons) do not grow with it.
+ */
+export function fittingScale(scale: number, height: number, fixed = 0): number {
+	return Math.min(scale, (TALLEST_NOTCH - fixed) / (height - fixed));
 }
 
 export type HomeCard = "music" | "timer" | "presets" | "shelf";

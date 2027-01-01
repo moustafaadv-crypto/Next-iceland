@@ -198,7 +198,7 @@ w.__qa = {
 				"375x230 plus the 42px page icons"
 			);
 			check(
-				close(m.action.x - m.notch.x, 220) && close(m.action.y, 134),
+				close(m.action.x - m.notch.x, 220) && close(m.action.y, 134 + 42),
 				"Option A exact position"
 			);
 			check(
@@ -290,7 +290,7 @@ w.__qa = {
 				"custom resting width preserved"
 			);
 			await w.__qa.configure("command-center", 1, "main-secondary");
-			check(w.__qa.measure().actions.length === 6, "secondary Notch unchanged and unprivileged");
+			check(w.__qa.measure().actions.length === 7, "the same seven actions on a second display");
 			for (const scale of [0.8, 1, 1.3]) {
 				await w.__qa.configure("command-center", scale);
 				m = w.__qa.measure();
@@ -307,7 +307,7 @@ w.__qa = {
 			await w.__qa.configure();
 			action().dataset.qaHover = "true";
 			await new Promise((r) => setTimeout(r, 300));
-			check(close(w.__qa.measure().action.y, 133), "shared CSS hover 1px lift");
+			check(close(w.__qa.measure().action.y, 133 + 42), "shared CSS hover 1px lift");
 			delete action().dataset.qaHover;
 			action().dataset.qaPressed = "true";
 			await new Promise((r) => setTimeout(r, 300));

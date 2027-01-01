@@ -27,7 +27,8 @@ import { allRadii, GLOBAL_RADIUS_KEY, loadLocalRadii } from "./radiusSettings";
 import { readNotchWidth } from "./notchWidths";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { writeText } from "@tauri-apps/plugin-clipboard-manager";
-import { BAR_KEY, OLD_BAR_KEYS, isShown, readBarItems } from "./notchItems";
+import { BAR_KEY, OLD_BAR_KEYS, isShown, readBarItems, type BarItem } from "./notchItems";
+import { UNITS_KEY } from "./units";
 import { useUnits } from "./hooks/useUnits";
 import {
 	EDGE_ASKED_KEY,
@@ -60,19 +61,24 @@ import {
 	NotchBar,
 	TimeItem
 } from "./components/NotchBar";
+import { MenuTime, NotchMenu, type NotchMenuContent } from "./components/NotchMenu";
 import { MusicPlayer } from "./components/MusicPlayer";
 import { TimerDone, TimerPanel } from "./components/TimerPanel";
+import { useLeadNotch } from "./hooks/useLeadNotch";
 import { useNotchTimer } from "./hooks/useNotchTimer";
 import { playChime } from "./timerChime";
-import { lapsAsText } from "./timer";
+import { MINUTE, lapsAsText } from "./timer";
 import { NO_MEDIA, jumpedTo, livePosition, sameMedia, type MediaInfo } from "./media";
 import { createStepper } from "./dynamicStep";
 import {
 	NOTICE_MS,
 	SHORT_NOTICE_MS,
+	MENU_WIDTH,
 	barWidth,
+	menuHeight,
 	noticeWidth,
 	restingBarWidth,
+	type BarMenu,
 	type Notice
 } from "./notchBar";
 import { NotchHome } from "./components/NotchHome";
@@ -80,6 +86,7 @@ import { NotchNav } from "./components/NotchNav";
 import {
 	HOME_HEIGHT,
 	HOME_WIDTH,
+	BAR_HEIGHT,
 	NOTCH_NAV_HEIGHT,
 	NOTCH_PAGES,
 	asNotchPage,
@@ -93,7 +100,16 @@ import { useConnectedDevices } from "./hooks/useConnectedDevices";
 import { isWiredAudio, usbArtFor, usbDisplayName, type UsbIdentity } from "./devices/usbArtFor";
 import type { DeviceArtKey } from "./devices/art";
 import {
+	Bluetooth,
+	Flag,
+	Languages,
+	Leaf,
 	Megaphone,
+	Pause,
+	Play,
+	Plus,
+	Search,
+	Timer,
 	X,
 	ChevronRight,
 	Music,
@@ -132,6 +148,8 @@ const asNotchPanel = (value: unknown): NotchPanel | null =>
 const COMMAND_CENTER_WIDTH = 375;
 const DEVICES_MIN_HEIGHT = 150;
 const DEVICES_MAX_HEIGHT = 300;
+// What "Dim screen to save power" in the battery menu sets, in percent.
+const DIMMED = 40;
 
 // Simple SVG icons
 function WifiIcon({ enabled, connected }: { enabled: boolean; connected: boolean }) {
@@ -322,7 +340,8 @@ type BloomMode =
 	| "wifi"
 	| "bluetooth"
 	| "devices"
-	| "device";
+	| "device"
+	| "menu";
 
 // A device that just connected or disconnected, shown briefly in the pill.
 interface DeviceAlert {
@@ -452,6 +471,10 @@ function App() {
 	}));
 	const [radii, setRadii] = useState(loadLocalRadii);
 	const units = useUnits();
+	// Sounds play in one Notch only, however many displays show one.
+	const lead = useLeadNotch();
+	const leadRef = useRef(lead);
+	leadRef.current = lead;
 
 	const [batteryLevel, setBatteryLevel] = useState<number | null>(null);
 	const [isCharging, setIsCharging] = useState(false);
@@ -531,6 +554,14 @@ function App() {
 		if (raw === "auto-hide") return "smart";
 		return raw;
 	});
+	// News worth showing a Notch that may be hidden. Over full screen it stays
+	// hidden: isHidden does not look at the peek there.
+	const peekForNews = useCallback(
+		(duration: number) => {
+			if (notchMode !== "fixed") triggerEventPeek(duration);
+		},
+		[notchMode, triggerEventPeek]
+	);
 
 	useEffect(() => {
 		if (!batteryMeasured) {
@@ -538,7 +569,7 @@ function App() {
 			return;
 		}
 		if (isReady && prevChargingRef.current !== null && prevChargingRef.current !== isCharging) {
-			if (notchMode === "peek") triggerEventPeek(4000);
+			peekForNews(4000);
 			const full = isCharging && batteryDetails?.seconds_to_full;
 			showNotice(
 				{
@@ -555,7 +586,7 @@ function App() {
 		prevChargingRef.current = isCharging;
 		// The level and the estimate only word the message; they do not repeat it.
 		// eslint-disable-next-line react-hooks/exhaustive-deps
-	}, [batteryMeasured, isCharging, isReady, notchMode, triggerEventPeek]);
+	}, [batteryMeasured, isCharging, isReady, peekForNews]);
 
 	// Fully charged, once per charge.
 	useEffect(() => {
@@ -567,7 +598,7 @@ function App() {
 		}
 		if (fullShownRef.current) return;
 		fullShownRef.current = true;
-		if (notchMode === "peek") triggerEventPeek(NOTICE_MS);
+		peekForNews(NOTICE_MS);
 		showNotice({ id: "full", tone: "good", icon: "check", text: "Fully charged" });
 	}, [
 		isReady,
@@ -575,8 +606,7 @@ function App() {
 		batteryLevel,
 		isCharging,
 		batteryDetails?.plugged_in,
-		notchMode,
-		triggerEventPeek,
+		peekForNews,
 		showNotice
 	]);
 
@@ -609,7 +639,7 @@ function App() {
 					}
 				}
 			});
-			if (notchMode === "peek") triggerEventPeek(5000);
+			peekForNews(NOTICE_MS);
 			lowBatteryPulseShownRef.current = true;
 		}
 
@@ -632,8 +662,7 @@ function App() {
 		batteryAlert,
 		lowBatteryThreshold,
 		isReady,
-		notchMode,
-		triggerEventPeek,
+		peekForNews,
 		showNotice,
 		dismissNotice
 	]);
@@ -656,7 +685,7 @@ function App() {
 		const trial = listen<Trial>(TRY_EVENT, ({ payload }) => {
 			triggerEventPeek(4500);
 			if (payload === "timer") {
-				if (getCurrentWebviewWindow().label === "main") playChime();
+				if (leadRef.current) playChime();
 				showNotice({ id: "try", tone: "good", icon: "check", text: "Time’s up" }, 4000);
 			} else showNotice({ id: "try", tone: "danger", icon: "battery", text: "20 min left" }, 4000);
 		});
@@ -692,20 +721,24 @@ function App() {
 
 	// The connection dropping, and coming back after it dropped.
 	useEffect(() => {
-		const lost = () =>
+		const lost = () => {
 			showNotice({ id: "network", tone: "danger", icon: "wifi-off", text: "No internet" });
-		const back = () =>
+			peekForNews(NOTICE_MS);
+		};
+		const back = () => {
 			showNotice(
 				{ id: "network", tone: "good", icon: "wifi", text: "Back online" },
 				SHORT_NOTICE_MS
 			);
+			peekForNews(SHORT_NOTICE_MS);
+		};
 		window.addEventListener("offline", lost);
 		window.addEventListener("online", back);
 		return () => {
 			window.removeEventListener("offline", lost);
 			window.removeEventListener("online", back);
 		};
-	}, [showNotice]);
+	}, [showNotice, peekForNews]);
 
 	// Weather state (managed by useWeather hook)
 
@@ -750,7 +783,7 @@ function App() {
 	);
 
 	useEffect(() => {
-		if (windowLabel !== "main") return;
+		if (!isNotchWindow) return;
 
 		let unlisten: (() => void) | undefined;
 		let disposed = false;
@@ -762,7 +795,7 @@ function App() {
 				return;
 			}
 			showNotice({ id: "update", tone: "good", icon: "update", text: "Update available" }, 6000);
-			if (notchMode === "peek") triggerEventPeek(6000);
+			peekForNews(6000);
 		}).then((fn) => {
 			if (disposed) fn();
 			else unlisten = fn;
@@ -780,7 +813,7 @@ function App() {
 			disposed = true;
 			unlisten?.();
 		};
-	}, [windowLabel, notchMode, triggerEventPeek, showNotice, dismissNotice]);
+	}, [isNotchWindow, peekForNews, showNotice, dismissNotice]);
 
 	// Remote announcement shown as a persistent notch card until dismissed.
 	const {
@@ -896,11 +929,18 @@ function App() {
 	const appliedDock = useRef<{ enabled: boolean; mode: string } | null>(null);
 	const appliedNotchMode = useRef<string | null>(null);
 
+	// The timer and stopwatch. A finished timer stays, green, until answered;
+	// over a full-screen app only its sound is noticed.
+	const timer = useNotchTimer(() => {
+		if (leadRef.current && settingsTimerSoundEnabled) playChime();
+	});
+
 	const isAnyInteraction = isHovered || isNotchHovered || isEdgeHovered;
 	const isHidden = fullscreenActive
 		? fullscreenAutoHide && interactionState === "none"
 		: !startupAnimating &&
 			!deviceAlertOnScreen &&
+			!timer.done &&
 			((notchMode === "smart" && isOverlapped && interactionState === "none" && !eventPeek) ||
 				(notchMode === "peek" && interactionState === "none" && !eventPeek));
 
@@ -1472,7 +1512,8 @@ function App() {
 		taken: (_back: boolean) => {}
 	});
 	const shelf = useShelf({
-		owner: windowLabel === "main",
+		owner: isNotchWindow,
+		lead,
 		keep: shelfPersist,
 		open: bloomMode === "shelf",
 		glance: bloomMode === "home",
@@ -1520,6 +1561,7 @@ function App() {
 		}
 		setBloomMode((prev) =>
 			prev === "home" ||
+			prev === "menu" ||
 			prev === "music" ||
 			prev === "timer" ||
 			prev === "command-center" ||
@@ -1626,13 +1668,16 @@ function App() {
 			);
 		};
 
+		// Each is sent to one Notch. A plain listen() would hear the others' too,
+		// and one drop would open every Notch.
+		const own = getCurrentWebviewWindow();
 		Promise.all([
-			listen<Incoming>("shelf-drag-enter", enter),
-			listen("shelf-drag-leave", leave),
-			listen<Incoming>("shelf-drag-drop", drop),
-			listen("shelf-open", openFromSearch),
+			own.listen<Incoming>("shelf-drag-enter", enter),
+			own.listen("shelf-drag-leave", leave),
+			own.listen<Incoming>("shelf-drag-drop", drop),
+			own.listen("shelf-open", openFromSearch),
 			// From the Dock or the Clipboard: kept without opening anything.
-			listen<Incoming>("shelf-put", (event) => {
+			own.listen<Incoming>("shelf-put", (event) => {
 				if (shelfRef.current.add(event.payload))
 					shelfEventsRef.current.news("On the Shelf", shelfRef.current.undo);
 			})
@@ -1660,8 +1705,8 @@ function App() {
 		if (announcementShownRef.current === announcement.id) return;
 		announcementShownRef.current = announcement.id;
 		setBloomMode("announcement");
-		if (notchMode === "peek") triggerEventPeek(6000);
-	}, [announcement, announcementDismissed, notchMode, triggerEventPeek]);
+		peekForNews(6000);
+	}, [announcement, announcementDismissed, peekForNews]);
 
 	// Leave the announcement view once it is dismissed (or gone).
 	useEffect(() => {
@@ -1714,18 +1759,12 @@ function App() {
 
 	// Wheel and swipe move between pages, even from a collapsed live activity.
 	const cycleBloomMode = (direction: 1 | -1) => {
-		if (bloomMode === "announcement") return false;
+		if (bloomMode === "announcement" || bloomMode === "menu") return false;
 		const page = isOpen ? asNotchPage(bloomMode) : null;
 		showPage(page ? nextPage(notchPages, page, direction) : openingPanel());
 		return true;
 	};
 
-	// The timer and stopwatch. A finished timer stays, green, until answered;
-	// over a full-screen app only its sound is noticed.
-	const timer = useNotchTimer(() => {
-		if (settingsTimerSoundEnabled) playChime();
-		if (notchMode !== "fixed") triggerEventPeek(6000);
-	});
 	const startTimer = (length: number) => {
 		if (!timer.start(length)) openNotch("timer");
 	};
@@ -1942,7 +1981,7 @@ function App() {
 	}, []);
 
 	useEffect(() => {
-		if (windowLabel !== "main") return;
+		if (!isNotchWindow) return;
 		const unlistenConnection = listen<BluetoothConnection>(
 			"bluetooth-connection",
 			({ payload }) => {
@@ -2006,7 +2045,7 @@ function App() {
 			unlistenJack.then((f) => f());
 			unlistenBuds.then((f) => f());
 		};
-	}, [windowLabel, showDeviceAlert]);
+	}, [isNotchWindow, showDeviceAlert]);
 
 	// In a dev build, any drawing can be shown from the console, e.g.
 	// __bloomDeviceAlert("stem-buds", "AirPods Pro", true, 82), and a late
@@ -2634,6 +2673,309 @@ function App() {
 		}
 	};
 
+	// Right-click menus of the bar items, one at a time, inside the Notch.
+	const [barMenu, setBarMenu] = useState<BarMenu>("clock");
+	const closeBarMenu = () => {
+		setIsOpen(false);
+		setBloomMode(collapsedMode);
+	};
+	const openBarMenu = (kind: BarMenu) => {
+		if (bloomMode === "announcement") return;
+		if (isOpen && bloomMode === "menu" && barMenu === kind) return closeBarMenu();
+		setBarMenu(kind);
+		setIsOpen(true);
+		setBloomMode("menu");
+		// Escape and a click in another window reach the menu only with focus.
+		void getCurrentWebviewWindow()
+			.setFocus()
+			.catch(() => {});
+	};
+	const openSetting = (id: string) => void invoke("open_setting", { id }).catch(console.error);
+	// Saved one after the other; every window follows the change by itself.
+	const saveSettings = async (changes: [string, string][]) => {
+		try {
+			for (const [key, value] of changes) await invoke("save_setting", { key, value });
+		} catch (error) {
+			console.error("Saving from the Notch menu failed:", error);
+		}
+	};
+	const hideFromBar = (name: string, key: string, hidden: string, shown: string) => {
+		void saveSettings([[key, hidden]]);
+		showNotice({
+			id: "hidden",
+			tone: "plain",
+			icon: "check",
+			text: `${name} hidden`,
+			action: {
+				label: "Undo",
+				run: () => {
+					dismissNotice("hidden");
+					void saveSettings([[key, shown]]);
+				}
+			}
+		});
+	};
+	const barWith = (item: BarItem, show: "off" | "always") =>
+		JSON.stringify({ ...barItems, [item]: show });
+	const hideItem = (name: string, item: BarItem) => ({
+		label: "Hide from Notch",
+		run: () => hideFromBar(name, BAR_KEY, barWith(item, "off"), JSON.stringify(barItems))
+	});
+	// Written in full: someone who followed Windows keeps the other two units.
+	const saveUnits = (change: Partial<typeof units>) => {
+		const next = { ...units, ...change };
+		void saveSettings([
+			[UNITS_KEY, "windows"],
+			["bloom-time-format-24h", String(next.clock24h)],
+			["bloom-calendar-monday-first", String(next.firstDay === 1)],
+			["bloom-temp-unit", next.fahrenheit ? "fahrenheit" : "celsius"],
+			[UNITS_KEY, "custom"]
+		]);
+	};
+	const dimScreen = () => {
+		const before = currentBrightness;
+		handleBrightnessChange(DIMMED);
+		showNotice({
+			id: "dim",
+			tone: "plain",
+			icon: "check",
+			text: `Screen dimmed to ${DIMMED}%`,
+			action: {
+				label: "Undo",
+				run: () => {
+					dismissNotice("dim");
+					handleBrightnessChange(before);
+				}
+			}
+		});
+	};
+	const layoutName = (label: string) =>
+		label === "AR" ? "Arabic" : label === "EN" ? "English" : label;
+
+	/** Null when the item has just gone, such as a song that ended. */
+	const barMenuContent = (kind: BarMenu): NotchMenuContent | null => {
+		switch (kind) {
+			case "battery": {
+				if (!batteryMeasured) return null;
+				const secondsLeft = batteryDetails?.seconds_left;
+				const state = isCharging
+					? "charging"
+					: batteryDetails?.plugged_in
+						? "plugged in"
+						: secondsLeft
+							? `${formatDuration(secondsLeft)} left`
+							: "on battery";
+				// Windows lets no app turn Battery saver on, so its settings open.
+				const saver = batteryLow || batterySaverEnabled || currentBrightness <= DIMMED;
+				return {
+					title: "Battery",
+					detail: `${batteryLevel}%, ${state}`,
+					primary: saver
+						? {
+								icon: Leaf,
+								label: "Battery saver in Windows settings",
+								run: () => void openBatterySaverSettings()
+							}
+						: { icon: Sun, label: "Dim screen to save power", run: dimScreen },
+					rows: [
+						{
+							label: "Show percentage",
+							checked: barItems.percent !== "off",
+							stays: true,
+							run: () =>
+								void saveSettings([
+									[BAR_KEY, barWith("percent", barItems.percent === "off" ? "always" : "off")]
+								])
+						},
+						{
+							label:
+								batteryAlert === "level"
+									? `Alert at ${lowBatteryThreshold}%`
+									: "Alert 20 min before empty",
+							checked: batteryAlert !== "off",
+							stays: true,
+							run: () =>
+								void saveSettings([
+									["bloom-battery-alert", batteryAlert === "off" ? "time" : "off"]
+								])
+						}
+					],
+					setting: "battery"
+				};
+			}
+			case "timer": {
+				if (!timer.timer) return null;
+				const sound = {
+					label: "Sound when done",
+					checked: settingsTimerSoundEnabled,
+					stays: true,
+					run: () =>
+						void saveSettings([["bloom-timer-sound-enabled", String(!settingsTimerSoundEnabled)]])
+				};
+				return {
+					title: timer.timer.name || "Timer",
+					detail: <MenuTime timer={timer} />,
+					primary: timer.done
+						? { icon: Plus, label: "5 more minutes", run: timer.fiveMore }
+						: { icon: Plus, label: "Add 5 min", stays: true, run: () => timer.addMinutes(5) },
+					rows: timer.done
+						? [sound, { label: "Done", run: timer.clear }]
+						: [
+								{
+									label: timer.timer.endsAt === null ? "Resume" : "Pause",
+									stays: true,
+									run: timer.toggle
+								},
+								sound,
+								{ label: "Stop timer", run: timer.clear }
+							],
+					setting: "timer-sound"
+				};
+			}
+			case "stopwatch": {
+				if (!timer.stopwatch) return null;
+				const running = timer.stopwatch.startedAt !== null;
+				return {
+					title: "Stopwatch",
+					detail: <MenuTime timer={timer} />,
+					primary: running
+						? { icon: Flag, label: "New lap", run: timer.lap }
+						: { icon: Play, label: "Resume", stays: true, run: timer.toggle },
+					rows: [
+						...(running ? [{ label: "Pause", stays: true, run: timer.toggle }] : []),
+						...(timer.stopwatch.laps.length > 0 ? [{ label: "Copy laps", run: copyLaps }] : []),
+						{ label: "Stop and clear", run: timer.clear }
+					],
+					setting: "bar"
+				};
+			}
+			case "music": {
+				if (!settingsMusicModeEnabled || !mediaInfo.has_media) return null;
+				const source = mediaInfo.source_name || "player";
+				return {
+					title: mediaInfo.title || "Music",
+					detail: mediaInfo.source_name || mediaInfo.artist,
+					primary: {
+						icon: isPlaying ? Pause : Play,
+						label: isPlaying ? "Pause" : "Play",
+						stays: true,
+						run: togglePlayPause
+					},
+					rows: [
+						{ label: "Open player", run: () => openNotch("music") },
+						{ label: `Open ${source}`, run: () => mediaCommand("open_media_source_app") },
+						...(settingsMusicCompactNotch
+							? [
+									{
+										label: "Hide from Notch",
+										run: () => hideFromBar("Music", "bloom-music-compact-notch", "false", "true")
+									}
+								]
+							: [])
+					],
+					setting: "music"
+				};
+			}
+			case "weather":
+				if (temperature === null) return null;
+				return {
+					title: cityName || "Weather",
+					detail: `${temperature}°${tempUnit === "fahrenheit" ? "F" : "C"}, ${weatherCondition}`,
+					primary: { icon: Search, label: "Change city", run: () => openSetting("city") },
+					rows: [
+						{
+							label: "Use °F",
+							checked: units.fahrenheit,
+							stays: true,
+							run: () => saveUnits({ fahrenheit: !units.fahrenheit })
+						},
+						hideItem("Weather", "weather")
+					],
+					setting: "bar"
+				};
+			case "keyboard": {
+				const at = keyboardLayouts.findIndex((layout) => layout.active);
+				const others = [
+					...keyboardLayouts.slice(at + 1),
+					...keyboardLayouts.slice(0, Math.max(0, at))
+				].slice(0, 5);
+				const choose = (layout: { id: string; label: string }) => ({
+					label: `Switch to ${layoutName(layout.label)}`,
+					run: () => void invoke("select_keyboard_layout", { id: layout.id }).catch(console.error)
+				});
+				return {
+					title: "Keyboard",
+					detail: layoutName(keyboardLayouts[at]?.label ?? "EN"),
+					primary: others[0] && { icon: Languages, ...choose(others[0]) },
+					rows: [...others.slice(1).map(choose), hideItem("Keyboard language", "keyboard")],
+					setting: "bar"
+				};
+			}
+			case "clock":
+				return {
+					title: new Date().toLocaleDateString("en-US", {
+						weekday: "long",
+						month: "short",
+						day: "numeric"
+					}),
+					detail: time,
+					primary: {
+						icon: Timer,
+						label: "Start 25 min timer",
+						run: () => startTimer(25 * MINUTE)
+					},
+					rows: [
+						{
+							label: "Start stopwatch",
+							run: () => {
+								timer.startStopwatch();
+								openNotch("timer");
+							}
+						},
+						{
+							label: "24-hour time",
+							checked: units.clock24h,
+							stays: true,
+							run: () => saveUnits({ clock24h: !units.clock24h })
+						}
+					],
+					setting: "units"
+				};
+			case "bluetooth":
+				return {
+					title: "Bluetooth",
+					detail: !bluetoothEnabled
+						? "Off"
+						: btConnectedNames.length === 1
+							? btConnectedNames[0]
+							: `${btConnectedNames.length} connected`,
+					primary: {
+						icon: Bluetooth,
+						label: "Show devices",
+						run: () => {
+							setIsOpen(true);
+							setBloomMode("bluetooth");
+						}
+					},
+					rows: [
+						{
+							label: bluetoothEnabled ? "Turn Bluetooth off" : "Turn Bluetooth on",
+							run: () => void toggleBluetooth()
+						},
+						hideItem("Bluetooth", "bluetooth")
+					],
+					setting: "bar"
+				};
+		}
+	};
+	const menuContent = bloomMode === "menu" ? barMenuContent(barMenu) : null;
+	const menuGone = bloomMode === "menu" && menuContent === null;
+	useEffect(() => {
+		if (menuGone) closeBarMenu();
+		// eslint-disable-next-line react-hooks/exhaustive-deps
+	}, [menuGone]);
+
+	const isCalendarMode = bloomMode === "calendar";
 	const isMusicMode = mediaInfo.has_media && bloomMode === "music" && settingsMusicModeEnabled;
 	const closedBar = !isOpen && (bloomMode === "status" || bloomMode === "music");
 	const showTimerDone = closedBar && timer.done;
@@ -2680,6 +3022,7 @@ function App() {
 		if (bloomMode === "announcement" && announcement && !announcementDismissed) return 380;
 		if (bloomMode === "device" && deviceAlert) return 330;
 		if (bloomMode === "home") return HOME_WIDTH;
+		if (bloomMode === "menu") return Math.max(MENU_WIDTH, restingWidth);
 		if (isCalendarMode) return 480;
 		if (bloomMode === "shelf") return 380;
 		if (bloomMode === "command-center" && isOpen) return COMMAND_CENTER_WIDTH;
@@ -2725,8 +3068,7 @@ function App() {
 		};
 	}, []);
 
-	// Dragged files keep the shelf as it was: nothing else to press meanwhile.
-	const notchPage = isOpen && !isDragHovering && !shelf.menu ? asNotchPage(bloomMode) : null;
+	const notchPage = isOpen && !shelf.menu ? asNotchPage(bloomMode) : null;
 	const navHeight = notchPage ? NOTCH_NAV_HEIGHT : 0;
 	const getDynamicHeight = () => {
 		if (!isExpanded || !isVisible || isHidden) {
@@ -2739,6 +3081,7 @@ function App() {
 		// Device alert: the drawing, with room for its motion.
 		if (bloomMode === "device" && deviceAlert) return 76;
 		if (bloomMode === "home") return HOME_HEIGHT + navHeight;
+		if (menuContent) return menuHeight(menuContent.rows.length, !!menuContent.primary);
 		// Sized to the calendar's week-row count plus the timer's fixed content.
 		if (bloomMode === "calendar")
 			return 112 + calendarRows(calendarMonth, units.firstDay) * 30 + navHeight;
@@ -2761,11 +3104,20 @@ function App() {
 		return 36;
 	};
 
-	const isCalendarMode = bloomMode === "calendar";
 	const cardScale =
 		isOpen && (NOTCH_CARDS as string[]).includes(bloomMode)
-			? fittingScale(notchCardScales[bloomMode as NotchCard], getDynamicHeight())
+			? fittingScale(
+					notchCardScales[bloomMode as NotchCard],
+					getDynamicHeight(),
+					BAR_HEIGHT + navHeight
+				)
 			: 1;
+	// The clock row and the page icons keep one size and place whatever the
+	// page's own size is, so only what is under them moves and grows. Pages are
+	// laid out from the clock row; this is how much further down they start.
+	const pageTop = (BAR_HEIGHT + navHeight) / cardScale;
+	const fixedZoom = { zoom: 1 / cardScale };
+	const pageShift = { "--page-shift": `${pageTop - BAR_HEIGHT}px` } as React.CSSProperties;
 
 	// The pill's target geometry: the animation springs toward it, and the
 	// window region below is cut from it, so the region is already at the
@@ -2788,7 +3140,9 @@ function App() {
 			: isImpacted
 				? 39.1
 				: 30.6;
-	const pillTargetHeight = !isReady ? 34 : getDynamicHeight();
+	const pillTargetHeight = !isReady
+		? 34
+		: getDynamicHeight() + pageTop - (BAR_HEIGHT + navHeight);
 	// Shadow and the edge flares beside the pill.
 	pillTargetRef.current = notchPillBox(
 		window.innerWidth,
@@ -2828,45 +3182,62 @@ function App() {
 				onWheel={turnVolume}
 			/>
 		) : null;
+	// Says which item a right click is on, its small buttons included.
+	const barItem = (kind: BarMenu, item: React.ReactNode) => (
+		<div className="bar-kind" data-bar={kind}>
+			{item}
+		</div>
+	);
 	const bar = (
 		<NotchBar
 			leftRef={leftWidgetsRef}
 			clockRef={timeCenterRef}
 			rightRef={rightWidgetsRef}
-			left={activity ?? renderStatusWidget("weather")}
-			clock={
+			left={
+				activity
+					? barItem(barLeft === "weather" ? "music" : barLeft, activity)
+					: barItem("weather", renderStatusWidget("weather"))
+			}
+			clock={barItem(
+				"clock",
 				<>
 					<ClockItem time={time} onOpen={toggleHome} />
 					{updateAvailable && showUpdateIndicator && <div className="update-dot" />}
 				</>
-			}
+			)}
 			right={
 				<>
-					{showBarBluetooth && (
-						<span
-							className="bar-item bar-bluetooth"
-							aria-label={`Bluetooth connected: ${btConnectedNames.join(", ")}`}
-						>
-							<BluetoothIcon />
-						</span>
-					)}
-					{showKeyboard && (
-						<LanguageItem
-							label={keyboardLayouts.find((layout) => layout.active)?.label ?? "EN"}
-							onOpen={() => {
-								if (!isOpen) openNotch(openingPanel());
-								setKeyboardMenuOpen((open) => !open);
-							}}
-						/>
-					)}
-					{showBarBattery && (
-						<div
-							className={`bar-battery ${batteryLow ? "low" : ""}`}
-							aria-label={`Computer battery ${batteryLevel}%, ${isCharging ? "charging" : "not charging"}`}
-						>
-							{renderStatusWidget("battery")}
-						</div>
-					)}
+					{showBarBluetooth &&
+						barItem(
+							"bluetooth",
+							<span
+								className="bar-item bar-bluetooth"
+								aria-label={`Bluetooth connected: ${btConnectedNames.join(", ")}`}
+							>
+								<BluetoothIcon />
+							</span>
+						)}
+					{showKeyboard &&
+						barItem(
+							"keyboard",
+							<LanguageItem
+								label={keyboardLayouts.find((layout) => layout.active)?.label ?? "EN"}
+								onOpen={() => {
+									if (!isOpen || bloomMode === "menu") openNotch(openingPanel());
+									setKeyboardMenuOpen((open) => !open);
+								}}
+							/>
+						)}
+					{showBarBattery &&
+						barItem(
+							"battery",
+							<div
+								className={`bar-battery ${batteryLow ? "low" : ""}`}
+								aria-label={`Computer battery ${batteryLevel}%, ${isCharging ? "charging" : "not charging"}`}
+							>
+								{renderStatusWidget("battery")}
+							</div>
+						)}
 				</>
 			}
 		/>
@@ -2920,7 +3291,7 @@ function App() {
 				<DeviceArtDefs />
 				<motion.div
 					ref={bloomRef}
-					className={`bloom tone-${tone} ${windowLabel === "main" ? "primary-notch" : ""} ${isHovered ? "expanded" : ""} ${isImpacted ? "is-impacted" : ""} ${isDragHovering ? "drag-hover" : ""} ${notchPage ? "has-nav" : ""}`}
+					className={`bloom tone-${tone} ${windowLabel === "main" ? "primary-notch" : ""} ${isHovered ? "expanded" : ""} ${isImpacted ? "is-impacted" : ""} ${isDragHovering ? "drag-hover" : ""}`}
 					onMouseEnter={() => setIsNotchHovered(true)}
 					onMouseLeave={() => setIsNotchHovered(false)}
 					onWheel={handleWheel}
@@ -2953,6 +3324,7 @@ function App() {
 					onClick={(e) => {
 						e.stopPropagation();
 						if (!isOpen) openNotch(openingPanel());
+						else if (bloomMode === "menu") closeBarMenu();
 					}}
 					onHoverStart={() => {
 						releaseDeferredRef.current = false;
@@ -2962,18 +3334,11 @@ function App() {
 					}}
 					onHoverEnd={releaseNotchHover}
 					onContextMenu={(e) => {
-						if (!closedBar) return;
-						const over = (at: string) => (e.target as Element).closest(at);
-						const id = over(".bar-time")
-							? "units"
-							: over(".bar-battery")
-								? "battery"
-								: over(".bar-music")
-									? "music"
-									: over(".bar-item, .passive-feature")
-										? "bar"
-										: "notch-show";
-						invoke("open_setting", { id }).catch(console.error);
+						// A bar item opens its own menu, on an open page too; the empty bar
+						// goes to where the Notch's own behaviour is set.
+						const item = (e.target as Element).closest<HTMLElement>("[data-bar]");
+						if (item) openBarMenu(item.dataset.bar as BarMenu);
+						else if (closedBar) openSetting("notch-show");
 					}}
 					style={{ originY: 0, zoom: cardScale }}
 					transition={{
@@ -3029,11 +3394,11 @@ function App() {
 								<div
 									className="main-row"
 									// A device alert covers the whole pill.
-									style={
-										bloomMode === "device" || deviceAlertOnScreen
-											? { visibility: "hidden" }
-											: undefined
-									}
+									style={{
+										...fixedZoom,
+										visibility:
+											bloomMode === "device" || deviceAlertOnScreen ? "hidden" : undefined
+									}}
 								>
 									{showTimerDone ? (
 										<TimerDone timer={timer} />
@@ -3045,20 +3410,22 @@ function App() {
 								</div>
 
 								{isOpen && isMusicMode && (
-									<MusicPlayer
-										media={mediaInfo}
-										art={settingsAlbumArtEnabled ? albumArtUrl : null}
-										volume={Math.round(displayVolume * 100)}
-										onPlayPause={togglePlayPause}
-										onNext={skipNext}
-										onPrevious={skipPrevious}
-										onSeek={seekMedia}
-										onVolume={(next) => handleVolumeChange(next / 100)}
-										onVolumeWheel={turnVolume}
-										onMute={toggleVolumeLevel}
-										onSwitchSource={() => mediaCommand("media_switch_source")}
-										onOpenSource={() => mediaCommand("open_media_source_app")}
-									/>
+									<div className="notch-page" style={pageShift}>
+										<MusicPlayer
+											media={mediaInfo}
+											art={settingsAlbumArtEnabled ? albumArtUrl : null}
+											volume={Math.round(displayVolume * 100)}
+											onPlayPause={togglePlayPause}
+											onNext={skipNext}
+											onPrevious={skipPrevious}
+											onSeek={seekMedia}
+											onVolume={(next) => handleVolumeChange(next / 100)}
+											onVolumeWheel={turnVolume}
+											onMute={toggleVolumeLevel}
+											onSwitchSource={() => mediaCommand("media_switch_source")}
+											onOpenSource={() => mediaCommand("open_media_source_app")}
+										/>
+									</div>
 								)}
 								{isOpen && bloomMode === "timer" && (
 									<div className="timer-view">
@@ -3072,13 +3439,31 @@ function App() {
 									</div>
 								)}
 
-								{notchPage && <NotchNav pages={notchPages} current={notchPage} onOpen={showPage} />}
+								{menuContent && (
+									<NotchMenu
+										kind={barMenu}
+										content={menuContent}
+										onClose={closeBarMenu}
+										onSettings={openSetting}
+									/>
+								)}
+
+								{notchPage && (
+									<NotchNav
+										pages={notchPages}
+										current={notchPage}
+										style={fixedZoom}
+										onOpen={showPage}
+									/>
+								)}
 
 								{/* Home: what is running now, opened by the clock */}
 								<AnimatePresence>
 									{bloomMode === "home" && (
 										<motion.div
 											key="home-view"
+											className="notch-page"
+											style={pageShift}
 											initial={{ opacity: 0 }}
 											animate={{ opacity: 1 }}
 											exit={{ opacity: 0, transition: { duration: 0.1 } }}
@@ -3159,6 +3544,8 @@ function App() {
 									{bloomMode === "devices" && (
 										<motion.div
 											key="devices-view"
+											className="notch-page"
+											style={pageShift}
 											initial={{ opacity: 0 }}
 											animate={{ opacity: 1 }}
 											exit={{ opacity: 0, filter: "blur(4px)", transition: { duration: 0.1 } }}
@@ -3180,6 +3567,7 @@ function App() {
 									{bloomMode === "command-center" && (
 										<motion.div
 											className="command-center-content-minimal"
+											style={pageShift}
 											onClick={(e) => e.stopPropagation()}
 											initial={{ opacity: 0 }}
 											animate={{ opacity: 1 }}
@@ -3359,7 +3747,7 @@ function App() {
 												>
 													<BellIcon />
 												</button>
-												{windowLabel === "main" && <NotchClipboardAction />}
+												<NotchClipboardAction />
 												<button
 													className="cc-circular-btn"
 													onClick={(e) => {
@@ -3568,6 +3956,7 @@ function App() {
 									{settingsCalendarEnabled && isCalendarMode && (
 										<motion.div
 											className="calendar-timer-content split-view"
+											style={pageShift}
 											onClick={(e) =>
 												e.stopPropagation()
 											} /* Block mode switches when clicking inside */
@@ -3602,6 +3991,7 @@ function App() {
 									{bloomMode === "shelf" && (
 										<motion.div
 											className="shelf-content"
+											style={pageShift}
 											initial={{ opacity: 0 }}
 											animate={{ opacity: 1 }}
 											exit={{ opacity: 0, transition: { duration: 0.1 } }}
@@ -3681,6 +4071,10 @@ function App() {
 								e.stopPropagation();
 								setIsHovered(true);
 								openNotch("music");
+							}}
+							onContextMenu={() => {
+								setIsHovered(true);
+								openBarMenu("music");
 							}}
 						>
 							{settingsAlbumArtEnabled && albumArtUrl ? (

@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 import {
+	BAR_HEIGHT,
 	NOTCH_NAV_HEIGHT,
 	NOTCH_PAGES,
 	asNotchPage,
@@ -36,6 +37,11 @@ test("Home shows only what is in use", () => {
 test("the tallest calendar still fits the Notch window at the largest size", () => {
 	const height = 112 + 6 * 30 + NOTCH_NAV_HEIGHT;
 	expect(height * fittingScale(1.3, height)).toBeLessThanOrEqual(420);
+	// The clock row and the page icons keep their size; only the page grows.
+	const fixed = BAR_HEIGHT + NOTCH_NAV_HEIGHT;
+	const scale = fittingScale(1.3, height, fixed);
+	expect(fixed + (height - fixed) * scale).toBeLessThanOrEqual(410);
+	expect(scale).toBeGreaterThan(fittingScale(1.3, height));
 	expect(fittingScale(1.3, 208)).toBe(1.3);
 	expect(fittingScale(0.8, height)).toBe(0.8);
 });

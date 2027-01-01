@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { prepareChime } from "../timerChime";
 import {
 	BREAK_NAME,
+	endedBefore,
 	MINUTE,
 	startedStopwatch,
 	startedTimer,
@@ -12,9 +13,9 @@ import {
 	turnedMinutes,
 	withLap,
 	withTimeLeft,
-	type StopwatchRun,
-	type TimerRun
+	type SharedTimer
 } from "../timer";
+import { useNotchShared } from "./useLeadNotch";
 
 const LAST_LENGTH = "bloom-timer-last-duration";
 const storedLength = () => {
@@ -23,46 +24,60 @@ const storedLength = () => {
 };
 
 /**
- * One timer or one stopwatch at a time. Starting one while the other runs, or
- * a new timer over a running one, waits in `asking` for an answer.
+ * One timer or one stopwatch at a time, the same one in every Notch window.
+ * Starting one while the other runs, or a new timer over a running one, waits
+ * in `asking` for an answer, in the window where it was asked.
  */
 export function useNotchTimer(onDone: () => void) {
-	const [timer, setTimer] = useState<TimerRun | null>(null);
-	const [stopwatch, setStopwatch] = useState<StopwatchRun | null>(null);
-	const [done, setDone] = useState(false);
-	const [lastLength, setLastLength] = useState(storedLength);
 	const [asking, setAsking] = useState<{ run: () => void } | null>(null);
+	/** The end that has been announced here; each window does it once. */
+	const [announced, setAnnounced] = useState<number | null>(null);
+	const announcedRef = useRef<number | null>(null);
+	const announce = (end: number | null) => {
+		announcedRef.current = end;
+		setAnnounced(end);
+	};
+	const shared = useNotchShared<SharedTimer>(
+		"timer",
+		true,
+		() => ({ timer: null, stopwatch: null, length: storedLength() }),
+		(next) => {
+			// The question was about what ran before.
+			setAsking(null);
+			if (endedBefore(next.timer, Date.now())) announce(next.timer?.endsAt ?? null);
+		}
+	);
+	const { get, set } = shared;
+	const { timer, stopwatch, length: lastLength } = shared.value;
+	const change = (next: Partial<SharedTimer>) => set({ ...get(), ...next });
 	const onDoneRef = useRef(onDone);
 	onDoneRef.current = onDone;
 
-	const endsAt = done ? null : (timer?.endsAt ?? null);
+	const end = timer?.endsAt ?? null;
+	const done = end !== null && announced === end;
 	useEffect(() => {
-		if (endsAt === null) return;
+		if (end === null || done) return;
 		// Checked against the clock each second: one long timeout runs late
 		// after the PC has slept.
 		const check = () => {
-			if (Date.now() < endsAt) return;
-			setDone(true);
+			if (Date.now() < end || announcedRef.current === end) return;
+			announce(end);
 			onDoneRef.current();
 		};
 		const tick = window.setInterval(check, 1000);
-		const exact = window.setTimeout(check, Math.max(0, endsAt - Date.now()) + 5);
+		const exact = window.setTimeout(check, Math.max(0, end - Date.now()) + 5);
 		return () => {
 			window.clearInterval(tick);
 			window.clearTimeout(exact);
 		};
-	}, [endsAt]);
+	}, [end, done]);
 
 	const run = (length: number, name: string, remember: boolean) => {
 		prepareChime();
 		const next = startedTimer(length, Date.now(), name);
-		setTimer(next);
-		setStopwatch(null);
-		setDone(false);
 		setAsking(null);
-		if (!remember) return;
-		setLastLength(next.total);
-		localStorage.setItem(LAST_LENGTH, String(Math.round(next.total / 1000)));
+		change({ timer: next, stopwatch: null, ...(remember ? { length: next.total } : {}) });
+		if (remember) localStorage.setItem(LAST_LENGTH, String(Math.round(next.total / 1000)));
 	};
 	const busy = (timer !== null && !done) || stopwatch !== null;
 	/** True when it started at once, false when an answer is needed first. */
@@ -76,11 +91,9 @@ export function useNotchTimer(onDone: () => void) {
 	};
 
 	const clear = useCallback(() => {
-		setTimer(null);
-		setStopwatch(null);
-		setDone(false);
 		setAsking(null);
-	}, []);
+		set({ ...get(), timer: null, stopwatch: null });
+	}, [get, set]);
 
 	return {
 		timer,
@@ -90,11 +103,11 @@ export function useNotchTimer(onDone: () => void) {
 		asking: asking !== null,
 		start: (length: number, name = "") => orAsk(() => run(length, name, true)),
 		/** The length the next timer starts with. */
-		setLength: setLastLength,
+		setLength: (length: number) => change({ length }),
 		startStopwatch: () =>
 			orAsk(() => {
-				clear();
-				setStopwatch(startedStopwatch(Date.now()));
+				setAsking(null);
+				change({ timer: null, stopwatch: startedStopwatch(Date.now()) });
 			}),
 		answer: (replace: boolean) => {
 			if (replace) asking?.run();
@@ -104,23 +117,24 @@ export function useNotchTimer(onDone: () => void) {
 		toggle: () => {
 			if (timer && !done) {
 				prepareChime();
-				setTimer(toggledTimer(timer, Date.now()));
-			} else if (stopwatch) setStopwatch(toggledStopwatch(stopwatch, Date.now()));
+				change({ timer: toggledTimer(timer, Date.now()) });
+			} else if (stopwatch) change({ stopwatch: toggledStopwatch(stopwatch, Date.now()) });
 		},
 		addMinutes: (minutes: number) => {
 			const now = Date.now();
 			if (timer && !timerDone(timer, now))
-				setTimer(withTimeLeft(timer, timerLeft(timer, now) + minutes * MINUTE, now));
+				change({ timer: withTimeLeft(timer, timerLeft(timer, now) + minutes * MINUTE, now) });
 		},
 		turn: (direction: 1 | -1) => {
 			const now = Date.now();
-			if (!timer) {
-				setLastLength((length) => turnedMinutes(length, direction));
-			} else if (!done && !timerDone(timer, now))
-				setTimer(withTimeLeft(timer, turnedMinutes(timerLeft(timer, now), direction), now));
+			if (!timer) change({ length: turnedMinutes(get().length, direction) });
+			else if (!done && !timerDone(timer, now))
+				change({
+					timer: withTimeLeft(timer, turnedMinutes(timerLeft(timer, now), direction), now)
+				});
 		},
 		lap: () => {
-			if (stopwatch) setStopwatch(withLap(stopwatch, Date.now()));
+			if (stopwatch) change({ stopwatch: withLap(stopwatch, Date.now()) });
 		},
 		takeBreak: () => run(5 * MINUTE, BREAK_NAME, false),
 		fiveMore: () => run(5 * MINUTE, timer?.name ?? "", false),

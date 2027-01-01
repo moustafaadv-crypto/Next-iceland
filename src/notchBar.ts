@@ -43,3 +43,18 @@ export const noticeWidth = (notice: Notice) =>
 			60 + notice.text.length * 7.5 + (notice.action ? 28 + notice.action.label.length * 7 : 0)
 		)
 	);
+
+/** The bar items with a right-click menu. */
+export type BarMenu =
+	| "battery"
+	| "timer"
+	| "stopwatch"
+	| "music"
+	| "weather"
+	| "keyboard"
+	| "clock"
+	| "bluetooth";
+export const MENU_WIDTH = 340;
+/** From the fixed sizes of .bar-menu in NotchParts.css, clock row included. */
+export const menuHeight = (rows: number, primary: boolean) =>
+	36 + 8 + 30 + (primary ? 40 : 0) + rows * 34 + 40 + 16;

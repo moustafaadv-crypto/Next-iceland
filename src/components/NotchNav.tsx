@@ -1,3 +1,4 @@
+import type { CSSProperties } from "react";
 import { CalendarDays, Headphones, House, Inbox, SlidersHorizontal } from "lucide-react";
 import { NotchButton } from "../design-system/controls";
 import type { NotchPage } from "../notchPages";
@@ -10,18 +11,25 @@ const LOOK = {
 	shelf: ["Shelf", Inbox]
 } as const;
 
-/** The icons under every page of the open Notch. */
+/** The page icons under the clock row, each in a slot that never moves. */
 export function NotchNav({
 	pages,
 	current,
+	style,
 	onOpen
 }: {
 	pages: readonly NotchPage[];
 	current: NotchPage;
+	style?: CSSProperties;
 	onOpen: (page: NotchPage) => void;
 }) {
 	return (
-		<nav className="notch-nav" aria-label="Notch pages" onClick={(e) => e.stopPropagation()}>
+		<nav
+			className="notch-nav"
+			aria-label="Notch pages"
+			style={style}
+			onClick={(e) => e.stopPropagation()}
+		>
 			{pages.map((page) => {
 				const [label, Icon] = LOOK[page];
 				return (
@@ -34,7 +42,6 @@ export function NotchNav({
 						onClick={() => onOpen(page)}
 					>
 						<Icon size={15} strokeWidth={2.2} aria-hidden="true" />
-						{page === current && <span>{label}</span>}
 					</NotchButton>
 				);
 			})}

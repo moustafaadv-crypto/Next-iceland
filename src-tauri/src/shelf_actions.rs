@@ -27,9 +27,9 @@ const SMALL_QUALITY: u8 = 82;
 const MAX_TEXT_UNITS: usize = 1 << 17;
 
 fn is_notch(window: &WebviewWindow) -> Result<(), String> {
-    (window.label() == "main")
+    (crate::activation::surface(window.label()) == Some("main"))
         .then_some(())
-        .ok_or_else(|| "The Shelf is only in the main Notch.".into())
+        .ok_or_else(|| "The Shelf is only in the Notch.".into())
 }
 
 #[tauri::command]
@@ -37,10 +37,11 @@ pub async fn shelf_locate(files: Vec<Known>) -> Vec<Found> {
     shelf_files::locate_all(files).await
 }
 
-/// Files or text another part of Bloom puts on the Shelf.
+/// Files or text another part of Bloom puts on the Shelf. One Notch takes them
+/// in and tells the others, or each would add its own.
 pub fn put(app: &AppHandle, paths: Vec<String>, text: Option<String>) {
     let _ = app.emit_to(
-        "main",
+        crate::shelf::lead_notch(app),
         "shelf-put",
         serde_json::json!({ "paths": paths, "text": text }),
     );

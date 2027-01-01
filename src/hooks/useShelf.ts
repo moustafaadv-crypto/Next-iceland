@@ -28,6 +28,7 @@ import {
 	type ShelfPlan,
 	type ShelfSlot
 } from "../shelf";
+import { useNotchShared } from "./useLeadNotch";
 
 const STORE = "bloom-shelf-items";
 const UNDO_MS = 5000;
@@ -49,8 +50,10 @@ interface Step {
 }
 
 export interface ShelfOptions {
-	/** Only the main Notch has the Shelf; copies on other displays do not. */
+	/** This window has a Shelf: every Notch does, and they all show the same one. */
 	owner: boolean;
+	/** The one Notch that writes the Shelf down for after a restart. */
+	lead: boolean;
 	/** Files come back after a restart. */
 	keep: boolean;
 	open: boolean;
@@ -67,16 +70,22 @@ export interface ShelfOptions {
 export type ShelfMenuTarget = { kind: "item"; id: string } | { kind: "shelf" };
 
 export function useShelf(options: ShelfOptions) {
-	const { owner, keep, open, glance } = options;
+	const { owner, lead, keep, open, glance } = options;
 	const optionsRef = useRef(options);
 	optionsRef.current = options;
 
-	const [slots, setSlotsState] = useState<ShelfSlot[]>([]);
-	const slotsRef = useRef(slots);
-	const setSlots = useCallback((next: ShelfSlot[]) => {
-		slotsRef.current = next;
-		setSlotsState(next);
-	}, []);
+	const shared = useNotchShared<ShelfSlot[]>(
+		"shelf",
+		owner,
+		// Every window starts from what was written down, so whichever is
+		// touched first cannot put an empty Shelf over it.
+		() => (keep ? restoredShelf(localStorage.getItem(STORE)) : []),
+		(next) => heardRef.current(next)
+	);
+	const slots = shared.value;
+	const setSlots = shared.set;
+	/** The live Shelf, also between two renders. */
+	const current = shared.get;
 	const [groupId, setGroupId] = useState<string | null>(null);
 	const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
 	const [fresh, setFresh] = useState<string | null>(null);
@@ -86,23 +95,26 @@ export function useShelf(options: ShelfOptions) {
 	const steps = useRef<Step[]>([]);
 	const toastTimer = useRef<number | undefined>(undefined);
 
-	const loaded = useRef(false);
 	useEffect(() => {
-		if (!owner) return;
-		if (!loaded.current) {
-			loaded.current = true;
-			if (keep) {
-				setSlots(restoredShelf(localStorage.getItem(STORE)));
-				return;
-			}
-		}
+		if (!owner || !lead) return;
 		try {
 			if (keep) localStorage.setItem(STORE, savedShelf(slots));
 			else localStorage.removeItem(STORE);
 		} catch {
 			/* No room: the Shelf still works until Bloom closes. */
 		}
-	}, [owner, keep, slots, setSlots]);
+	}, [owner, lead, keep, slots]);
+
+	// Changed in another Notch: Undo here would take that back too.
+	const heardRef = useRef((_next: ShelfSlot[]) => {});
+	heardRef.current = (next) => {
+		steps.current = [];
+		setToast((now) => (now?.undo ? null : now));
+		setSelected((now) =>
+			now.size > 0 ? new Set([...now].filter((id) => findSlot(next, id))) : now
+		);
+		setMenu((now) => (now?.kind === "item" && !findSlot(next, now.id) ? null : now));
+	};
 
 	const tell = useCallback((text: string, undo = false) => {
 		if (!optionsRef.current.open) {
@@ -116,21 +128,21 @@ export function useShelf(options: ShelfOptions) {
 	useEffect(() => () => window.clearTimeout(toastTimer.current), []);
 
 	const remember = (made?: string) => {
-		steps.current = [...steps.current.slice(-19), { slots: slotsRef.current, made }];
+		steps.current = [...steps.current.slice(-19), { slots: current(), made }];
 	};
 
 	// Asked only when the Shelf opens or something arrives, never on a timer.
 	const locate = useCallback(async () => {
 		const here = new Set<string>();
-		const files = allEntries(slotsRef.current).filter((entry) => entry.path);
+		const files = allEntries(current()).filter((entry) => entry.path);
 		if (files.length === 0) return here;
 		const asked = files.map((entry) => entry.path as string);
 		const found = await invoke<Located[]>("shelf_locate", {
 			files: files.map((entry) => ({ path: entry.path, key: entry.key ?? null }))
 		}).catch(() => null);
 		if (found?.length === asked.length) {
-			const next = withLocated(slotsRef.current, asked, found);
-			if (next !== slotsRef.current) setSlots(next);
+			const next = withLocated(current(), asked, found);
+			if (next !== current()) setSlots(next);
 			for (const file of found)
 				if (file.state === "here" || file.state === "moved") here.add(file.path);
 		}
@@ -189,7 +201,7 @@ export function useShelf(options: ShelfOptions) {
 		]).then((preview) => {
 			window.clearTimeout(late);
 			loading.current = false;
-			const held = new Set(allEntries(slotsRef.current).map((entry) => entry.path));
+			const held = new Set(allEntries(current()).map((entry) => entry.path));
 			// Pictures are data in memory: those of files that left go too.
 			setPreviews((all) => ({
 				...Object.fromEntries(Object.entries(all).filter(([key]) => held.has(key))),
@@ -199,7 +211,7 @@ export function useShelf(options: ShelfOptions) {
 	}, [wanted, previews]);
 
 	const hover = useCallback((incoming: Incoming) => {
-		setPlan(planDrop(slotsRef.current, incoming));
+		setPlan(planDrop(current(), incoming));
 		setGroupId(null);
 		setMenu(null);
 		setToast(null);
@@ -211,14 +223,14 @@ export function useShelf(options: ShelfOptions) {
 	const add = useCallback(
 		(incoming: Incoming) => {
 			setPlan(null);
-			const next = planDrop(slotsRef.current, incoming);
+			const next = planDrop(current(), incoming);
 			if (next.refused) {
 				tell("Shelf is full of texts, remove one first");
 				return false;
 			}
 			if (next.paths.length === 0 && next.text === null && !next.already) return false;
 			if (!next.already) remember();
-			const result = applyDrop(slotsRef.current, next);
+			const result = applyDrop(current(), next);
 			setSlots(result.slots);
 			setFresh(result.added);
 			setGroupId(null);
@@ -233,9 +245,9 @@ export function useShelf(options: ShelfOptions) {
 
 	const remove = (ids: string[]) => {
 		if (ids.length === 0) return;
-		const first = findSlot(slotsRef.current, ids[0]);
+		const first = findSlot(current(), ids[0]);
 		remember();
-		setSlots(withoutItems(slotsRef.current, new Set(ids)));
+		setSlots(withoutItems(current(), new Set(ids)));
 		setSelected(new Set());
 		setMenu(null);
 		tell(
@@ -246,8 +258,8 @@ export function useShelf(options: ShelfOptions) {
 		);
 	};
 	const clear = (onlyUsed: boolean) => {
-		const kept = onlyUsed ? slotsRef.current.filter((slot) => !slot.used) : [];
-		const gone = slotsRef.current.length - kept.length;
+		const kept = onlyUsed ? current().filter((slot) => !slot.used) : [];
+		const gone = current().length - kept.length;
 		if (gone === 0) return;
 		remember();
 		setSlots(kept);
@@ -306,7 +318,7 @@ export function useShelf(options: ShelfOptions) {
 				{ path: entry.path }
 			);
 			remember(made.path);
-			const now = slotsRef.current;
+			const now = current();
 			const out = now.length >= SHELF_PLACES ? leaving(now) : undefined;
 			const smaller: ShelfEntry = {
 				id: shelfId(),
@@ -333,7 +345,7 @@ export function useShelf(options: ShelfOptions) {
 			() => null
 		);
 		if (!found || found.state !== "here" || !entry.path) return;
-		const next = withLocated(slotsRef.current, [entry.path], [{ ...found, state: "moved" }]);
+		const next = withLocated(current(), [entry.path], [{ ...found, state: "moved" }]);
 		setSlots(next);
 		tell("Found, linked again");
 	};
@@ -380,7 +392,7 @@ export function useShelf(options: ShelfOptions) {
 		// stop the Notch.
 		const ids = new Set(list.flatMap(entriesOf).map((entry) => entry.id));
 		const here = await locate();
-		const files = allEntries(slotsRef.current).filter(
+		const files = allEntries(current()).filter(
 			(entry) => ids.has(entry.id) && entry.path && here.has(entry.path)
 		);
 		const icon = files[0]?.path && (previews[files[0].path]?.thumb ?? dragIcon);
@@ -390,7 +402,7 @@ export function useShelf(options: ShelfOptions) {
 		cameBack.current = false;
 		optionsRef.current.onTake();
 		startDrag({ item: paths, icon, mode: "copy" }, ({ result }) => {
-			if (result === "Dropped" && !cameBack.current) setSlots(withUsed(slotsRef.current, paths));
+			if (result === "Dropped" && !cameBack.current) setSlots(withUsed(current(), paths));
 		})
 			.catch(() => {
 				optionsRef.current.onNews("Could not take the files");

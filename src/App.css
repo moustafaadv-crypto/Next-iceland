@@ -762,10 +762,10 @@ img {
 
 .calendar-timer-content {
 	position: absolute;
-	top: 36px;
+	top: calc(36px + var(--page-shift, 0px));
 	left: 0;
 	width: 100%;
-	height: calc(100% - 36px - var(--notch-nav-height, 0px));
+	height: calc(100% - 36px - var(--page-shift, 0px));
 	box-sizing: border-box;
 	z-index: 2;
 }
@@ -773,10 +773,10 @@ img {
 /* Command Center Panel - Minimal */
 .command-center-content-minimal {
 	position: absolute;
-	top: 36px;
+	top: calc(36px + var(--page-shift, 0px));
 	left: 0;
 	width: 100%;
-	height: calc(100% - 36px - var(--notch-nav-height, 0px));
+	height: calc(100% - 36px - var(--page-shift, 0px));
 	box-sizing: border-box;
 	z-index: 2;
 	padding: 12px 14px 12px 14px;
@@ -1311,14 +1311,13 @@ img {
 	white-space: nowrap;
 }
 
-/* The icons under every page of the open Notch. */
-.bloom.has-nav {
-	--notch-nav-height: 42px; /* NOTCH_NAV_HEIGHT */
-}
+/* The page icons, straight under the clock row. Every slot has one width, so
+   an icon is at the same place on the screen whichever page is open; the row
+   (5 x 50 + 4 x 4) fits the narrowest page at its smallest size (280px). */
 .notch-nav {
 	position: absolute;
+	top: 38px;
 	right: 0;
-	bottom: 10px;
 	left: 0;
 	z-index: 3;
 	display: flex;
@@ -1329,14 +1328,11 @@ img {
 	display: flex;
 	align-items: center;
 	justify-content: center;
-	gap: 6px;
-	min-width: 38px;
+	flex: none;
+	width: 50px;
 	height: 30px;
-	padding: 0 11px;
 	border-radius: 15px;
 	color: var(--bloom-text-muted);
-	font-size: 12px;
-	font-weight: 600;
 }
 .notch-nav-item:hover {
 	background: var(--bloom-group-bg);
@@ -1345,6 +1341,18 @@ img {
 .notch-nav-item[aria-current] {
 	background: var(--bloom-border);
 	color: var(--bloom-text);
+}
+
+/* A page under the icons: its content still starts 36px down inside it. */
+.notch-page {
+	position: absolute;
+	top: var(--page-shift, 0px);
+	left: 0;
+	width: 100%;
+	height: calc(100% - var(--page-shift, 0px));
+}
+.bloom .shelf-content {
+	top: calc(36px + var(--page-shift, 0px));
 }
 
 /* Home */

@@ -519,7 +519,7 @@ pub fn clipboard_open(app: AppHandle, window: WebviewWindow) -> Result<(), Strin
     crate::launcher_window::open_view(crate::launcher_lifecycle::CommandView::Clipboard, false)
 }
 fn can_open_panel(label: &str) -> bool {
-    matches!(label, "settings" | "main")
+    label == "settings" || crate::activation::surface(label) == Some("main")
 }
 #[tauri::command(async)]
 pub fn clipboard_close(window: WebviewWindow, generation: u64) -> Result<(), String> {
@@ -630,10 +630,14 @@ mod tests {
         }
         assert!(allowed("settings", "clipboard_configure"));
         assert!(allowed("settings", "clipboard_open"));
-        assert!(allowed("main", "clipboard_open"));
+        for label in ["main", "main-secondary", "main-display-3"] {
+            assert!(allowed(label, "clipboard_open"));
+            assert!(!allowed(label, "clipboard_snapshot"));
+            assert!(!allowed(label, "clipboard_open_launcher"));
+        }
         for label in [
-            "main-secondary",
             "main-display-1",
+            "dock-secondary",
             "dock",
             "launcher",
             "overlay",

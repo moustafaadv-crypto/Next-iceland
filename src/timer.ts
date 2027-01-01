@@ -18,6 +18,14 @@ export interface StopwatchRun {
 	laps: number[];
 }
 
+/** What all Notch windows share. Whether it is done each reads off the clock. */
+export interface SharedTimer {
+	timer: TimerRun | null;
+	stopwatch: StopwatchRun | null;
+	/** The length the next timer starts with. */
+	length: number;
+}
+
 export const MINUTE = 60_000;
 export const MAX_TIMER = 180 * MINUTE;
 export const LAST_MINUTE = MINUTE;
@@ -31,6 +39,13 @@ export function startedTimer(length: number, now: number, name = ""): TimerRun {
 export const timerLeft = (timer: TimerRun, now: number) =>
 	timer.endsAt === null ? timer.left : timer.endsAt - now;
 export const timerDone = (timer: TimerRun, now: number) => timerLeft(timer, now) <= 0;
+
+/**
+ * A timer that ended a while before this window heard of it was announced by
+ * the others already; the small allowance is for one that ends on the way.
+ */
+export const endedBefore = (timer: TimerRun | null, now: number) =>
+	timer !== null && timerLeft(timer, now) < -2000;
 
 export function toggledTimer(timer: TimerRun, now: number): TimerRun {
 	return timer.endsAt === null

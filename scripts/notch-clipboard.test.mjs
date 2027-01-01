@@ -84,10 +84,8 @@ test(
 			if (report.measurement) {
 				const m = report.measurement;
 				assert.deepEqual(m.errors, []);
-				assert.equal(
-					m.actions.length,
-					name === "original" ? 6 : name.endsWith("collapsed") ? 0 : 7
-				);
+				// "original" is a second display, which has Clipboard too.
+				assert.equal(m.actions.length, name.endsWith("collapsed") ? 0 : 7);
 				for (let i = 1; i < m.actions.length; i++)
 					assert.ok(
 						m.actions[i].x >= m.actions[i - 1].x + m.actions[i - 1].width,
@@ -141,7 +139,9 @@ test("Notch is only an open destination; existing dimensions remain protected", 
 		/clipboard_(?:configure|action|snapshot|status)|localStorage|fetch\(|console\./
 	);
 	const app = readFileSync("src/App.tsx", "utf8");
-	assert.match(app, /windowLabel === "main" && <NotchClipboardAction \/>/);
+	// On every display that shows a Notch, not only the first.
+	assert.match(app, /<NotchClipboardAction \/>/);
+	assert.doesNotMatch(app, /windowLabel === "main" && <NotchClipboardAction/);
 	assert.match(app, /const COMMAND_CENTER_WIDTH = 375/);
 	assert.match(app, /bloomMode === "command-center"\) return isOpen \? 230 \+ navHeight : 36/);
 	assert.match(readFileSync("src/notchPages.ts", "utf8"), /NOTCH_NAV_HEIGHT = 42;/);
