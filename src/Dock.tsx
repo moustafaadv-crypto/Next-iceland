@@ -239,7 +239,7 @@ const Dock = memo(function Dock() {
 		if (raw === "auto-hide") return "smart";
 		return raw;
 	});
-	const [dockPreviewEnabled, setDockPreviewEnabled] = useState(
+	const [previewSetting, setPreviewSetting] = useState(
 		() => localStorage.getItem("bloom-dock-preview-enabled") !== "false"
 	);
 	const [edgeShineEnabled, setEdgeShineEnabled] = useState(
@@ -291,6 +291,10 @@ const Dock = memo(function Dock() {
 	const observedTrayPathsRef = useRef(new Set<string>());
 	const [isDragging, setIsDragging] = useState(false);
 	const [hoveredApp, setHoveredApp] = useState<string | null>(null);
+	// Windows draws Start above every ordinary window, so previews would sit
+	// behind it. None on any display while it is open.
+	const [startOpenAnywhere, setStartOpenAnywhere] = useState(false);
+	const dockPreviewEnabled = previewSetting && !startOpenAnywhere;
 	// Files dragged in from another app. OLE owns the pointer meanwhile, so none
 	// of the mouse handlers below run until the drag ends.
 	const [fileDragActive, setFileDragActive] = useState(false);
@@ -569,7 +573,7 @@ const Dock = memo(function Dock() {
 			}
 
 			const preview = getVal("bloom-dock-preview-enabled", "true");
-			setDockPreviewEnabled(preview === "true");
+			setPreviewSetting(preview === "true");
 			setEdgeShineEnabled(getVal("bloom-edge-shine-enabled", "true") !== "false");
 			setDockRadius(readRadius("dock", getVal(GLOBAL_RADIUS_KEY) ?? getVal("bloom-notch-radius")));
 			setFullscreenAutoHide(getVal("bloom-dock-fullscreen-autohide", "true") !== "false");
@@ -679,6 +683,7 @@ const Dock = memo(function Dock() {
 		// cannot leave the Dock out.
 		const unlistenStart = listen<number>("start-menu-display", (event) => {
 			setStartOpen(event.payload === ownDisplay);
+			setStartOpenAnywhere(event.payload !== 0);
 		});
 
 		return () => {
@@ -700,7 +705,7 @@ const Dock = memo(function Dock() {
 
 	useSettingsSync({
 		"bloom-dock-mode": settingState(setDockMode, "smart"),
-		"bloom-dock-preview-enabled": settingState(setDockPreviewEnabled, true),
+		"bloom-dock-preview-enabled": settingState(setPreviewSetting, true),
 		"bloom-edge-shine-enabled": settingState(setEdgeShineEnabled, true),
 		"bloom-dock-cards": settingHandler(
 			(value: unknown) => setDockCards(String(value)),
@@ -2082,7 +2087,7 @@ const Dock = memo(function Dock() {
 		const app = find(hoveredApp);
 		if (!app) return null;
 		const windows = app.is_running && !app.is_background && (app.all_hwnds?.length || app.hwnd);
-		return windows && dockPreviewEnabled ? null : { key: hoveredApp, text: app.name };
+		return windows && previewSetting ? null : { key: hoveredApp, text: app.name };
 	})();
 	useLayoutEffect(() => {
 		const element = labelRef.current;
