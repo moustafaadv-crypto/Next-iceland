@@ -222,6 +222,14 @@ pub async fn install(app: &AppHandle) -> Result<(), String> {
     }
     let result = install_inner(app).await;
     UPDATE_BUSY.store(false, Ordering::SeqCst);
+    if result.is_err() {
+        // A download that breaks off must not leave the progress screen
+        // covering the display.
+        let _ = app.emit(
+            "auto-update-status",
+            serde_json::json!({ "status": "done" }),
+        );
+    }
     result
 }
 

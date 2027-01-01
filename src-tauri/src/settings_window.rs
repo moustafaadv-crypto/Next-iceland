@@ -1,9 +1,41 @@
 //! A closed settings window must not keep a WebView2 renderer alive.
 //! Call with_window from a worker, never a synchronous Windows event handler.
 use std::sync::Mutex;
-use tauri::{AppHandle, Manager, Runtime, WebviewWindow, WebviewWindowBuilder};
+use tauri::{AppHandle, Manager, PhysicalPosition, Runtime, WebviewWindow, WebviewWindowBuilder};
 
 static CREATION_LOCK: Mutex<()> = Mutex::new(());
+
+/// The middle of a display for a window of this unscaled size, never past the
+/// display's top left corner.
+fn centered(area: (i32, i32, u32, u32), size: (f64, f64), scale: f64) -> PhysicalPosition<i32> {
+    let (x, y, width, height) = area;
+    let middle = |start: i32, room: u32, size: f64| {
+        start + ((f64::from(room) - size * scale) / 2.0).max(0.0).round() as i32
+    };
+    PhysicalPosition::new(middle(x, width, size.0), middle(y, height, size.1))
+}
+
+/// Windows centers a new window on the main display. Settings opens from the
+/// Dock, the Notch or the tray of any display, so it belongs on the one in use.
+fn move_to_pointer<R: Runtime>(window: &WebviewWindow<R>, size: (f64, f64)) {
+    let Ok(pointer) = window.cursor_position() else {
+        return;
+    };
+    let Ok(Some(display)) = window.monitor_from_point(pointer.x, pointer.y) else {
+        return;
+    };
+    let area = display.work_area();
+    let _ = window.set_position(centered(
+        (
+            area.position.x,
+            area.position.y,
+            area.size.width,
+            area.size.height,
+        ),
+        size,
+        display.scale_factor(),
+    ));
+}
 
 pub fn with_window<R: Runtime, T>(
     app: &AppHandle<R>,
@@ -28,6 +60,7 @@ pub fn with_window<R: Runtime, T>(
         .map_err(|e| e.to_string())?
         .build()
         .map_err(|e| e.to_string())?;
+    move_to_pointer(&window, (config.width, config.height));
     // Initialize and show while still holding the lock, so close cannot destroy
     // the window between creation and the caller's appearance/focus operations.
     Ok(action(&window, true))
@@ -54,6 +87,21 @@ pub fn close<R: Runtime>(app: &AppHandle<R>) -> Result<(), String> {
 mod tests {
     use super::*;
     use std::time::{Duration, Instant};
+
+    #[test]
+    fn settings_opens_in_the_middle_of_the_display_in_use() {
+        let size = (860.0, 590.0);
+        let at = |area, scale| {
+            let place = centered(area, size, scale);
+            (place.x, place.y)
+        };
+        assert_eq!(at((0, 0, 1920, 1080), 1.0), (530, 245));
+        // A second display below the main one, and a scaled one to its left.
+        assert_eq!(at((0, 1080, 1920, 1080), 1.0), (530, 1325));
+        assert_eq!(at((-3840, 0, 3840, 2160), 1.5), (-2565, 638));
+        // A display smaller than the window keeps its title reachable.
+        assert_eq!(at((1920, 0, 800, 500), 1.0), (1920, 0));
+    }
 
     #[test]
     fn closed_settings_does_not_load_a_webview_at_startup() {

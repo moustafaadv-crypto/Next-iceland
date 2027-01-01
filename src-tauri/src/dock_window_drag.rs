@@ -184,6 +184,21 @@ fn placement(window: HWND) -> Option<WINDOWPLACEMENT> {
     Some(placement)
 }
 
+/// A saved placement counts from the display's work area, not from the display,
+/// so a bar along the top or left edge shifts it.
+fn to_placement(area: Area, display: Area, work: Area) -> RECT {
+    let (x, y) = (
+        area.x - (work.x - display.x),
+        area.y - (work.y - display.y),
+    );
+    RECT {
+        left: x,
+        top: y,
+        right: x + area.width,
+        bottom: y + area.height,
+    }
+}
+
 fn window_rect(window: HWND) -> Option<RECT> {
     let mut rect = RECT::default();
     unsafe { GetWindowRect(window, &mut rect) }.ok()?;
@@ -288,12 +303,18 @@ fn land(hwnd: isize, subject: &Subject, visible: Area, screen: &Screen) -> Resul
         let mut state = placement(window).ok_or_else(gone)?;
         state.flags |= WPF_ASYNCWINDOWPLACEMENT;
         state.showCmd = SW_SHOWMINNOACTIVE.0 as u32;
-        state.rcNormalPosition = RECT {
-            left: target.x,
-            top: target.y,
-            right: target.x + target.width,
-            bottom: target.y + target.height,
+        let mut info = MONITORINFO {
+            cbSize: std::mem::size_of::<MONITORINFO>() as u32,
+            ..Default::default()
         };
+        let known =
+            unsafe { GetMonitorInfoW(HMONITOR(screen.monitor as *mut _), &mut info) }.as_bool();
+        let display = if known {
+            Area::from_rect(info.rcMonitor)
+        } else {
+            screen.work
+        };
+        state.rcNormalPosition = to_placement(target, display, screen.work);
         unsafe { SetWindowPlacement(window, &state) }
             .map_err(|_| "Windows did not allow moving this window.".to_string())?;
     } else if !subject.maximized {
@@ -756,6 +777,25 @@ mod tests {
             resizable: true,
             dpi: 96,
         }
+    }
+
+    #[test]
+    fn a_minimized_window_is_placed_past_a_bar_at_the_top() {
+        let area = |x, y, width, height| Area {
+            x,
+            y,
+            width,
+            height,
+        };
+        let display = area(0, 1080, 1920, 1080);
+        let work = area(0, 1120, 1920, 1040);
+        let placed = to_placement(area(100, 1300, 800, 600), display, work);
+        assert_eq!(
+            (placed.left, placed.top, placed.right, placed.bottom),
+            (100, 1260, 900, 1860)
+        );
+        let plain = to_placement(area(100, 1300, 800, 600), display, display);
+        assert_eq!((plain.left, plain.top), (100, 1300));
     }
 
     #[test]

@@ -3,7 +3,7 @@
 use serde::Serialize;
 use std::collections::HashMap;
 use windows::core::{w, Interface, BOOL, GUID, PCWSTR};
-use windows::Win32::UI::HiDpi::GetDpiForWindow;
+use windows::Win32::UI::HiDpi::{GetDpiForMonitor, GetDpiForWindow, MDT_EFFECTIVE_DPI};
 use windows::Win32::{
     Foundation::{HWND, LPARAM, POINT, RECT},
     System::{Com::*, Registry::*},
@@ -763,13 +763,45 @@ fn is_same_app_family(process_path: &str, app_path: &str) -> bool {
         && process_path.to_lowercase().starts_with(&directory)
 }
 
-fn dock_bar_top() -> Option<i32> {
+/// How far the top of the main Dock's bar is from the bottom of its display,
+/// unscaled. Every display's Dock uses the same size, so the bar on another
+/// display sits at the same distance.
+unsafe fn dock_bar_inset() -> Option<f64> {
     use tauri::Manager;
+    use windows::Win32::Graphics::Gdi::{
+        GetMonitorInfoW, MonitorFromPoint, MONITORINFO, MONITOR_DEFAULTTONEAREST,
+    };
     let app = crate::state::DISPLAY_MONITOR_HANDLE.get()?;
     let scale = app.get_webview_window("dock")?.scale_factor().ok()?;
-    let (position, _) = (*crate::state::DOCK_WINDOW_RECT.lock().ok()?)?;
+    let (position, size) = (*crate::state::DOCK_WINDOW_RECT.lock().ok()?)?;
     let bar = (*crate::state::DOCK_RECT.lock().ok()?)?;
-    Some(position.y + (bar.y as f64 * scale) as i32)
+    let top = position.y + (bar.y as f64 * scale) as i32;
+    // Taken from the window, not the bar: a hidden bar lies past the edge,
+    // which is already another display when one sits below.
+    let middle = POINT {
+        x: position.x + size.width as i32 / 2,
+        y: position.y + size.height as i32 / 2,
+    };
+    let mut info = MONITORINFO {
+        cbSize: std::mem::size_of::<MONITORINFO>() as u32,
+        ..Default::default()
+    };
+    GetMonitorInfoW(
+        MonitorFromPoint(middle, MONITOR_DEFAULTTONEAREST),
+        &mut info,
+    )
+    .as_bool()
+    .then(|| (info.rcMonitor.bottom - top) as f64 / scale)
+}
+
+/// Where a tray menu ends: above the bar on the display that was clicked, and
+/// never below the pointer. A distance no bar has (a hidden one, or none yet)
+/// is not used.
+fn menu_bottom(anchor_y: i32, display: &RECT, scale: f64, bar_inset: Option<f64>) -> i32 {
+    bar_inset
+        .filter(|inset| (1.0..=240.0).contains(inset))
+        .map(|inset| display.bottom - (inset * scale).round() as i32)
+        .map_or(anchor_y, |top| top.min(anchor_y))
 }
 
 /// Apps open their tray menu at their notification icon, which stays in the
@@ -820,7 +852,9 @@ unsafe fn move_new_menu_to(app_path: &str, before: &[HWND], anchor: POINT) -> Op
         let x = anchor
             .x
             .clamp(area.left, (area.right - width).max(area.left));
-        let bottom = dock_bar_top().map_or(anchor.y, |top| top.min(anchor.y));
+        let (mut dpi, mut same) = (96u32, 96u32);
+        let _ = GetDpiForMonitor(monitor, MDT_EFFECTIVE_DPI, &mut dpi, &mut same);
+        let bottom = menu_bottom(anchor.y, &area, dpi as f64 / 96.0, dock_bar_inset());
         let y = (bottom - height).clamp(area.top, (area.bottom - height).max(area.top));
         let _ = SetWindowPos(
             menu,
@@ -938,6 +972,27 @@ mod tests {
             WS_OVERLAPPEDWINDOW.0
         ));
         assert!(!is_tray_menu_window("OtherApp", 0));
+    }
+
+    #[test]
+    fn a_tray_menu_opens_above_the_bar_of_the_display_that_was_clicked() {
+        let display = |left, top, right, bottom| RECT {
+            left,
+            top,
+            right,
+            bottom,
+        };
+        let main = display(0, 0, 1920, 1080);
+        assert_eq!(menu_bottom(1050, &main, 1.0, Some(70.0)), 1010);
+        // A display under the main one: not at its top edge, 1000 px away.
+        let below = display(0, 1080, 1920, 2160);
+        assert_eq!(menu_bottom(2130, &below, 1.0, Some(70.0)), 2090);
+        let above = display(0, -1440, 2560, 0);
+        assert_eq!(menu_bottom(-30, &above, 1.5, Some(70.0)), -105);
+        // Without a known bar the menu ends at the pointer.
+        assert_eq!(menu_bottom(2130, &below, 1.0, None), 2130);
+        assert_eq!(menu_bottom(2130, &below, 1.0, Some(-5.0)), 2130);
+        assert_eq!(menu_bottom(2130, &below, 1.0, Some(1075.0)), 2130);
     }
 
     #[test]

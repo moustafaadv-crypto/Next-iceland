@@ -107,6 +107,22 @@ pub fn shell_result(code: isize) -> Result<()> {
     }
 }
 
+/// The folder an app starts in: its own, as when it is opened from Explorer.
+/// Without one it inherits Bloom's, and an app that looks for its files beside
+/// it does not find them. Shortcuts carry their own.
+fn start_folder(target: &str) -> Option<&str> {
+    if !target.to_lowercase().ends_with(".exe") {
+        return None;
+    }
+    let drive = target.as_bytes().get(1) == Some(&b':');
+    if !drive && !target.starts_with(r"\\") {
+        return None;
+    }
+    let end = target.rfind(['\\', '/'])?;
+    // "C:" alone means the current folder of that drive, not its root.
+    Some(&target[..if end == 2 { 3 } else { end }])
+}
+
 /// A pinned identity has already been resolved by Rust. Never guess a moved
 /// executable or map it to a different packaged app. Keep the Dock path intact.
 pub fn exact_using(
@@ -184,6 +200,8 @@ impl Shell for NativeShell {
         use windows::Win32::System::Com::{CoInitializeEx, COINIT_APARTMENTTHREADED};
         use windows::Win32::UI::{Shell::ShellExecuteW, WindowsAndMessaging::SW_SHOWNORMAL};
         let wide: Vec<u16> = target.encode_utf16().chain(std::iter::once(0)).collect();
+        let folder: Option<Vec<u16>> = start_folder(target)
+            .map(|folder| folder.encode_utf16().chain(std::iter::once(0)).collect());
         unsafe {
             // A pooled worker may already have a different valid COM apartment.
             let initialized = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
@@ -199,7 +217,11 @@ impl Shell for NativeShell {
                 windows::core::w!("open"),
                 windows::core::PCWSTR(wide.as_ptr()),
                 None,
-                None,
+                folder
+                    .as_ref()
+                    .map_or(windows::core::PCWSTR::null(), |folder| {
+                        windows::core::PCWSTR(folder.as_ptr())
+                    }),
                 SW_SHOWNORMAL,
             )
             .0 as isize;
@@ -374,6 +396,19 @@ mod tests {
             let error = shell_result(code).unwrap_err();
             assert_eq!(error.code, expected);
             assert_eq!(error.os_code, Some(code));
+        }
+    }
+    #[test]
+    fn an_app_starts_in_its_own_folder_and_a_shortcut_in_the_one_it_names() {
+        for (target, folder) in [
+            (r"D:\برامج\My Tool\tool.EXE", Some(r"D:\برامج\My Tool")),
+            (r"C:\tool.exe", Some(r"C:\")),
+            (r"\\NAS\apps\tool.exe", Some(r"\\NAS\apps")),
+            (r"C:\Menu\Tool.lnk", None),
+            (r"shell:AppsFolder\Pack!App", None),
+            ("tool.exe", None),
+        ] {
+            assert_eq!(start_folder(target), folder, "{target}");
         }
     }
     #[test]

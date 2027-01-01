@@ -956,6 +956,21 @@ function OverlayApp() {
 			.catch(() => {});
 	}, []);
 
+	// The same for brightness, read again each time a bar opens: the worker may
+	// not know it yet at startup, and a change from the Notch sends no event.
+	// Otherwise the bar opens at 50% and the first scroll moves the screen there.
+	useEffect(() => {
+		let live = true;
+		invoke<number>("get_brightness")
+			.then((value) => {
+				if (live && !dragActive.current) setBrightness(value);
+			})
+			.catch(() => {});
+		return () => {
+			live = false;
+		};
+	}, [mode]);
+
 	// ── Splash Detection ──
 	useEffect(() => {
 		if (isSecondaryOverlay) return;

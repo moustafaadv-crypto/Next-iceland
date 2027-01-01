@@ -54,6 +54,7 @@ mockIPC(
 		if (cmd === "load_settings") return Object.fromEntries(memory);
 		if (cmd === "plugin:app|version") return "qa";
 		if (cmd === "get_volume_state") return { volume: 0.5, is_muted: false };
+		if (cmd === "get_brightness") return 50;
 		if (cmd === "get_audio_sessions")
 			return [{ pid: 123, name: "QA player", process_path: null, volume: 0.5, is_muted: false }];
 		if (cmd === "get_dock_drives") return [];

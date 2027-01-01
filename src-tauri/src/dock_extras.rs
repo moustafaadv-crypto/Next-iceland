@@ -3,12 +3,17 @@ use std::collections::HashMap;
 use std::sync::{Mutex, OnceLock};
 use tauri::AppHandle;
 use windows::core::{GUID, PCWSTR, PWSTR};
-use windows::Win32::Storage::FileSystem::{GetDriveTypeW, GetLogicalDrives, GetVolumeInformationW};
+use windows::Win32::Storage::FileSystem::{
+    GetDriveTypeW, GetLogicalDrives, GetVolumeInformationW, FILE_ATTRIBUTE_DIRECTORY,
+};
+use windows::Win32::System::Diagnostics::Debug::{
+    SetThreadErrorMode, SEM_FAILCRITICALERRORS, THREAD_ERROR_MODE,
+};
 use windows::Win32::UI::Shell::{
     FOLDERID_Desktop, FOLDERID_Documents, FOLDERID_Downloads, FOLDERID_Music, FOLDERID_Pictures,
     FOLDERID_Videos, SHGetFileInfoW, SHGetKnownFolderPath, SHGetStockIconInfo, KF_FLAG_DEFAULT,
-    SHFILEINFOW, SHGFI_ICON, SHGFI_LARGEICON, SHGSI_ICON, SHGSI_LARGEICON, SHSTOCKICONINFO,
-    SIID_RECYCLER, SIID_RECYCLERFULL,
+    SHFILEINFOW, SHGFI_ICON, SHGFI_LARGEICON, SHGFI_USEFILEATTRIBUTES, SHGSI_ICON,
+    SHGSI_LARGEICON, SHSTOCKICONINFO, SIID_RECYCLER, SIID_RECYCLERFULL,
 };
 use windows::Win32::UI::WindowsAndMessaging::{DestroyIcon, SW_SHOWNORMAL};
 
@@ -56,15 +61,29 @@ fn icon_cache() -> &'static Mutex<HashMap<String, String>> {
     DOCK_EXTRA_ICONS.get_or_init(|| Mutex::new(HashMap::new()))
 }
 
+fn is_network_path(path: &str) -> bool {
+    path.starts_with("\\\\") || path.starts_with("//")
+}
+
 unsafe fn file_icon(path: &str) -> Option<String> {
     let wide = to_wide(path);
     let mut info = SHFILEINFOW::default();
+    // A share that is offline holds this call for many seconds, on every poll.
+    // Its plain folder icon comes from Windows without reaching the network.
+    let (attributes, flags) = if is_network_path(path) {
+        (
+            FILE_ATTRIBUTE_DIRECTORY,
+            SHGFI_ICON | SHGFI_LARGEICON | SHGFI_USEFILEATTRIBUTES,
+        )
+    } else {
+        (Default::default(), SHGFI_ICON | SHGFI_LARGEICON)
+    };
     let res = SHGetFileInfoW(
         PCWSTR(wide.as_ptr()),
-        Default::default(),
+        attributes,
         Some(&mut info),
         std::mem::size_of::<SHFILEINFOW>() as u32,
-        SHGFI_ICON | SHGFI_LARGEICON,
+        flags,
     );
     if res == 0 || info.hIcon.is_invalid() {
         return None;
@@ -190,7 +209,26 @@ fn drive_display_name(
     format!("{} ({}:)", base, letter)
 }
 
+/// Keeps Windows from asking for a disk in its own message box when a drive
+/// turns out to be empty, for as long as this thread is reading drives.
+struct QuietDrives(THREAD_ERROR_MODE);
+
+impl QuietDrives {
+    fn new() -> Self {
+        let mut previous = THREAD_ERROR_MODE::default();
+        let _ = unsafe { SetThreadErrorMode(SEM_FAILCRITICALERRORS, Some(&mut previous)) };
+        Self(previous)
+    }
+}
+
+impl Drop for QuietDrives {
+    fn drop(&mut self) {
+        let _ = unsafe { SetThreadErrorMode(self.0, None) };
+    }
+}
+
 fn list_drives() -> Vec<DockExtra> {
+    let _quiet = QuietDrives::new();
     let mask = unsafe { GetLogicalDrives() };
     let mut drives = Vec::new();
     for slot in 0..26u32 {
@@ -280,7 +318,7 @@ fn list_custom_folders(raw: &str) -> Vec<DockExtra> {
         // A dead UNC path would stall `is_dir` for seconds on every poll, so
         // only local folders are existence-checked; network folders are trusted.
         .filter(|folder| {
-            folder.path.starts_with("\\\\") || std::path::Path::new(&folder.path).is_dir()
+            is_network_path(&folder.path) || std::path::Path::new(&folder.path).is_dir()
         })
         .map(|folder| DockExtra {
             id: format!("custom:{}", folder.path.to_lowercase()),
@@ -512,6 +550,32 @@ pub async fn eject_dock_extra(path: String) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn network_folders_are_told_apart_from_local_ones() {
+        assert!(is_network_path(r"\\NAS\عملاء\2027"));
+        assert!(is_network_path("//nas/share"));
+        assert!(!is_network_path(r"D:\عملاء\My Files"));
+    }
+
+    #[test]
+    fn an_offline_share_still_gets_an_icon_without_waiting_for_it() {
+        let started = std::time::Instant::now();
+        let mut info = SHFILEINFOW::default();
+        let wide = to_wide(r"\\bloom-offline.invalid\share\folder");
+        let found = unsafe {
+            SHGetFileInfoW(
+                PCWSTR(wide.as_ptr()),
+                FILE_ATTRIBUTE_DIRECTORY,
+                Some(&mut info),
+                std::mem::size_of::<SHFILEINFOW>() as u32,
+                SHGFI_ICON | SHGFI_LARGEICON | SHGFI_USEFILEATTRIBUTES,
+            )
+        };
+        assert_ne!(found, 0);
+        let _ = unsafe { DestroyIcon(info.hIcon) };
+        assert!(started.elapsed() < std::time::Duration::from_secs(2));
+    }
 
     #[test]
     fn sizes_drive_name_from_label_or_fallback() {

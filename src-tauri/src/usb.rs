@@ -120,8 +120,8 @@ fn container_of(info: &DeviceInformation) -> Option<GUID> {
 }
 
 /// Whether a container holds a USB device: its devices' instance ids start
-/// with USB\ (or USBSTOR\ for storage).
-fn container_is_usb(container: &GUID) -> bool {
+/// with USB\ (or USBSTOR\ for storage). `None` when Windows can't say.
+fn container_is_usb(container: &GUID) -> Option<bool> {
     let aqs = HSTRING::from(format!("System.Devices.ContainerId:=\"{{{container:?}}}\""));
     let Ok(found) = DeviceInformation::FindAllAsyncWithKindAqsFilterAndAdditionalProperties(
         &aqs,
@@ -129,15 +129,16 @@ fn container_is_usb(container: &GUID) -> bool {
         DeviceInformationKind::Device,
     )
     .and_then(|op| op.get()) else {
-        return false;
+        return None;
     };
-    (0..found.Size().unwrap_or(0))
+    let usb = (0..found.Size().unwrap_or(0))
         .filter_map(|i| found.GetAt(i).ok())
         .filter_map(|d| d.Id().ok())
         .any(|id| {
             let id = id.to_string().to_ascii_uppercase();
             id.starts_with("USB\\") || id.starts_with("USBSTOR\\")
-        })
+        });
+    Some(usb)
 }
 
 /// What one watcher shares with its callbacks.
@@ -171,7 +172,11 @@ impl Watch {
             match cached {
                 Some(usb) => usb,
                 None => {
-                    let usb = container_is_usb(&container);
+                    // A failed lookup is not remembered, so the device is
+                    // recognized the next time it is plugged in.
+                    let Some(usb) = container_is_usb(&container) else {
+                        return;
+                    };
                     if let Ok(mut c) = self.usb_containers.lock() {
                         c.insert(key.clone(), usb);
                     }
