@@ -31,6 +31,11 @@ test('Dock and Notch wait for a late guardian before their only reveal',()=>{
   const waits=text.indexOf('wait_until_ready(');
   assert.ok(waits > 0 && waits < text.indexOf('startup_gate::show('),name);
  }
+ // One failed hide used to leave the Windows taskbar beside the Dock for the session.
+ const hide=body('async fn hide_native_taskbar(','fn disable_dock(');
+ assert.ok(hide.indexOf('dock_enabled()') < hide.indexOf('set_taskbar_visibility(false, false)'));
+ assert.match(hide,/for _ in 0\.\.20 \{[\s\S]*sleep\(/);
+ assert.equal(source.split('hide_native_taskbar(dock_clone.clone()).await').length-1,2);
  // The other order misses a guardian that gets ready between the two reads.
  const gate=read('startup_gate');
  const pending=gate.indexOf('let preparing = crate::desktop_recovery::preparing();');

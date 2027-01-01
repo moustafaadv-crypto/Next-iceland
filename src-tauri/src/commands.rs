@@ -303,12 +303,8 @@ pub async fn init_dock(app: AppHandle, mode: String) {
                                 re_assert_topmost(hwnd);
                             }
                             // Ensure visible after positioning
-                            if dock_enabled()
-                                && crate::startup_gate::show(&dock_clone).is_ok()
-                                && dock_clone.is_visible().unwrap_or(false)
-                                && set_taskbar_visibility(false, false)
-                            {
-                                NATIVE_TASKBAR_HIDDEN.store(true, Ordering::Relaxed);
+                            if dock_enabled() && crate::startup_gate::show(&dock_clone).is_ok() {
+                                hide_native_taskbar(dock_clone.clone()).await;
                             }
                             break;
                         }
@@ -331,6 +327,26 @@ pub async fn init_dock(app: AppHandle, mode: String) {
         );
     }
     crate::multi_monitor::sync(&app);
+}
+
+/// Hides the native taskbar behind a dock that is already in place. One try is
+/// not enough: it fails while the readiness lock is busy, and the periodic
+/// check only repeats a hide that worked once.
+async fn hide_native_taskbar(dock: WebviewWindow) {
+    for _ in 0..20 {
+        if SHUTTING_DOWN.load(Ordering::Relaxed)
+            || !dock_enabled()
+            || !dock.is_visible().unwrap_or(false)
+        {
+            return;
+        }
+        if set_taskbar_visibility(false, false) {
+            NATIVE_TASKBAR_HIDDEN.store(true, Ordering::Relaxed);
+            return;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+    }
+    crate::diagnostics::record("taskbar_handoff", "native taskbar not hidden; retries ended");
 }
 
 fn disable_dock(app: &AppHandle) {
@@ -466,10 +482,8 @@ pub async fn change_dock_mode(app: AppHandle, mode: String) {
                                 }
                                 if dock_enabled()
                                     && crate::startup_gate::show(&dock_clone).is_ok()
-                                    && dock_clone.is_visible().unwrap_or(false)
-                                    && set_taskbar_visibility(false, false)
                                 {
-                                    NATIVE_TASKBAR_HIDDEN.store(true, Ordering::Relaxed);
+                                    hide_native_taskbar(dock_clone.clone()).await;
                                 }
                                 break;
                             }
