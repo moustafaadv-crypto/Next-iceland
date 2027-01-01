@@ -15,7 +15,10 @@ use windows::{
         },
     },
 };
-const READY_MS: u32 = 2_000;
+pub const READY_MS: u32 = 10_000;
+const READY_POLL_MS: u32 = 50;
+// A new guardian may first wait for the previous one to release the chord.
+const _: () = assert!(READY_MS > crate::emergency_exit::CHORD_WAIT_MS);
 #[derive(Default, Clone, Copy, PartialEq, Debug)]
 enum Phase {
     #[default]
@@ -97,6 +100,12 @@ pub fn emergency_ready() -> bool {
             .child
             .as_mut()
             .is_some_and(|child| matches!(child.try_wait(), Ok(None)))
+}
+/// The guardian's answer is still on its way. A busy lock counts as pending.
+pub fn preparing() -> bool {
+    READINESS
+        .try_lock()
+        .map_or(true, |state| state.phase == Phase::Preparing)
 }
 fn watchdog_lost(phase: Phase, alive: bool) -> bool {
     phase == Phase::Ready && !alive
@@ -274,15 +283,25 @@ fn start_watchdog(
     )?;
     Ok(child)
 }
+// Short waits, so a lost guardian or a shutdown ends this early: until then the
+// worker holds the desktop reservation a restarted Bloom needs.
 fn wait_ready(
     event: HANDLE,
     timeout_ms: u32,
-    alive: impl FnOnce() -> bool,
-    cancelled: impl FnOnce() -> bool,
+    mut alive: impl FnMut() -> bool,
+    cancelled: impl Fn() -> bool,
 ) -> Result<(), &'static str> {
-    let result = unsafe { WaitForSingleObject(event, timeout_ms) };
-    readiness_result(result == WAIT_OBJECT_0, alive(), cancelled())
-        .map_err(|_| "Watchdog readiness timed out, exited or cancelled")
+    let deadline = Instant::now() + Duration::from_millis(timeout_ms.into());
+    loop {
+        let left = deadline.saturating_duration_since(Instant::now());
+        let slice = (left.as_millis() as u32).min(READY_POLL_MS);
+        let signalled = unsafe { WaitForSingleObject(event, slice) } == WAIT_OBJECT_0;
+        let (is_alive, is_cancelled) = (alive(), cancelled());
+        if signalled || !is_alive || is_cancelled || slice == 0 {
+            return readiness_result(signalled, is_alive, is_cancelled)
+                .map_err(|_| "Watchdog readiness timed out, exited or cancelled");
+        }
+    }
 }
 fn readiness_result(signalled: bool, alive: bool, cancelled: bool) -> Result<(), ()> {
     if signalled && alive && !cancelled {
@@ -408,6 +427,36 @@ mod tests {
         assert!(wait_ready(h, 1, || true, || false).is_ok());
         assert!(wait_ready(h, 1, || false, || false).is_err());
         assert!(wait_ready(h, 1, || true, || true).is_err());
+    }
+    #[test]
+    fn a_lost_guardian_or_shutdown_ends_the_wait_early() {
+        let event = owned(unsafe { CreateEventW(None, true, false, PCWSTR::null()) }.unwrap());
+        let h = HANDLE(event.as_raw_handle());
+        let begin = Instant::now();
+        assert!(wait_ready(h, 60_000, || false, || false).is_err());
+        assert!(wait_ready(h, 60_000, || true, || true).is_err());
+        assert!(begin.elapsed() < Duration::from_secs(30));
+    }
+    #[test]
+    fn a_late_acknowledgement_is_still_accepted() {
+        let event = owned(unsafe { CreateEventW(None, true, false, PCWSTR::null()) }.unwrap());
+        let h = HANDLE(event.as_raw_handle());
+        let mut checks = 0;
+        // Signalled after several short waits, as a slow restart does.
+        let result = wait_ready(
+            h,
+            60_000,
+            || {
+                checks += 1;
+                if checks == 3 {
+                    unsafe { SetEvent(h) }.unwrap();
+                }
+                true
+            },
+            || false,
+        );
+        assert!(result.is_ok());
+        assert_eq!(checks, 4);
     }
     #[test]
     fn journal_failure_and_shutdown_do_not_initialize_or_take_over() {

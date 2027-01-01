@@ -87,7 +87,8 @@ pub fn run_taskbar_watchdog(parent_pid: u32, marker: PathBuf, ready: &str) {
         ) {
             Ok(parent) => {
                 // Emergency registration must precede the existing readiness acknowledgement.
-                let Ok(_emergency_key) = crate::emergency_exit::Hotkey::register() else {
+                let Ok(_emergency_key) = crate::emergency_exit::Hotkey::register_when_free(parent)
+                else {
                     let _ = CloseHandle(parent);
                     crate::diagnostics::record(
                         "watchdog_initialization_failed",

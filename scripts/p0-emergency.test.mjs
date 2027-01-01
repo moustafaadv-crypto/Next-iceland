@@ -5,10 +5,36 @@ import {readFileSync} from 'node:fs';
 const read = name => readFileSync(new URL(`../src-tauri/src/${name}.rs`, import.meta.url),'utf8');
 test('collision fails before readiness acknowledgement',()=>{
  const source=read('utils');
- assert.ok(source.indexOf('Hotkey::register()') < source.indexOf('desktop_recovery::acknowledge('));
+ const registered=source.indexOf('Hotkey::register_when_free(parent)');
+ assert.ok(registered > 0 && registered < source.indexOf('desktop_recovery::acknowledge('));
  assert.match(source,/PROCESS_TERMINATE/);
  assert.match(read('emergency_exit'),/MOD_NOREPEAT/);
  assert.match(read('emergency_exit'),/Emergency hotkey collision; takeover refused/);
+});
+test('a restart waits for the previous guardian, within one bounded deadline',()=>{
+ const source=read('emergency_exit');
+ const wait=source.slice(source.indexOf('pub fn register_when_free('),source.indexOf('impl Drop for Hotkey'));
+ assert.match(wait,/begin\.elapsed\(\) >= Duration::from_millis\(CHORD_WAIT_MS\.into\(\)\)/);
+ assert.match(wait,/WaitForSingleObject\(parent, CHORD_RETRY_MS\) == WAIT_TIMEOUT/);
+ assert.match(source,/error\.code\(\) == taken => Attempt::Taken/);
+ const ms=(text,name)=>Number(new RegExp(`${name}: u32 = ([\\d_]+);`).exec(text)[1].replaceAll('_',''));
+ assert.ok(ms(source,'CHORD_WAIT_MS') >= 8000);
+ assert.ok(ms(read('desktop_recovery'),'READY_MS') > ms(source,'CHORD_WAIT_MS'));
+});
+test('Dock and Notch wait for a late guardian before their only reveal',()=>{
+ const source=read('commands');
+ const body=(from,to)=>source.slice(source.indexOf(from),source.indexOf(to));
+ for(const [name,text] of [
+  ['init_dock',body('pub async fn init_dock(','fn disable_dock(')],
+  ['change_notch_mode',body('pub async fn change_notch_mode(','pub(crate) fn get_uwp_launch_cmd(')]
+ ]) {
+  const waits=text.indexOf('wait_until_ready(');
+  assert.ok(waits > 0 && waits < text.indexOf('startup_gate::show('),name);
+ }
+ // The other order misses a guardian that gets ready between the two reads.
+ const gate=read('startup_gate');
+ const pending=gate.indexOf('let preparing = crate::desktop_recovery::preparing();');
+ assert.ok(pending > 0 && pending < gate.indexOf('desktop_recovery::emergency_ready()'));
 });
 test('all initial windows remain hidden and direct renderer show is denied',()=>{
  const config=JSON.parse(readFileSync(new URL('../src-tauri/tauri.conf.json',import.meta.url),'utf8'));

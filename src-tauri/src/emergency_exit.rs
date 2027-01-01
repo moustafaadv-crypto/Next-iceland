@@ -1,7 +1,7 @@
 //! Explicit keyboard containment, independent of Tauri's event loop.
 use std::time::{Duration, Instant};
 use windows::Win32::{
-    Foundation::{HANDLE, WAIT_OBJECT_0, WAIT_TIMEOUT},
+    Foundation::{ERROR_HOTKEY_ALREADY_REGISTERED, HANDLE, WAIT_OBJECT_0, WAIT_TIMEOUT},
     System::Threading::{TerminateProcess, WaitForSingleObject},
     UI::{
         Input::KeyboardAndMouse::{
@@ -15,6 +15,10 @@ use windows::Win32::{
 };
 const ID: i32 = 0x424E;
 const CONFIRM_MS: u64 = 3000;
+/// On a restart the previous guardian keeps the chord until the previous Bloom
+/// has fully exited, which took 6 seconds on a busy PC.
+pub const CHORD_WAIT_MS: u32 = 8_000;
+const CHORD_RETRY_MS: u32 = 100;
 fn conflicts(value: &str) -> bool {
     crate::hotkey::parse(value).is_ok_and(|s| s.modifiers == 7 && s.key == VK_F11.0 as u32)
 }
@@ -76,19 +80,64 @@ pub fn create_quit_event() -> Result<std::os::windows::io::OwnedHandle, std::io:
     }
     Ok(unsafe { std::os::windows::io::OwnedHandle::from_raw_handle(event.0) })
 }
+enum Attempt<T> {
+    Registered(T),
+    Taken,
+    Failed,
+}
+/// Tries again only while another owner holds the chord and `pause` allows it.
+fn when_free<T>(
+    mut attempt: impl FnMut() -> Attempt<T>,
+    mut pause: impl FnMut() -> bool,
+) -> Result<T, &'static str> {
+    loop {
+        match attempt() {
+            Attempt::Registered(key) => return Ok(key),
+            Attempt::Failed => return Err("Emergency hotkey unavailable; takeover refused"),
+            Attempt::Taken => {
+                if !pause() {
+                    return Err("Emergency hotkey collision; takeover refused");
+                }
+            }
+        }
+    }
+}
 pub struct Hotkey;
 impl Hotkey {
-    pub fn register() -> Result<Self, &'static str> {
-        unsafe {
+    fn attempt() -> Attempt<Self> {
+        let result = unsafe {
             RegisterHotKey(
                 None,
                 ID,
                 MOD_CONTROL | MOD_ALT | MOD_SHIFT | MOD_NOREPEAT,
                 VK_F11.0 as u32,
             )
+        };
+        let taken = windows::core::HRESULT::from_win32(ERROR_HOTKEY_ALREADY_REGISTERED.0);
+        match result {
+            Ok(()) => Attempt::Registered(Self),
+            Err(error) if error.code() == taken => Attempt::Taken,
+            Err(_) => Attempt::Failed,
         }
-        .map_err(|_| "Emergency hotkey collision; takeover refused")?;
-        Ok(Self)
+    }
+    /// Call on the thread that runs `wait`: Windows sends the chord there.
+    pub fn register_when_free(parent: HANDLE) -> Result<Self, &'static str> {
+        let begin = Instant::now();
+        let mut reported = false;
+        when_free(Self::attempt, || {
+            if begin.elapsed() >= Duration::from_millis(CHORD_WAIT_MS.into()) {
+                return false;
+            }
+            if !reported {
+                reported = true;
+                crate::diagnostics::record(
+                    "watchdog_chord_wait",
+                    "chord held by another owner; retrying",
+                );
+            }
+            // This is also the pause. An owner that exited needs no guardian.
+            unsafe { WaitForSingleObject(parent, CHORD_RETRY_MS) == WAIT_TIMEOUT }
+        })
     }
 }
 impl Drop for Hotkey {
@@ -318,6 +367,41 @@ mod tests {
         assert!(!authorized(true, Some(8), 8, None, true));
         assert!(!authorized(true, Some(8), 8, Some(9), true));
         assert!(crate::utils::validate_recovery_journal("", 7).is_err());
+    }
+    #[test]
+    fn a_restart_waits_for_the_previous_guardian_to_release_the_chord() {
+        let (mut attempts, mut pauses) = (0, 0);
+        let key = when_free(
+            || {
+                attempts += 1;
+                if attempts < 40 {
+                    Attempt::Taken
+                } else {
+                    Attempt::Registered("key")
+                }
+            },
+            || {
+                pauses += 1;
+                true
+            },
+        );
+        assert_eq!(key, Ok("key"));
+        assert_eq!((attempts, pauses), (40, 39));
+    }
+    #[test]
+    fn a_lasting_collision_or_other_failure_still_refuses_takeover() {
+        let mut pauses = 0;
+        let collision = when_free(
+            || Attempt::<()>::Taken,
+            || {
+                pauses += 1;
+                pauses < 3
+            },
+        );
+        assert!(collision.unwrap_err().contains("collision"));
+        assert_eq!(pauses, 3);
+        let failed = when_free(|| Attempt::<()>::Failed, || panic!("must not retry"));
+        assert!(failed.unwrap_err().contains("unavailable"));
     }
     #[test]
     fn configured_shortcuts_are_not_overridden() {

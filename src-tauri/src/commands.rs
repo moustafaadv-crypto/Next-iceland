@@ -212,6 +212,13 @@ pub async fn init_dock(app: AppHandle, mode: String) {
     }
 
     if let Some(dock_win) = app.get_webview_window("dock") {
+        // After a restart the guardian can take seconds. Nothing else shows a
+        // Smart or Peek dock once it is ready, so wait instead of giving up.
+        if !crate::startup_gate::wait_until_ready(crate::startup_gate::BRIEF).await
+            || !dock_enabled()
+        {
+            return;
+        }
         // 1. Always show first — idempotent, required before any positioning
         if crate::startup_gate::show(&dock_win).is_err() {
             return;
@@ -504,6 +511,8 @@ pub async fn change_notch_mode(app: AppHandle, mode: String) {
         if mode == "fixed" {
             crate::services::apply_main_appbar_mode(&app, true);
         } else {
+            // Same wait as init_dock: a refused reveal is not repeated later.
+            let _ = crate::startup_gate::wait_until_ready(crate::startup_gate::BRIEF).await;
             let _ = crate::startup_gate::show(&main_win);
             // Locked helper so a concurrent display/power event cannot
             // interleave between the mode decision and the AppBar call.

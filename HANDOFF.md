@@ -8,6 +8,15 @@
 - Watchdog independently registers Ctrl+Alt+Shift+F11 before readiness acknowledgement. Deliberate two-press confirmation arms one worker: initial journal-bound immutable owner capability, pinned process revalidation, process-specific graceful event, 500ms grace, revalidation before same-process termination. Existing watchdog alone performs exclusive verified recovery after observed exit. Startup reveals pass one backend gate; direct renderer show denied. Routine shell restoration no longer revokes emergency coverage; readiness-event collisions are rejected. Full details/limitations and isolated QA gates: `P0_RECOVERY.md`.
 - Added pure confirmation/identity tests and `scripts/p0-emergency.test.mjs` source contracts. They have NOT been compiled/run. Local validation remains formatting/static inspection only; GitHub-hosted CI is authorized for the complete existing suites and artifact packaging, including P0-A contracts. Windows API/type integration, registration/failure/recovery behavior and native UX remain unverified. No stability claim; review before further steps.
 
+## Restart left the Windows taskbar and no Bloom: fixed in source, Rust NOT compiled or run (2027-01-01)
+
+- Owner's machine, `next.9-p0a.11`, 2027-01-01 07:44: after Restart the old process took about 6 s to exit, and its watchdog keeps Ctrl+Alt+Shift+F11 until then by design. The new watchdog tried the chord once, 2 s after the restart, and gave up; `Phase::Failed` is never retried, so Bloom stayed hidden for 4 minutes until a second restart. p0a.12 has the same code.
+- `emergency_exit.rs`: `register_when_free` retries only while Windows reports the chord as taken, for up to 8 s, and stops if the owner exits. Any other failure is final at once. The chord is still registered before readiness is acknowledged.
+- `desktop_recovery.rs`: readiness deadline 2 s to 10 s, checked every 50 ms, so a lost watchdog or a shutdown ends it early instead of holding the desktop reservation.
+- `startup_gate.rs`, `commands.rs`: `init_dock` and `change_notch_mode` wait for a watchdog that is on its way. Nothing else reveals a Smart or Peek Dock, so a longer deadline alone would have left it hidden.
+- A real conflict with another app now takes 8 to 10 s to refuse instead of 2. `native-stability.test.mjs` pinned the 2 s deadline; it now pins 10 s and the early exits.
+- Passed: 134 node. The chord handover was reproduced on real Windows with an unused chord: one attempt fails with 1409, retrying succeeds when the holder exits after 3.9 s. Not done: Rust compile, the 5 new Rust tests, clippy, any real restart.
+
 ## Batch 3, first part: `next.9-p0a.12` test build, hosted tests NO HANG, owner trial pending (2026-12-29)
 
 - Split in two: p0a.12 is Smart hiding (6A) and one language plus Settings (5); p0a.13 is Smart Displays, not started in code. Its prototype `../notch-language-review/smart-displays.html` waits for the owner's approval.

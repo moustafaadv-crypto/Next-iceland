@@ -75,7 +75,10 @@ test("partial setup rolls back AppBars before Tauri destroys the setup handle", 
 test("readiness waits stay on a worker and emergency recovery precedes Tauri",()=>{
  const recovery=read("desktop_recovery");
  assert.ok(recovery.indexOf("spawn_blocking") < recovery.indexOf("fn start_watchdog"));
- assert.match(recovery,/READY_MS: u32 = 2_000/);
+ assert.match(recovery,/READY_MS: u32 = 10_000;/);
+ // The longer deadline must not hold the desktop reservation after a loss or shutdown.
+ assert.match(recovery,/READY_POLL_MS: u32 = 50;/);
+ assert.match(recovery,/signalled \|\| !is_alive \|\| is_cancelled \|\| slice == 0/);
  assert.match(recovery,/duplicate_desktop_reservation/);
  assert.match(recovery,/create.*|CreateEventW/);
  assert.match(recovery,/Owner PID was reused/);

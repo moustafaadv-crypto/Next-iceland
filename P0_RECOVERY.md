@@ -14,7 +14,7 @@ Isolated Windows review gates: compile/source contracts; chord collision/guardia
 
 Both incidents remain open. This test build does not establish native stability. Preserve settings/data and Bloom Custom.
 
-Taskbar/AppBar takeover requires captured original flags/all present tray rectangles, a synced atomic journal with owner PID/creation identity, and an acknowledged live watchdog (2-second worker deadline). UI callers never wait for readiness. Failure refuses takeover and rolls back partial reservations. Preparation/display workers retain desktop ownership through cancellation/cleanup. No automatic restart.
+Taskbar/AppBar takeover requires captured original flags/all present tray rectangles, a synced atomic journal with owner PID/creation identity, and an acknowledged live watchdog (10-second worker deadline, ended early by a lost watchdog or a shutdown). On a restart the new watchdog retries the chord for up to 8 seconds, because the previous one keeps it until the previous process has fully exited; any other registration failure is final at once. UI callers never wait for readiness; the async commands that reveal the Dock and Notch do. Failure refuses takeover and rolls back partial reservations. Preparation/display workers retain desktop ownership through cancellation/cleanup. No automatic restart.
 
 Local diagnostics use a 1 MiB log plus one rotation: startup/display/window/readiness/hang/cleanup stages and durations only; no Clipboard, titles or panic payloads.
 
