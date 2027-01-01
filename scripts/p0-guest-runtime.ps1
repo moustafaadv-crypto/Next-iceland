@@ -362,7 +362,7 @@ try {
  $report=[ordered]@{scenario=$env:P0_SCENARIO;package=$env:P0_PACKAGE;artifactId=$target.artifact;sourceCommit=$target.commit;elapsedSeconds=[math]::Round($clock.Elapsed.TotalSeconds,2);cases=$cases;originalShell=$shellBefore;finalShell=$final;shellRestored=(($final|ConvertTo-Json -Depth 4 -Compress) -eq $shellKey);infrastructureProcesses=$survivors;limitations='Windows Server 2022; one 1024x768 virtual display; synthetic chord input; no client/multi-monitor parity; no stability/root-cause acceptance; immediate relaunch during prior process teardown exits as a duplicate instance (run 51611692458) and is not exercised here'}
  $json=$report|ConvertTo-Json -Depth 8;Write-Output $json
  # Only ten notices per step are shown, so every case also goes into one warning.
- Write-Host "::warning title=all-cases::$(($cases|ForEach-Object {"$($_.case)=$($_.status)"}) -join '; '); shellRestored=$($report.shellRestored)"
+ Write-Host "::warning title=all-cases::$(($cases|ForEach-Object {"$($_.case)=$($_.status)"}) -join '; '); shellRestored=$($report.shellRestored); stopped: $(($cases|Where-Object {$_.case -eq 'harness-stop'}|ForEach-Object {$_.detail}) -join ' | ')"
  $resultDir=Join-Path $env:GITHUB_WORKSPACE 'p0-runtime-result';New-Item -ItemType Directory $resultDir -Force | Out-Null
  $json|Set-Content -LiteralPath (Join-Path $resultDir 'result.json') -Encoding utf8
  @('## P0 isolated runtime smoke','```json',$json,'```')|Add-Content $env:GITHUB_STEP_SUMMARY
