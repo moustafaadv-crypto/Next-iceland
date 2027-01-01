@@ -857,6 +857,11 @@ pub(crate) fn dock_label(index: usize) -> String {
     }
 }
 
+/// The display a Dock window belongs to.
+pub(crate) fn dock_display(window_label: &str) -> Option<usize> {
+    (1..=16).find(|index| dock_label(*index) == window_label)
+}
+
 fn label(kind: &str, index: usize) -> String {
     if index == 2 {
         format!("{kind}-secondary")
@@ -1263,6 +1268,17 @@ pub fn forget_appbars_after_explorer_restart() {
 #[cfg(test)]
 mod tests {
     use super::{display_index_in_bounds, selected_from_setting, DockEdgeDwell};
+
+    #[test]
+    fn a_dock_window_knows_its_display() {
+        for index in 1..=4 {
+            let label = super::dock_label(index);
+            assert_eq!(super::dock_display(&label), Some(index), "{label}");
+        }
+        for label in ["main", "main-secondary", "settings", "dock-display-2"] {
+            assert_eq!(super::dock_display(label), None, "{label}");
+        }
+    }
 
     #[test]
     fn monitor_eligibility_is_half_open_and_resets_at_exit() {

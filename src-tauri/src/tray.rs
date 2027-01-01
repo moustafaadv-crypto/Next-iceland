@@ -295,12 +295,22 @@ struct TrayExposure {
 
 impl TrayExposure {
     unsafe fn new() -> Result<Self, String> {
+        let hwnd = FindWindowW(w!("Shell_TrayWnd"), PCWSTR::null())
+            .map_err(|_| "Windows taskbar is unavailable.")?;
+        let place = crate::utils::ORIGINAL_TRAY_RECT
+            .lock()
+            .ok()
+            .and_then(|rect| *rect);
+        let hidden = crate::state::NATIVE_TASKBAR_HIDDEN.load(std::sync::atomic::Ordering::Relaxed);
+        Self::over(hwnd, place, hidden)
+    }
+
+    /// `place` is where Windows had this taskbar before Bloom hid it.
+    unsafe fn over(hwnd: HWND, place: Option<RECT>, was_hidden: bool) -> Result<Self, String> {
         use std::sync::atomic::Ordering;
         if crate::state::SHUTTING_DOWN.load(Ordering::Relaxed) {
             return Err("Bloom is shutting down.".into());
         }
-        let hwnd = FindWindowW(w!("Shell_TrayWnd"), PCWSTR::null())
-            .map_err(|_| "Windows taskbar is unavailable.")?;
         let mut rect = RECT::default();
         GetWindowRect(hwnd, &mut rect).map_err(|e| e.to_string())?;
         if crate::state::TRAY_INTERACTION_ACTIVE.swap(true, Ordering::SeqCst) {
@@ -310,7 +320,7 @@ impl TrayExposure {
             taskbar: hwnd,
             rect,
             style: GetWindowLongW(hwnd, GWL_EXSTYLE),
-            was_hidden: crate::state::NATIVE_TASKBAR_HIDDEN.load(Ordering::Relaxed),
+            was_hidden,
             overflow: None,
         };
         if guard.was_hidden {
@@ -323,11 +333,7 @@ impl TrayExposure {
             // One alpha level is visually imperceptible but keeps it accessible.
             SetLayeredWindowAttributes(hwnd, windows::Win32::Foundation::COLORREF(0), 1, LWA_ALPHA)
                 .map_err(|e| e.to_string())?;
-            if let Some(rect) = crate::utils::ORIGINAL_TRAY_RECT
-                .lock()
-                .ok()
-                .and_then(|r| *r)
-            {
+            if let Some(rect) = place {
                 SetWindowPos(
                     hwnd,
                     None,
@@ -896,6 +902,80 @@ unsafe fn wait_for_menu_close(menu: HWND, bottom: i32) {
     }
 }
 
+unsafe fn automation() -> Result<IUIAutomation, String> {
+    let automation: IUIAutomation =
+        CoCreateInstance(&CUIAutomation8, None, CLSCTX_INPROC_SERVER).map_err(|e| e.to_string())?;
+    if let Ok(options) = automation.cast::<IUIAutomation2>() {
+        let _ = options.SetConnectionTimeout(1000);
+        let _ = options.SetTransactionTimeout(2000);
+    }
+    Ok(automation)
+}
+
+/// Opens Start on another display than the main one. Explorer's own request
+/// always opens it on the main display, whichever taskbar it is sent to; only the
+/// Start button of that display's taskbar opens it there.
+pub fn open_start_on(display: usize) -> Result<(), String> {
+    use std::sync::atomic::Ordering;
+    let (taskbar, place) = crate::utils::secondary_taskbar_on(display)
+        .ok_or("Windows shows no taskbar on this display.")?;
+    unsafe {
+        let hidden = crate::state::NATIVE_TASKBAR_HIDDEN.load(Ordering::Relaxed)
+            && !IsWindowVisible(taskbar).as_bool();
+        press_start_of(taskbar, place, hidden)
+    }
+}
+
+unsafe fn press_start_of(taskbar: HWND, place: RECT, hidden: bool) -> Result<(), String> {
+    let _com = ComApartment::new()?;
+    let automation = automation()?;
+    let _exposure = TrayExposure::over(taskbar, Some(place), hidden)?;
+    let condition = automation
+        .CreateTrueCondition()
+        .map_err(|e| e.to_string())?;
+    // A taskbar that was hidden needs a moment to bring its buttons back.
+    let button = (0..20)
+        .find_map(|attempt| {
+            if attempt > 0 {
+                std::thread::sleep(std::time::Duration::from_millis(30));
+            }
+            let bridge = FindWindowExW(
+                Some(taskbar),
+                None,
+                w!("Windows.UI.Composition.DesktopWindowContentBridge"),
+                PCWSTR::null(),
+            )
+            .unwrap_or(taskbar);
+            let elements = automation
+                .ElementFromHandle(bridge)
+                .and_then(|root| root.FindAll(TreeScope_Descendants, &condition))
+                .ok()?;
+            (0..elements.Length().unwrap_or(0)).find_map(|index| {
+                let element = elements.GetElement(index).ok()?;
+                (element.CurrentAutomationId().ok()? == "StartButton").then_some(element)
+            })
+        })
+        .ok_or("The Start button of this display was not found.")?;
+    if let Ok(invoke) =
+        button.GetCurrentPatternAs::<IUIAutomationInvokePattern>(UIA_InvokePatternId)
+    {
+        invoke.Invoke().map_err(|e| e.to_string())?;
+    } else {
+        button
+            .GetCurrentPatternAs::<IUIAutomationTogglePattern>(UIA_TogglePatternId)
+            .and_then(|toggle| toggle.Toggle())
+            .map_err(|e| e.to_string())?;
+    }
+    // The taskbar stays until Start is up, so hiding it cannot cancel it.
+    for _ in 0..25 {
+        if crate::commands::is_start_menu_open() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(30));
+    }
+    Ok(())
+}
+
 pub fn interact(key: &str, context_menu: bool) -> Result<(), String> {
     unsafe {
         let _com = ComApartment::new()?;
@@ -905,13 +985,7 @@ pub fn interact(key: &str, context_menu: bool) -> Result<(), String> {
             .iter()
             .find(|i| i.key == key)
             .ok_or("This tray icon is no longer running.")?;
-        let automation: IUIAutomation =
-            CoCreateInstance(&CUIAutomation8, None, CLSCTX_INPROC_SERVER)
-                .map_err(|e| e.to_string())?;
-        if let Ok(options) = automation.cast::<IUIAutomation2>() {
-            let _ = options.SetConnectionTimeout(1000);
-            let _ = options.SetTransactionTimeout(2000);
-        }
+        let automation = automation()?;
         let mut exposure = TrayExposure::new()?;
         let element = if icon.promoted {
             find_promoted_icon(&automation, icon)?
@@ -950,6 +1024,50 @@ pub fn interact(key: &str, context_menu: bool) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Opens Start for real, on a PC with a second display whose taskbar is hidden.
+    /// Run only with the owner's agreement.
+    #[test]
+    #[ignore = "presses the real Start button of the second display"]
+    fn start_opens_on_the_second_display() {
+        use windows::Win32::Graphics::Gdi::{GetMonitorInfoW, MonitorFromWindow, MONITORINFO};
+        let taskbar = crate::utils::secondary_taskbar_windows()[0];
+        // Set as in a running Bloom, so the taskbar is hidden again afterwards.
+        crate::state::NATIVE_TASKBAR_HIDDEN.store(true, std::sync::atomic::Ordering::Relaxed);
+        let number = |name: &str| std::env::var(name).unwrap().parse::<i32>().unwrap();
+        let (left, top) = (number("START_TEST_LEFT"), number("START_TEST_TOP"));
+        let place = RECT {
+            left,
+            top,
+            right: left + 100,
+            bottom: top + 48,
+        };
+        unsafe {
+            assert!(!IsWindowVisible(taskbar).as_bool());
+            let pressed = press_start_of(taskbar, place, true);
+            std::thread::sleep(std::time::Duration::from_millis(400));
+            let open = crate::commands::is_start_menu_open();
+            let mut info = MONITORINFO {
+                cbSize: std::mem::size_of::<MONITORINFO>() as u32,
+                ..Default::default()
+            };
+            let monitor = MonitorFromWindow(
+                GetForegroundWindow(),
+                windows::Win32::Graphics::Gdi::MONITOR_DEFAULTTONEAREST,
+            );
+            let _ = GetMonitorInfoW(monitor, &mut info);
+            if open {
+                crate::commands::send_key_tap(
+                    windows::Win32::UI::Input::KeyboardAndMouse::VK_ESCAPE,
+                );
+            }
+            assert!(!IsWindowVisible(taskbar).as_bool(), "left visible");
+            assert_eq!(pressed, Ok(()));
+            assert!(open, "Start did not open");
+            assert!(info.rcMonitor.top <= top && top < info.rcMonitor.bottom);
+        }
+    }
+
     #[test]
     fn custom_tray_menu_detection_excludes_normal_client_windows() {
         assert!(is_tray_menu_window("#32768", 0));

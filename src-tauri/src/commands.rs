@@ -689,7 +689,7 @@ pub(crate) fn get_uwp_launch_cmd(exe_path: &str) -> Option<String> {
     None
 }
 
-fn send_key_tap(vk: windows::Win32::UI::Input::KeyboardAndMouse::VIRTUAL_KEY) {
+pub(crate) fn send_key_tap(vk: windows::Win32::UI::Input::KeyboardAndMouse::VIRTUAL_KEY) {
     use windows::Win32::UI::Input::KeyboardAndMouse::{
         SendInput, INPUT, INPUT_0, KEYBDINPUT, KEYEVENTF_KEYUP,
     };
@@ -773,7 +773,11 @@ pub fn is_start_menu_open() -> bool {
 /// The mouse hook records whether Start was open at this click's press: if it
 /// was, the press closed it and the click leaves it closed, however long the
 /// button was held.
-fn toggle_start_menu() {
+///
+/// `display` is that of the Dock that was clicked. The main one answers to the
+/// request below; another one needs its own taskbar, and without it Start still
+/// opens on the main display.
+fn toggle_start_menu(display: usize) {
     // Taken here, so a press is only ever used by the click it started.
     let open_at_press = START_OPEN_AT_PRESS.swap(false, Ordering::Relaxed);
 
@@ -785,6 +789,15 @@ fn toggle_start_menu() {
         if is_start_menu_open() {
             send_key_tap(VK_ESCAPE);
         } else if !open_at_press {
+            if display > 1 {
+                match crate::tray::open_start_on(display) {
+                    Ok(()) => return,
+                    Err(error) => crate::diagnostics::record(
+                        "start_on_display",
+                        &format!("display={display} fallback: {error}"),
+                    ),
+                }
+            }
             // Ask Explorer directly. SendInput can be blocked while an elevated
             // app owns the foreground; opening Settings happened to avoid that.
             unsafe {
@@ -804,7 +817,7 @@ fn toggle_start_menu() {
 #[tauri::command]
 pub async fn open_app(app: AppHandle, window: WebviewWindow, app_name: String) {
     if app_name == "start" {
-        toggle_start_menu();
+        toggle_start_menu(crate::multi_monitor::dock_display(window.label()).unwrap_or(1));
         return;
     }
 
