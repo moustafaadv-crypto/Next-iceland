@@ -61,6 +61,10 @@ test("Next keeps explicit autostart identity and shared desktop ownership", () =
   assert.match(main, /tauri_plugin_autostart::Builder::new\(\)\s*\.app_name\(runtime_identity::APP_NAME\)/);
   assert.doesNotMatch(main, /\.autolaunch\(\)\.enable\(/);
   const identity = read("src-tauri/src/runtime_identity.rs");
+  // Approved 2027-01-01: put back after an upgrade, only for a saved choice of on.
+  assert.equal(identity.split(".enable()").length - 1, 1);
+  assert.match(identity, /Some\("true"\) if !registered && !blocked => AutostartStep::Enable/);
+  assert.equal(identity.split("=> AutostartStep::Enable").length - 1, 1);
   assert.match(identity, /APP_NAME: &str = "Bloom Next"/);
   assert.match(identity, /DESKTOP_MUTEX: &str = "BloomSingleInstance"/);
 });

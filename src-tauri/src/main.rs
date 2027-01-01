@@ -505,6 +505,12 @@ fn main() {
             bluetooth::setup_bluetooth_notifications(app.handle().clone());
             usb::setup_usb_notifications(app.handle().clone());
             jack::setup_jack_notifications(app.handle().clone());
+            {
+                let handle = app.handle().clone();
+                std::thread::spawn(move || {
+                    runtime_identity::follow_autostart_choice(&handle, false);
+                });
+            }
 
             // Listen for second-instance signal to open settings
             {

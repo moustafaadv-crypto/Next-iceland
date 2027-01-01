@@ -107,6 +107,13 @@ pub fn preparing() -> bool {
         .try_lock()
         .map_or(true, |state| state.phase == Phase::Preparing)
 }
+/// The guardian failed or was lost, which is final: Windows keeps its taskbar.
+/// A busy lock is not an answer.
+pub fn takeover_refused() -> bool {
+    READINESS
+        .try_lock()
+        .is_ok_and(|state| state.phase == Phase::Failed)
+}
 fn watchdog_lost(phase: Phase, alive: bool) -> bool {
     phase == Phase::Ready && !alive
 }

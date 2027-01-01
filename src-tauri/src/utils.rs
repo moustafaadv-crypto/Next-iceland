@@ -1045,7 +1045,8 @@ fn app_paths_lookup(file: &str) -> Option<String> {
                 .trim_matches('"')
                 .to_string();
             if !value.is_empty() {
-                return Some(value);
+                // Some installers register it as %ProgramFiles%\...
+                return Some(expand_env_vars(&value));
             }
         }
         None
@@ -1083,6 +1084,11 @@ fn search_system_path(file: &str) -> Option<String> {
 fn known_install_location(file: &str) -> Option<String> {
     let local = std::env::var("LOCALAPPDATA").unwrap_or_default();
     let home = std::env::var("USERPROFILE").unwrap_or_default();
+    // Windows need not be on C:.
+    let folder = |name: &str, usual: &str| std::env::var(name).unwrap_or_else(|_| usual.into());
+    let programs = folder("ProgramFiles", "C:\\Program Files");
+    let programs_x86 = folder("ProgramFiles(x86)", "C:\\Program Files (x86)");
+    let windows = folder("SystemRoot", "C:\\Windows");
 
     let candidates: Vec<String> = match file.to_lowercase().as_str() {
         "code.exe" | "code-insiders.exe" => vec![
@@ -1091,19 +1097,19 @@ fn known_install_location(file: &str) -> Option<String> {
                 home
             ),
             format!("{}\\Programs\\Microsoft VS Code\\Code.exe", local),
-            "C:\\Program Files\\Microsoft VS Code\\Code.exe".into(),
-            "C:\\Program Files (x86)\\Microsoft VS Code\\Code.exe".into(),
+            format!("{programs}\\Microsoft VS Code\\Code.exe"),
+            format!("{programs_x86}\\Microsoft VS Code\\Code.exe"),
         ],
         "msedge.exe" => vec![
-            "C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe".into(),
-            "C:\\Program Files\\Microsoft\\Edge\\Application\\msedge.exe".into(),
+            format!("{programs_x86}\\Microsoft\\Edge\\Application\\msedge.exe"),
+            format!("{programs}\\Microsoft\\Edge\\Application\\msedge.exe"),
             format!("{}\\Microsoft\\Edge\\Application\\msedge.exe", local),
         ],
         "notepad.exe" => vec![
-            "C:\\Windows\\System32\\notepad.exe".into(),
-            "C:\\Windows\\notepad.exe".into(),
+            format!("{windows}\\System32\\notepad.exe"),
+            format!("{windows}\\notepad.exe"),
         ],
-        "explorer.exe" => vec!["C:\\Windows\\explorer.exe".into()],
+        "explorer.exe" => vec![format!("{windows}\\explorer.exe")],
         _ => Vec::new(),
     };
 

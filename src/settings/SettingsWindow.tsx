@@ -233,7 +233,10 @@ export function SettingsWindow() {
 				kind === "export" ? "export_settings_to_file" : "import_settings_from_file"
 			);
 			if (!path) return;
-			if (kind === "import") await store.reload();
+			if (kind === "import") {
+				await store.reload();
+				await autostart.refresh();
+			}
 			store.say(kind === "export" ? "Settings saved to the file" : "Settings brought back");
 		} catch {
 			store.say(

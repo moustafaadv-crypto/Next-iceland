@@ -18,6 +18,11 @@ use crate::types::{MediaAction, MediaInfo};
 
 /// A cover larger than this is not worth sending to the Notch.
 const MAX_ART_BYTES: usize = 8 << 20;
+/// How long the last song stays while its player has no title or no session,
+/// which is how many players change songs.
+const GAP_MS: i64 = 2500;
+/// How long a cover or a timeline that is still the last song's is doubted.
+const SETTLE_MS: i64 = 5000;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct Player {
@@ -81,6 +86,76 @@ impl Choice {
     }
 }
 
+/// The moment between two songs of the player shown.
+#[derive(Default)]
+struct Gap {
+    since: Option<i64>,
+    /// Players already playing when it began; none of them is new.
+    playing: Vec<String>,
+}
+
+impl Gap {
+    /// Whether the last song stays instead of `next`, or of nothing. `before`
+    /// is how the players were one look earlier.
+    fn holds(
+        &mut self,
+        next: Option<&str>,
+        before: &[Player],
+        players: &[Player],
+        now: i64,
+    ) -> bool {
+        let since = *self.since.get_or_insert_with(|| {
+            let playing = before.iter().filter(|player| player.playing);
+            self.playing = playing.map(|player| player.source.clone()).collect();
+            now
+        });
+        let playing = |source: &str| players.iter().any(|p| p.playing && p.source == source);
+        self.playing.retain(|source| playing(source));
+        let started =
+            next.is_some_and(|next| playing(next) && !self.playing.iter().any(|old| old == next));
+        !started && (0..GAP_MS).contains(&(now - since))
+    }
+
+    fn end(&mut self) {
+        self.since = None;
+    }
+}
+
+/// Position, duration and time of a report, with the player it came from.
+type Report = (String, i64, i64, i64);
+
+/// A new title can arrive before its own cover and timeline. What is still the
+/// same as the last song's is then not taken for the new one's.
+#[derive(Default)]
+struct Turn {
+    at: i64,
+    cover: Option<String>,
+    report: Option<Report>,
+    last: Option<Report>,
+}
+
+impl Turn {
+    fn start(&mut self, cover: Option<String>, now: i64) {
+        self.at = now;
+        self.cover = cover;
+        self.last = self.report.take();
+    }
+
+    /// Whether this cover can be kept without reading it again.
+    fn cover_is_new(&self, cover: &str, now: i64) -> bool {
+        now - self.at >= SETTLE_MS || self.cover.as_deref() != Some(cover)
+    }
+
+    fn timeline_is_new(&mut self, report: Report, now: i64) -> bool {
+        let new = now - self.at >= SETTLE_MS || self.last.as_ref() != Some(&report);
+        if new {
+            self.last = None;
+        }
+        self.report = Some(report);
+        new
+    }
+}
+
 /// When the reported position was true. Players report it only now and then,
 /// and some do not renew it when they resume.
 #[derive(Default)]
@@ -125,6 +200,8 @@ struct Track {
 pub struct MediaState {
     choice: Choice,
     clock: Clock,
+    gap: Gap,
+    turn: Turn,
     art: Option<(Track, Option<String>)>,
     sent: Option<MediaInfo>,
 }
@@ -173,6 +250,9 @@ impl MediaState {
         let found = players(manager);
         let list: Vec<Player> = found.iter().map(|(player, _)| player.clone()).collect();
         let mut untitled = 0;
+        let now = now_ms();
+        let before = self.choice.before.clone();
+        let picked = self.choice.picked;
         for index in self.choice.order(&list) {
             let (player, session) = &found[index];
             let props = session
@@ -189,28 +269,56 @@ impl MediaState {
                 continue;
             };
             if self.choice.shown.as_deref() != Some(player.source.as_str()) {
+                if let Some(last) = self.held(Some(&player.source), &before, &list, now) {
+                    self.choice.picked = picked;
+                    return Some(last);
+                }
                 self.choice.shown = Some(player.source.clone());
                 self.choice.picked = false;
             }
+            self.gap.end();
             let track = Track {
                 source: player.source.clone(),
                 title,
                 artist: props.Artist().unwrap_or_default().to_string(),
             };
+            // The artist can follow the title, so only the title starts a song.
+            let same_song = self
+                .art
+                .as_ref()
+                .is_some_and(|(last, _)| last.source == track.source && last.title == track.title);
+            if !same_song {
+                let cover = self.art.take().and_then(|(_, art)| art);
+                self.turn.start(cover, now);
+            }
             // A cover can arrive a moment after its title, so none is not kept.
-            let art = match &self.art {
+            let kept = match &self.art {
                 Some((last, Some(art))) if *last == track => Some(art.clone()),
-                _ => artwork(&props),
+                _ => None,
+            };
+            let art = match kept {
+                Some(art) if self.turn.cover_is_new(&art, now) => Some(art),
+                kept => artwork(&props).or(kept),
             };
             self.art = Some((track.clone(), art.clone()));
-            let time = timeline(session);
-            let now = now_ms();
+            let mut time = timeline(session);
+            let report = (
+                track.source.clone(),
+                time.position,
+                time.duration,
+                time.updated,
+            );
+            if !self.turn.timeline_is_new(report, now) {
+                time.position = 0;
+                time.duration = 0;
+                time.updated = 0;
+            }
             let at = self.clock.anchor(
                 &player.source,
                 time.position,
                 time.updated,
                 player.playing,
-                now,
+                now_ms(),
             );
             return Some(MediaInfo {
                 title: track.title,
@@ -227,7 +335,25 @@ impl MediaState {
                 source_count: (found.len() - untitled) as u32,
             });
         }
-        None
+        let last = self.held(None, &before, &list, now)?;
+        self.choice.picked = picked;
+        Some(last)
+    }
+
+    /// The last song, while its player is only between two of them.
+    fn held(
+        &mut self,
+        next: Option<&str>,
+        before: &[Player],
+        players: &[Player],
+        now: i64,
+    ) -> Option<MediaInfo> {
+        let last = self.sent.as_ref().filter(|sent| {
+            sent.has_media && self.choice.shown.as_deref() == Some(sent.source.as_str())
+        })?;
+        self.gap
+            .holds(next, before, players, now)
+            .then(|| last.clone())
     }
 }
 
@@ -447,6 +573,65 @@ mod tests {
         choice.switch(&playing);
         choice.switch(&playing);
         assert_eq!(look(&mut choice, &playing), "a");
+    }
+
+    #[test]
+    fn a_song_stays_while_its_player_is_between_two() {
+        let (on, off) = ([player("a", true)], [player("a", false)]);
+        let mut gap = Gap::default();
+        assert!(gap.holds(None, &on, &off, 1000));
+        assert!(gap.holds(None, &off, &[], 1000 + GAP_MS - 1));
+        assert!(!gap.holds(None, &[], &[], 1000 + GAP_MS));
+        assert!(!gap.holds(None, &[], &[], 1000 + 9 * GAP_MS));
+        // Its next song is a gap of its own.
+        gap.end();
+        assert!(gap.holds(None, &on, &[], 1000 + 10 * GAP_MS));
+    }
+
+    #[test]
+    fn only_a_player_that_starts_ends_the_wait() {
+        // Paused, then started: at once.
+        let mut gap = Gap::default();
+        let paused = [player("a", true), player("b", false)];
+        assert!(gap.holds(Some("b"), &paused, &[player("b", false)], 0));
+        assert!(!gap.holds(Some("b"), &[], &[player("b", true)], 300));
+        // Started in the very look that lost the title.
+        let mut gap = Gap::default();
+        assert!(!gap.holds(Some("b"), &paused, &[player("b", true)], 0));
+        // Playing all along: not new, until the wait ends.
+        let mut gap = Gap::default();
+        let both = [player("a", true), player("b", true)];
+        assert!(gap.holds(Some("b"), &both, &[player("b", true)], 0));
+        assert!(gap.holds(Some("b"), &[], &[player("b", true)], 300));
+        assert!(!gap.holds(Some("b"), &[], &[player("b", true)], GAP_MS));
+        // Stopped and started again during it.
+        let mut gap = Gap::default();
+        assert!(gap.holds(Some("b"), &both, &[player("b", true)], 0));
+        assert!(gap.holds(Some("b"), &[], &[player("b", false)], 300));
+        assert!(!gap.holds(Some("b"), &[], &[player("b", true)], 600));
+    }
+
+    #[test]
+    fn a_new_song_does_not_take_the_last_ones_cover_or_position() {
+        let report = |position, updated| ("a".to_string(), position, 200_000, updated);
+        let mut turn = Turn::default();
+        turn.start(None, 10_000);
+        assert!(turn.cover_is_new("one", 10_000));
+        assert!(turn.timeline_is_new(report(190_000, 5), 10_000));
+
+        turn.start(Some("one".into()), 20_000);
+        assert!(!turn.cover_is_new("one", 20_000));
+        assert!(!turn.timeline_is_new(report(190_000, 5), 20_000));
+        assert!(!turn.timeline_is_new(report(190_000, 5), 20_500));
+        assert!(turn.cover_is_new("two", 21_000));
+        assert!(turn.timeline_is_new(report(0, 6), 21_000));
+        // Once its own arrived, the same report again is still its own.
+        assert!(turn.timeline_is_new(report(0, 6), 21_500));
+
+        // Two songs of one album, or a player that reports only once.
+        turn.start(Some("one".into()), 30_000);
+        assert!(turn.cover_is_new("one", 30_000 + SETTLE_MS));
+        assert!(turn.timeline_is_new(report(0, 6), 30_000 + SETTLE_MS));
     }
 
     #[test]

@@ -9,21 +9,33 @@ import type { Store } from "./store";
 
 /** Settings kept by Windows or by a service rather than in the settings file. */
 
+/**
+ * The choice itself. An upgrade can remove Windows' own entry; Bloom then puts
+ * it back at startup from this (`follow_autostart_choice`).
+ */
+const AUTOSTART_KEY = "bloom-autostart";
+
 export function useAutostart(store: Store) {
 	const [on, setOn] = useState<boolean | null>(null);
 	const [problem, setProblem] = useState("");
 	const [busy, setBusy] = useState(false);
-	useEffect(() => {
-		isEnabled()
-			.then(setOn)
-			.catch(() => setProblem("Windows did not say whether Bloom starts with it."));
-	}, []);
+	const refresh = useCallback(
+		() =>
+			isEnabled()
+				.then(setOn)
+				.catch(() => setProblem("Windows did not say whether Bloom starts with it.")),
+		[]
+	);
+	useEffect(() => void refresh(), [refresh]);
 	const set = async (next: boolean, quiet = false) => {
 		setBusy(true);
 		setProblem("");
 		try {
-			await (next ? enable() : disable());
+			// Without an entry there is nothing to remove, and Windows calls that an error.
+			if (next) await enable();
+			else if (await isEnabled()) await disable();
 			setOn(await isEnabled());
+			store.live({ [AUTOSTART_KEY]: String(next) });
 			if (!quiet) store.record("Start with Windows", () => set(!next, true));
 		} catch {
 			setProblem("Windows did not accept the change. Try again.");
@@ -31,7 +43,7 @@ export function useAutostart(store: Store) {
 			setBusy(false);
 		}
 	};
-	return { on, busy, problem, set };
+	return { on, busy, problem, set, refresh };
 }
 
 export interface Shortcut {

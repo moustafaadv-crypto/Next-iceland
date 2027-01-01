@@ -16,6 +16,99 @@ pub const SETTINGS_EVENT: &str = "BloomNextOpenSettings";
 const DESKTOP_MUTEX: &str = "BloomSingleInstance";
 static OWNERSHIP: Mutex<Option<Ownership>> = Mutex::new(None);
 
+/// The person's own choice of Start with Windows. Windows' entry alone is not
+/// enough: the uninstaller that an upgrade runs deletes it.
+const AUTOSTART_KEY: &str = "bloom-autostart";
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum AutostartStep {
+    Leave,
+    Remember,
+    Enable,
+    Disable,
+}
+
+/// `registered` is Windows' own entry and `blocked` a disable in Task Manager,
+/// which is never undone here. Off stays off without a saved choice.
+fn autostart_step(
+    choice: Option<&str>,
+    registered: bool,
+    blocked: bool,
+    imported: bool,
+) -> AutostartStep {
+    match choice {
+        Some("true") if !registered && !blocked => AutostartStep::Enable,
+        None if registered && !blocked => AutostartStep::Remember,
+        Some("false") if registered && imported => AutostartStep::Disable,
+        _ => AutostartStep::Leave,
+    }
+}
+
+/// Windows marks a disabled startup entry with an odd first byte and the time.
+fn startup_entry_blocked(entry: &[u8]) -> bool {
+    entry.first().is_some_and(|flags| flags & 1 == 1)
+        || entry.len() >= 8 && entry[entry.len() - 8..].iter().any(|byte| *byte != 0)
+}
+
+/// (Windows has the entry, Task Manager disabled it). Only reads.
+fn startup_entry() -> (bool, bool) {
+    use windows::core::w;
+    use windows::Win32::Foundation::{ERROR_MORE_DATA, ERROR_SUCCESS};
+    use windows::Win32::System::Registry::{RegGetValueW, HKEY_CURRENT_USER, RRF_RT_ANY};
+    let name = wide(APP_NAME);
+    let name = PCWSTR(name.as_ptr());
+    let mut approved = [0u8; 64];
+    let mut size = approved.len() as u32;
+    unsafe {
+        let registered = RegGetValueW(
+            HKEY_CURRENT_USER,
+            w!("Software\\Microsoft\\Windows\\CurrentVersion\\Run"),
+            name,
+            RRF_RT_ANY,
+            None,
+            None,
+            None,
+        );
+        let read = RegGetValueW(
+            HKEY_CURRENT_USER,
+            w!("Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\StartupApproved\\Run"),
+            name,
+            RRF_RT_ANY,
+            None,
+            Some(approved.as_mut_ptr().cast()),
+            Some(&mut size),
+        );
+        let size = if read == ERROR_SUCCESS { size } else { 0 };
+        (
+            registered == ERROR_SUCCESS || registered == ERROR_MORE_DATA,
+            startup_entry_blocked(&approved[..(size as usize).min(approved.len())]),
+        )
+    }
+}
+
+/// Puts Start with Windows back after an upgrade removed it, or remembers an
+/// entry from before the choice was saved. `imported` also follows a saved off.
+/// Reads the registry and may write settings, so not for the UI thread.
+pub fn follow_autostart_choice(app: &tauri::AppHandle, imported: bool) {
+    use tauri_plugin_autostart::ManagerExt;
+    // A development build shares the settings and must not register itself.
+    if cfg!(debug_assertions) {
+        return;
+    }
+    let choice = crate::utils::get_setting_str(app, AUTOSTART_KEY);
+    let (registered, blocked) = startup_entry();
+    let step = autostart_step(choice.as_deref(), registered, blocked, imported);
+    let result = match step {
+        AutostartStep::Leave => return,
+        AutostartStep::Remember => {
+            crate::commands::save_setting(app.clone(), AUTOSTART_KEY.into(), "true".into())
+        }
+        AutostartStep::Enable => app.autolaunch().enable().map_err(|e| e.to_string()),
+        AutostartStep::Disable => app.autolaunch().disable().map_err(|e| e.to_string()),
+    };
+    crate::diagnostics::record("autostart", &format!("{step:?} ok={}", result.is_ok()));
+}
+
 fn wide(name: &str) -> Vec<u16> {
     name.encode_utf16().chain(std::iter::once(0)).collect()
 }
@@ -166,6 +259,43 @@ mod tests {
     use windows::Win32::System::Threading::WaitForSingleObject;
 
     static NEXT_TEST: AtomicUsize = AtomicUsize::new(0);
+
+    #[test]
+    fn start_with_windows_follows_the_saved_choice_and_is_never_invented() {
+        use AutostartStep::*;
+        let at_startup = |choice, registered, blocked| {
+            autostart_step(choice, registered, blocked, false)
+        };
+        // An upgrade removed the entry.
+        assert_eq!(at_startup(Some("true"), false, false), Enable);
+        assert_eq!(at_startup(Some("true"), true, false), Leave);
+        // Turned on before the choice was saved.
+        assert_eq!(at_startup(None, true, false), Remember);
+        // Off is the default and stays off.
+        assert_eq!(at_startup(None, false, false), Leave);
+        assert_eq!(at_startup(Some("false"), false, false), Leave);
+        assert_eq!(at_startup(Some("false"), true, false), Leave);
+        // Disabled in Task Manager.
+        for choice in [None, Some("true"), Some("false")] {
+            for registered in [false, true] {
+                assert_eq!(at_startup(choice, registered, true), Leave);
+            }
+        }
+        // A settings file brought back: its off counts as well as its on.
+        assert_eq!(autostart_step(Some("false"), true, false, true), Disable);
+        assert_eq!(autostart_step(Some("false"), false, false, true), Leave);
+        assert_eq!(autostart_step(Some("true"), false, false, true), Enable);
+        assert_eq!(autostart_step(Some("true"), false, true, true), Leave);
+        assert_eq!(autostart_step(None, false, false, true), Leave);
+    }
+
+    #[test]
+    fn a_task_manager_disable_is_recognized() {
+        assert!(!startup_entry_blocked(&[]));
+        assert!(!startup_entry_blocked(&[2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]));
+        assert!(startup_entry_blocked(&[3, 0, 0, 0, 1, 2, 3, 4, 5, 6, 7, 8]));
+        assert!(startup_entry_blocked(&[3, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]));
+    }
 
     fn names() -> [String; 3] {
         let id = NEXT_TEST.fetch_add(1, Ordering::Relaxed);

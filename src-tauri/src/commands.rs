@@ -25,11 +25,19 @@ pub async fn set_dock_hovered(window: Window, hovered: bool) {
 
 #[tauri::command]
 pub fn set_dock_popup_active(app: AppHandle, window: Window, active: bool) {
-    if window.label() != "dock" {
-        return;
-    }
     let active = active && crate::services::dock_popup_allowed();
     let start_open = active && is_start_menu_open();
+    if window.label() != "dock" {
+        // The shell session below is the main Dock's. A press or a menu on
+        // another display's Dock still closes Start, which could cover it.
+        if start_open && crate::activation::surface(window.label()) == Some("dock") {
+            send_key_tap(windows::Win32::UI::Input::KeyboardAndMouse::VK_ESCAPE);
+            if let Ok(hwnd) = window.hwnd() {
+                re_assert_topmost(hwnd);
+            }
+        }
+        return;
+    }
     let press_ms = DOCK_START_PRESS_MS.swap(0, Ordering::Relaxed);
     let recent_start_press = press_ms > 0 && (0..=1000).contains(&(get_now_ms() - press_ms));
     let keep_visible = active
@@ -347,6 +355,75 @@ async fn hide_native_taskbar(dock: WebviewWindow) {
         tokio::time::sleep(std::time::Duration::from_millis(200)).await;
     }
     crate::diagnostics::record("taskbar_handoff", "native taskbar not hidden; retries ended");
+    // The dock is in place, so leave the rest to the periodic check.
+    want_native_taskbar_hidden();
+}
+
+/// `NATIVE_TASKBAR_HIDDEN` is what Bloom wants, not how the last try went: the
+/// periodic check and the taskbar hook repeat a hide only while it is set.
+/// False when the taskbar is Windows' to show.
+pub(crate) fn want_native_taskbar_hidden() -> bool {
+    let wanted = || {
+        !SHUTTING_DOWN.load(Ordering::Relaxed)
+            && dock_enabled()
+            && !crate::desktop_recovery::takeover_refused()
+    };
+    if !wanted() {
+        return false;
+    }
+    NATIVE_TASKBAR_HIDDEN.store(true, Ordering::Relaxed);
+    // The dock can be turned off between the two; its own clearing may be past.
+    if !dock_enabled() {
+        NATIVE_TASKBAR_HIDDEN.store(false, Ordering::Relaxed);
+        return false;
+    }
+    true
+}
+
+/// Hides the native taskbar again after the system tray showed it, and takes
+/// back the see-through style it was shown with, whether or not that worked.
+fn rehide_native_taskbar() {
+    let mut failed = false;
+    for _ in 0..10 {
+        // Also false once the dock is off or Bloom is closing.
+        failed = want_native_taskbar_hidden() && !set_taskbar_visibility(false, false);
+        if !failed {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(200));
+    }
+    clear_taskbar_transparency();
+    if failed {
+        crate::diagnostics::record(
+            "taskbar_rehide",
+            "native taskbar not hidden after the tray; left to the periodic check",
+        );
+    }
+}
+
+fn clear_taskbar_transparency() {
+    use windows::Win32::UI::WindowsAndMessaging::{
+        FindWindowA, GetWindowLongA, SetLayeredWindowAttributes, SetWindowLongA, GWL_EXSTYLE,
+        LWA_ALPHA, WS_EX_LAYERED, WS_EX_TRANSPARENT,
+    };
+    unsafe {
+        let class = windows::core::PCSTR(c"Shell_TrayWnd".as_ptr() as *const u8);
+        let Ok(hwnd) = FindWindowA(class, windows::core::PCSTR::null()) else {
+            return;
+        };
+        let exstyle = GetWindowLongA(hwnd, GWL_EXSTYLE);
+        let _ = SetLayeredWindowAttributes(
+            hwnd,
+            windows::Win32::Foundation::COLORREF(0),
+            255,
+            LWA_ALPHA,
+        );
+        let _ = SetWindowLongA(
+            hwnd,
+            GWL_EXSTYLE,
+            exstyle & !(WS_EX_LAYERED.0 as i32) & !(WS_EX_TRANSPARENT.0 as i32),
+        );
+    }
 }
 
 fn disable_dock(app: &AppHandle) {
@@ -2464,8 +2541,10 @@ pub fn open_system_tray() {
                     );
                 }
             }
-            let _ = ShowWindow(hwnd, SW_SHOW);
+            // Cleared first: the taskbar hook can run during ShowWindow and
+            // would otherwise hide it again at once.
             crate::state::NATIVE_TASKBAR_HIDDEN.store(false, Ordering::Relaxed);
+            let _ = ShowWindow(hwnd, SW_SHOW);
 
             // Give Windows a moment to realize the taskbar is "there"
             std::thread::sleep(std::time::Duration::from_millis(50));
@@ -2597,46 +2676,11 @@ pub fn open_system_tray() {
                 }
 
                 // Once closed, hide the taskbar only if the dock is still enabled.
-                if dock_enabled() {
-                    let hidden = crate::utils::set_taskbar_visibility(false, false);
-                    crate::state::NATIVE_TASKBAR_HIDDEN.store(hidden, Ordering::Relaxed);
-                }
-
-                // Revert transparency
-                let tray_class = PCSTR(c"Shell_TrayWnd".as_ptr() as *const u8);
-                let hwnd = FindWindowA(tray_class, PCSTR::null()).unwrap_or_default();
-                if !hwnd.0.is_null() {
-                    let exstyle = GetWindowLongA(hwnd, GWL_EXSTYLE);
-                    let _ = SetLayeredWindowAttributes(
-                        hwnd,
-                        windows::Win32::Foundation::COLORREF(0),
-                        255,
-                        LWA_ALPHA,
-                    );
-                    let _ = SetWindowLongA(
-                        hwnd,
-                        GWL_EXSTYLE,
-                        exstyle & !(WS_EX_LAYERED.0 as i32) & !(WS_EX_TRANSPARENT.0 as i32),
-                    );
-                }
+                rehide_native_taskbar();
             });
         } else {
             // If already toggled on manually, toggle off
-            let hidden = crate::utils::set_taskbar_visibility(false, false);
-            crate::state::NATIVE_TASKBAR_HIDDEN.store(hidden, Ordering::Relaxed);
-
-            let exstyle = GetWindowLongA(hwnd, GWL_EXSTYLE);
-            let _ = SetLayeredWindowAttributes(
-                hwnd,
-                windows::Win32::Foundation::COLORREF(0),
-                255,
-                LWA_ALPHA,
-            );
-            let _ = SetWindowLongA(
-                hwnd,
-                GWL_EXSTYLE,
-                exstyle & !(WS_EX_LAYERED.0 as i32) & !(WS_EX_TRANSPARENT.0 as i32),
-            );
+            rehide_native_taskbar();
         }
     });
 }
@@ -3813,6 +3857,7 @@ pub async fn import_settings_from_file(
     }
     let content = read_settings_import(file)?;
     apply_imported_settings(&app, &content)?;
+    crate::runtime_identity::follow_autostart_choice(&app, true);
     Ok(Some(path.to_string_lossy().into_owned()))
 }
 
