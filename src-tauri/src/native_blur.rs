@@ -1,6 +1,6 @@
-//! Windows' own blur (Acrylic) behind the Settings window. Windows paints it over
-//! the complete window, up to corners of 8px, so only a window that is one full
-//! panel may have it: on the oversized transparent Notch, Dock and Overlay
+//! Windows' own blur (Acrylic) behind Settings and the Launcher, whose window
+//! also holds Clipboard. Windows paints it over the complete window, up to
+//! corners of 8px, so only a window that is one full panel may have it: on the oversized transparent Notch, Dock and Overlay
 //! windows it earlier showed as grey rectangles.
 use windows::core::w;
 use windows::Win32::Foundation::{ERROR_SUCCESS, HWND};
@@ -13,12 +13,12 @@ use windows::Win32::System::Registry::{RegGetValueW, HKEY_CURRENT_USER, RRF_RT_R
 
 /// Returns whether the blur is on. Without it the panel keeps its own look.
 #[tauri::command]
-pub fn settings_blur(window: tauri::WebviewWindow, dark: bool) -> bool {
+pub fn native_blur(window: tauri::WebviewWindow, dark: bool) -> bool {
     eligible(window.label()) && window.hwnd().is_ok_and(|hwnd| apply(hwnd, dark))
 }
 
 fn eligible(label: &str) -> bool {
-    label == "settings"
+    matches!(label, "settings" | "launcher")
 }
 
 unsafe fn set<T>(hwnd: HWND, attribute: DWMWINDOWATTRIBUTE, value: T) -> bool {
@@ -59,13 +59,13 @@ mod tests {
     use super::*;
 
     #[test]
-    fn only_settings_gets_the_native_blur() {
+    fn only_full_panel_windows_get_the_native_blur() {
         assert!(eligible("settings"));
+        assert!(eligible("launcher"));
         for label in [
             "main",
             "dock",
             "overlay",
-            "launcher",
             "clipboard",
             "main-secondary",
             "dock-secondary",

@@ -36,10 +36,10 @@ mod launcher_usage;
 mod launcher_window;
 mod media;
 mod multi_monitor;
+mod native_blur;
 mod native_frame;
 mod runtime_identity;
 mod services;
-mod settings_blur;
 mod settings_window;
 mod shelf;
 mod shelf_actions;
@@ -212,7 +212,7 @@ fn main() {
                     select_keyboard_layout,
                     multi_monitor::get_display_count,
                     open_settings_window,
-                    settings_blur::settings_blur,
+                    native_blur::native_blur,
                     open_setting,
                     take_settings_target,
                     windows_units,

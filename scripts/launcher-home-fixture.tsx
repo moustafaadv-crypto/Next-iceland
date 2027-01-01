@@ -111,6 +111,7 @@ mockIPC(
 			if (Object.keys(a ?? {}).length) throw Error("Unexpected Frost arguments");
 			return false;
 		}
+		if (cmd === "native_blur") return new URLSearchParams(location.search).get("blur") === "1";
 		if (cmd === "load_settings") return Object.fromEntries(values);
 		if (cmd === "get_system_accent_color") return "#007aff";
 		if (cmd === "launcher_shell_rows") {

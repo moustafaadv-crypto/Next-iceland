@@ -23,6 +23,7 @@ import {
 import { BloomIconButton, BloomSearchField, NotchButton } from "../design-system/controls";
 import { isComposing } from "../keyboardInput";
 import { initTheme } from "../theme";
+import { useNativeBlur } from "../design-system/nativeBlur";
 import {
 	findSettings,
 	pageLabel,
@@ -69,23 +70,7 @@ export function SettingsWindow() {
 	const scale = Number(store.value("bloom-scale")) || 1;
 
 	useEffect(() => initTheme(), []);
-	// Windows blurs what is behind the window, and tints it dark or light.
-	useEffect(() => {
-		const root = document.documentElement;
-		let last: boolean | undefined;
-		const sync = () => {
-			const dark = !root.classList.contains("light-mode");
-			if (dark === last) return;
-			last = dark;
-			invoke<boolean>("settings_blur", { dark })
-				.then((on) => root.classList.toggle("native-blur", on === true))
-				.catch(() => {});
-		};
-		sync();
-		const themes = new MutationObserver(sync);
-		themes.observe(root, { attributes: true, attributeFilter: ["class"] });
-		return () => themes.disconnect();
-	}, []);
+	useNativeBlur();
 	useEffect(() => {
 		if (!loaded) return;
 		document.documentElement.dataset.settingsReady = "true";

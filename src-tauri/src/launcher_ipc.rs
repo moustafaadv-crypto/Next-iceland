@@ -27,6 +27,7 @@ pub fn allowed(label: &str, command: &str) -> bool {
                 | "launcher_launch_selected"
                 | "load_settings"
                 | "get_system_accent_color"
+                | "native_blur"
         )
 }
 pub fn handle<R: tauri::Runtime>(
@@ -83,6 +84,7 @@ mod tests {
             "launcher_shell_dismiss",
             "load_settings",
             "get_system_accent_color",
+            "native_blur",
         ] {
             assert!(allowed("launcher", command));
         }

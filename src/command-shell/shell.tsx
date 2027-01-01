@@ -18,6 +18,7 @@ import {
 	BloomNotice
 } from "../design-system/controls";
 import { initTheme } from "../theme";
+import { useNativeBlur } from "../design-system/nativeBlur";
 import { canSwitchSurface } from "../clipboard-shell/keyboard";
 import { currentGeneration } from "../launcher-shell/session";
 import { ChromeContext, type Binding, type View } from "./chrome";
@@ -36,6 +37,8 @@ export function CommandShell() {
 		apps: [0, 0],
 		clipboard: [0, 0]
 	});
+	// Before the effect below asks for the window to be shown.
+	useNativeBlur();
 	const activate = useCallback((next: View) => {
 		if (next !== "apps" && next !== "clipboard") return;
 		const field = input.current;
