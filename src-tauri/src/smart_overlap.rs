@@ -117,6 +117,54 @@ pub fn send(app: &AppHandle) {
     let _ = app.emit("smart-overlap", answers);
 }
 
+/// Displays filled by a standard maximized window: the strip beside a Fixed Dock
+/// is empty there, so that Dock may take the full width. As with hiding, focus
+/// plays no part. A full-screen app in front covers the strip itself.
+pub fn maximized_displays() -> Vec<usize> {
+    maximized_on(
+        &crate::multi_monitor::known_bounds(),
+        crate::services::each_app_window_state,
+    )
+}
+
+fn maximized_on(
+    displays: &[(i32, i32, i32, i32)],
+    windows: impl FnOnce(&mut dyn FnMut(&RECT, bool, bool) -> bool),
+) -> Vec<usize> {
+    let mut answers: Vec<Option<bool>> = vec![None; displays.len()];
+    if !answers.is_empty() {
+        // Front to back; returns false once every display has its answer.
+        windows(&mut |window, maximized, caption| {
+            let x = window.left + (window.right - window.left) / 2;
+            let y = window.top + (window.bottom - window.top) / 2;
+            let Some(index) = displays.iter().position(|&(left, top, width, height)| {
+                x >= left && x < left + width && y >= top && y < top + height
+            }) else {
+                return true;
+            };
+            let (left, top, width, height) = displays[index];
+            let covers = window.left <= left
+                && window.top <= top
+                && window.right >= left + width
+                && window.bottom >= top + height;
+            if answers[index].is_none() {
+                if covers && !(maximized && caption) {
+                    answers[index] = Some(false);
+                } else if maximized {
+                    answers[index] = Some(true);
+                }
+            }
+            answers.iter().any(Option::is_none)
+        });
+    }
+    answers
+        .iter()
+        .enumerate()
+        .filter(|(_, answer)| **answer == Some(true))
+        .map(|(index, _)| index + 1)
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -167,6 +215,40 @@ mod tests {
             right,
             bottom,
         }
+    }
+
+    fn maximized(windows: &[(RECT, bool, bool)]) -> Vec<usize> {
+        maximized_on(&[ABOVE, BELOW, THIRD], |visit| {
+            for (window, zoomed, caption) in windows {
+                if !visit(window, *zoomed, *caption) {
+                    break;
+                }
+            }
+        })
+    }
+
+    #[test]
+    fn each_dock_follows_the_maximized_window_on_its_own_display() {
+        let above = (rect(0, 0, 1920, 1024), true, true);
+        let below = (rect(0, 1080, 1920, 2104), true, true);
+        assert!(maximized(&[]).is_empty());
+        assert_eq!(maximized(&[above]), [1]);
+        assert_eq!(maximized(&[below]), [2]);
+        assert_eq!(maximized(&[below, above]), [1, 2]);
+        // A small window in front, on either display, changes nothing.
+        let small = (rect(500, 1300, 900, 1700), false, true);
+        assert_eq!(maximized(&[small, below, above]), [1, 2]);
+    }
+
+    #[test]
+    fn a_full_screen_app_in_front_keeps_the_dock_narrow() {
+        let behind = (rect(0, 1080, 1920, 2104), true, true);
+        let video = (rect(0, 1080, 1920, 2160), false, false);
+        let borderless = (rect(0, 1080, 1920, 2160), true, false);
+        assert!(maximized(&[video, behind]).is_empty());
+        assert!(maximized(&[borderless, behind]).is_empty());
+        // Maximized with a title bar, where nothing reserves the edge.
+        assert_eq!(maximized(&[(rect(0, 1080, 1920, 2160), true, true)]), [2]);
     }
 
     #[test]

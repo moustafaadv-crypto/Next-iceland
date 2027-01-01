@@ -2,7 +2,9 @@ use std::collections::HashMap;
 use std::path::Path;
 use std::sync::mpsc::{channel, sync_channel, Sender, SyncSender};
 use std::sync::{
-    atomic::{AtomicBool, AtomicI32, AtomicI64, AtomicIsize, AtomicU32, AtomicU8, Ordering},
+    atomic::{
+        AtomicBool, AtomicI32, AtomicI64, AtomicIsize, AtomicU32, AtomicU8, AtomicUsize, Ordering,
+    },
     Mutex, OnceLock,
 };
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
@@ -478,6 +480,11 @@ unsafe extern "system" fn focus_event_proc(
     }
     // Foreground moved — e.g. Snipping Tool opened/closed or got minimised.
     CAPTURE_RECHECK.store(true, Ordering::Relaxed);
+    // Start opens and closes with the foreground too. Looked up off this
+    // callback; the monitoring worker repeats it in case an event is missed.
+    if let Some(app) = WINDOW_CHANGE_APP_HANDLE.get().cloned() {
+        tauri::async_runtime::spawn(async move { update_start_display(&app) });
+    }
     use windows::Win32::UI::WindowsAndMessaging::{
         GetWindowLongW, IsWindow, GWL_EXSTYLE, WS_EX_TOOLWINDOW,
     };
@@ -1207,6 +1214,8 @@ pub fn setup_system_worker(app_handle: AppHandle) -> Sender<SystemCommand> {
         };
         let mut last_visible = true;
         let mut last_overlap_send = Instant::now() - Duration::from_secs(3);
+        let mut last_maximized_displays: Option<Vec<usize>> = None;
+        let mut last_maximized_send = Instant::now();
         let mut last_dock_maximized: Option<bool> = None;
         let mut last_secondary_emit = Instant::now() - Duration::from_secs(3);
         let mut last_fg_maximized = false;
@@ -1325,7 +1334,6 @@ pub fn setup_system_worker(app_handle: AppHandle) -> Sender<SystemCommand> {
                 if !found_window {
                     hwnd = HWND(std::ptr::null_mut());
                 }
-                let mut should_maximized = false;
                 let mut current_is_fs = false;
                 let mut foreground_on_other_display = false;
 
@@ -1463,14 +1471,6 @@ pub fn setup_system_worker(app_handle: AppHandle) -> Sender<SystemCommand> {
                                     if current_is_fs {
                                         primary_fullscreen_hwnd = hwnd;
                                     }
-
-                                    if is_primary && (current_is_fs || is_maximized) {
-                                        // Standard maximized windows leave the dock's
-                                        // reserved strip empty on both sides, so the dock
-                                        // can stretch to a full taskbar. True fullscreen
-                                        // windows cover the screen and should not.
-                                        should_maximized = is_maximized && !current_is_fs;
-                                    }
                                 }
                             }
                         } else {
@@ -1489,6 +1489,8 @@ pub fn setup_system_worker(app_handle: AppHandle) -> Sender<SystemCommand> {
                         || !IsWindow(Some(owner)).as_bool()
                         || !IsWindowVisible(owner).as_bool()
                         || !crate::utils::is_window_fullscreen(owner)
+                        // Moved to another display, still in full screen.
+                        || window_display(owner).is_some_and(|index| index != 1)
                     {
                         primary_fullscreen_hwnd = HWND(std::ptr::null_mut());
                     } else if foreground_on_other_display {
@@ -1503,6 +1505,8 @@ pub fn setup_system_worker(app_handle: AppHandle) -> Sender<SystemCommand> {
                         && IsWindow(Some(owner)).as_bool()
                         && IsWindowVisible(owner).as_bool()
                         && crate::utils::is_window_fullscreen(owner)
+                        // Moved to another display, still in full screen.
+                        && window_display(owner).is_none_or(|current| current == *index)
                 });
                 let current_secondary_fs = secondary_fullscreen_windows.contains_key(&2);
                 for index in 3..=display_count {
@@ -1520,8 +1524,10 @@ pub fn setup_system_worker(app_handle: AppHandle) -> Sender<SystemCommand> {
                 }
 
                 crate::smart_overlap::scan(&handle_visibility);
+                update_start_display(&handle_visibility);
                 if last_overlap_send.elapsed() >= Duration::from_secs(3) {
                     crate::smart_overlap::send(&handle_visibility);
+                    send_start_display(&handle_visibility);
                     last_overlap_send = Instant::now();
                 }
                 CURRENT_FOREGROUND_FULLSCREEN.store(current_is_fs, Ordering::Relaxed);
@@ -1535,15 +1541,24 @@ pub fn setup_system_worker(app_handle: AppHandle) -> Sender<SystemCommand> {
                     last_secondary_emit = Instant::now();
                 }
 
-                // Adaptive dock signal: a standard maximized foreground window.
-                // This is not guarded by dock visibility, so
+                // Adaptive dock signal: the displays a standard maximized window
+                // fills. This is not guarded by dock visibility, so
                 // init_dock can emit the current value when the dock is enabled.
+                let maximized = crate::smart_overlap::maximized_displays();
+                let should_maximized = maximized.contains(&1);
                 CURRENT_FOREGROUND_MAXIMIZED.store(should_maximized, Ordering::Relaxed);
                 if Some(should_maximized) != last_dock_maximized
-                    || last_emit.elapsed() >= Duration::from_secs(3)
+                    || last_maximized_send.elapsed() >= Duration::from_secs(3)
                 {
                     let _ = handle_visibility.emit("dock-maximized", should_maximized);
                     last_dock_maximized = Some(should_maximized);
+                }
+                if last_maximized_displays.as_ref() != Some(&maximized)
+                    || last_maximized_send.elapsed() >= Duration::from_secs(3)
+                {
+                    let _ = handle_visibility.emit("dock-maximized-displays", &maximized);
+                    last_maximized_displays = Some(maximized);
+                    last_maximized_send = Instant::now();
                 }
 
                 // Update full-screen visibility (hides TopBar/Corners)
@@ -1602,12 +1617,20 @@ pub fn setup_system_worker(app_handle: AppHandle) -> Sender<SystemCommand> {
 /// Bloom's own windows, the shell, tool windows and click-through layers are
 /// not app windows.
 pub fn each_app_window(visit: &mut dyn FnMut(&windows::Win32::Foundation::RECT) -> bool) {
+    each_app_window_state(&mut |rect, _, _| visit(rect));
+}
+
+/// The same, with whether the window is maximized and whether it has a title bar.
+pub fn each_app_window_state(
+    visit: &mut dyn FnMut(&windows::Win32::Foundation::RECT, bool, bool) -> bool,
+) {
     use windows::Win32::Foundation::RECT;
     use windows::Win32::Graphics::Gdi::{
         GetMonitorInfoW, MonitorFromWindow, MONITORINFO, MONITOR_DEFAULTTONEAREST,
     };
     use windows::Win32::UI::WindowsAndMessaging::{
-        GetTopWindow, GetWindow, GetWindowRect, IsIconic, IsZoomed, GW_HWNDNEXT, WS_EX_TRANSPARENT,
+        GetTopWindow, GetWindow, GetWindowRect, IsIconic, IsZoomed, GWL_STYLE, GW_HWNDNEXT,
+        WS_CAPTION, WS_EX_TRANSPARENT,
     };
 
     unsafe {
@@ -1669,7 +1692,9 @@ pub fn each_app_window(visit: &mut dyn FnMut(&windows::Win32::Foundation::RECT) 
             }
             // Some maximized windows report a frame a few pixels larger than
             // their display, which would reach into the one beside it.
-            if IsZoomed(hwnd).as_bool() {
+            let style = GetWindowLongW(hwnd, GWL_STYLE) as u32;
+            let maximized = IsZoomed(hwnd).as_bool();
+            if maximized {
                 let mut info = MONITORINFO {
                     cbSize: std::mem::size_of::<MONITORINFO>() as u32,
                     ..Default::default()
@@ -1682,7 +1707,7 @@ pub fn each_app_window(visit: &mut dyn FnMut(&windows::Win32::Foundation::RECT) 
                     rect.bottom = rect.bottom.min(info.rcMonitor.bottom);
                 }
             }
-            if !visit(&rect) {
+            if !visit(&rect, maximized, style & WS_CAPTION.0 == WS_CAPTION.0) {
                 return;
             }
         }
@@ -2061,6 +2086,89 @@ fn is_start_menu_process(process_id: u32) -> bool {
     }
 }
 
+/// The display Start is open on, 0 while it is closed.
+static START_DISPLAY: AtomicUsize = AtomicUsize::new(0);
+
+/// The display a window is on, from the displays already known.
+fn window_display(hwnd: HWND) -> Option<usize> {
+    use windows::Win32::Graphics::Gdi::{
+        GetMonitorInfoW, MonitorFromWindow, MONITORINFO, MONITOR_DEFAULTTONEAREST,
+    };
+    let mut info = MONITORINFO {
+        cbSize: std::mem::size_of::<MONITORINFO>() as u32,
+        ..Default::default()
+    };
+    let known = unsafe {
+        let monitor = MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST);
+        GetMonitorInfoW(monitor, &mut info).as_bool()
+    };
+    let screen = info.rcMonitor;
+    known
+        .then(|| {
+            crate::multi_monitor::known_display_index_at(
+                screen.left + (screen.right - screen.left) / 2,
+                screen.top + (screen.bottom - screen.top) / 2,
+            )
+        })
+        .flatten()
+}
+
+/// The display whose Start or Search panel has the foreground, 0 for none.
+/// A closed panel can keep the foreground for a while, but cloaked or hidden.
+fn open_start_display() -> usize {
+    use windows::Win32::UI::WindowsAndMessaging::GetForegroundWindow;
+    unsafe {
+        let hwnd = GetForegroundWindow();
+        if hwnd.is_invalid() || !IsWindowVisible(hwnd).as_bool() {
+            return 0;
+        }
+        let mut process_id = 0u32;
+        GetWindowThreadProcessId(hwnd, Some(&mut process_id));
+        if !is_start_menu_process(process_id) {
+            return 0;
+        }
+        let mut cloaked = 0u32;
+        let is_cloaked = DwmGetWindowAttribute(
+            hwnd,
+            windows::Win32::Graphics::Dwm::DWMWA_CLOAKED,
+            &mut cloaked as *mut _ as *mut _,
+            std::mem::size_of::<u32>() as u32,
+        )
+        .is_ok()
+            && cloaked != 0;
+        if is_cloaked {
+            return 0;
+        }
+        window_display(hwnd).unwrap_or(0)
+    }
+}
+
+/// Tells the Docks which display has Start open, so that one stays out.
+fn update_start_display(app: &AppHandle) {
+    if SHUTTING_DOWN.load(Ordering::Relaxed) {
+        return;
+    }
+    let display = open_start_display();
+    if START_DISPLAY.swap(display, Ordering::Relaxed) == display {
+        return;
+    }
+    if display > 0 && !capture_ui_active() {
+        if let Some(hwnd) = app
+            .get_webview_window(&crate::multi_monitor::dock_label(display))
+            .and_then(|window| window.hwnd().ok())
+        {
+            re_assert_topmost(hwnd);
+        }
+    }
+    send_start_display(app);
+}
+
+/// Repeated now and then, for a Dock that was not listening yet and for two
+/// changes whose events crossed.
+fn send_start_display(app: &AppHandle) {
+    let _ = app.emit("start-menu-display", START_DISPLAY.load(Ordering::Relaxed));
+}
+
 fn is_start_menu_process_path(path: &str) -> bool {
     let name = Path::new(path).file_name().and_then(|name| name.to_str());
     name.is_some_and(|name| {
@@ -2095,7 +2203,6 @@ static MH_TOP_EDGE_ARMED: AtomicBool = AtomicBool::new(false);
 /// pass-through along the bottom strip never arms it. The delay is user-tunable
 /// via `bloom-dock-edge-delay` (ms); `0` restores the old instant behavior.
 const BOTTOM_EDGE_BAND_PX: f64 = 16.0;
-const BOTTOM_EDGE_RELEASE_PX: f64 = 24.0;
 const BOTTOM_EDGE_EXIT_GRACE_MS: i64 = 90;
 const BOTTOM_EDGE_DWELL_MS: i64 = 150;
 /// The mouse hook only fires on WM_MOUSEMOVE, so a pending dwell is completed
@@ -2459,9 +2566,24 @@ fn top_edge_dwell_ms(app_handle: &AppHandle) -> i64 {
         .clamp(0, 2000)
 }
 
+/// The primary display as the pointer path last saw it.
+fn primary_bounds() -> crate::multi_monitor::MonitorBounds {
+    let (x, y) = MH_CACHED_MON_POS
+        .lock()
+        .ok()
+        .and_then(|g| *g)
+        .unwrap_or((0, 0));
+    let (width, height) = MH_CACHED_MON_SIZE
+        .lock()
+        .ok()
+        .and_then(|g| *g)
+        .unwrap_or((1920, 1080));
+    (x, y, width as i32, height as i32)
+}
+
 /// True when the cursor sits inside the top-edge hot band on the primary
 /// monitor. Shared by the dwell gate and top-edge hit-testing continuity.
-fn in_top_edge_band(cursor: windows::Win32::Foundation::POINT, scale: f64) -> bool {
+fn in_top_edge_band(cursor: windows::Win32::Foundation::POINT, scale: f64, band: f64) -> bool {
     let (mon_x, mon_y) = MH_CACHED_MON_POS
         .lock()
         .ok()
@@ -2475,7 +2597,7 @@ fn in_top_edge_band(cursor: windows::Win32::Foundation::POINT, scale: f64) -> bo
         .unwrap_or(1920);
 
     cursor.y >= mon_y
-        && cursor.y <= (mon_y + (TOP_EDGE_BAND_PX * scale) as i32)
+        && cursor.y <= (mon_y + (band * scale) as i32)
         && cursor.x >= mon_x
         && cursor.x <= (mon_x + mon_w)
 }
@@ -2493,10 +2615,15 @@ fn top_edge_armed_for(
     cursor: windows::Win32::Foundation::POINT,
     now: i64,
     scale: f64,
+    fullscreen: bool,
 ) -> bool {
-    if !in_top_edge_band(cursor, scale)
-        || !crate::activation::contains(app_handle, "main", cursor.x, cursor.y)
-    {
+    let shared = crate::multi_monitor::edge_is_shared(primary_bounds(), cursor.x, true);
+    let rule =
+        crate::multi_monitor::notch_edge_rule(fullscreen, shared, top_edge_dwell_ms(app_handle));
+    let in_band = in_top_edge_band(cursor, scale, rule.band)
+        && crate::activation::contains(app_handle, "main", cursor.x, cursor.y);
+    let dwell_ms = crate::multi_monitor::edge_delay("main", 1, &rule, in_band, cursor, scale, now);
+    if !in_band {
         MH_TOP_EDGE_ENTER_MS.store(0, Ordering::Relaxed);
         MH_TOP_EDGE_ARMED.store(false, Ordering::Relaxed);
         return false;
@@ -2504,7 +2631,6 @@ fn top_edge_armed_for(
     if MH_TOP_EDGE_ARMED.load(Ordering::Relaxed) {
         return true;
     }
-    let dwell_ms = top_edge_dwell_ms(app_handle);
     if dwell_ms <= 0 {
         MH_TOP_EDGE_ARMED.store(true, Ordering::Relaxed);
         return true;
@@ -2573,7 +2699,7 @@ fn update_main_interaction(
         MH_TOP_EDGE_ARMED.store(false, Ordering::Relaxed);
         false
     } else {
-        top_edge_armed_for(app_handle, cursor, now, scale)
+        top_edge_armed_for(app_handle, cursor, now, scale, fg_fs)
     };
 
     let mut is_notch_hovered = false;
@@ -2626,7 +2752,7 @@ fn update_main_interaction(
                 // the notch being on screen (or a live hover) so a hidden
                 // notch still can't swallow pass-by clicks.
                 let edge_pad = (60.0 * scale) as i32;
-                let in_top_span = in_top_edge_band(cursor, scale)
+                let in_top_span = in_top_edge_band(cursor, scale, TOP_EDGE_BAND_PX)
                     && cursor.x >= rx - edge_pad
                     && cursor.x <= rx + rw + edge_pad;
 
@@ -2716,9 +2842,11 @@ fn dock_edge_dwell_ms(app_handle: &AppHandle) -> i64 {
 /// A changed natural layout cancels pending intent, not active UI retention.
 pub fn reset_activation_dwell(label: &str) {
     if label == "main" {
+        crate::multi_monitor::forget_rest("main", 1);
         MH_TOP_EDGE_ENTER_MS.store(0, Ordering::Relaxed);
         MH_TOP_EDGE_ARMED.store(false, Ordering::Relaxed);
     } else if label == "dock" {
+        crate::multi_monitor::forget_rest("dock", 1);
         MH_DOCK_EDGE_ENTER_MS.store(0, Ordering::Relaxed);
         MH_DOCK_EDGE_LAST_CONTACT_MS.store(0, Ordering::Relaxed);
         MH_DOCK_EDGE_ARMED.store(false, Ordering::Relaxed);
@@ -2741,28 +2869,23 @@ fn dock_edge_armed_for(
     now: i64,
     scale: f64,
 ) -> bool {
-    let (mon_x, mon_y) = MH_CACHED_MON_POS
-        .lock()
-        .ok()
-        .and_then(|g| *g)
-        .unwrap_or((0, 0));
-    let (mon_w, mon_h) = MH_CACHED_MON_SIZE
-        .lock()
-        .ok()
-        .and_then(|g| *g)
-        .map(|s| (s.0 as i32, s.1 as i32))
-        .unwrap_or((1920, 1080));
+    let bounds = primary_bounds();
+    let (mon_x, mon_y, mon_w, mon_h) = bounds;
+    let shared = crate::multi_monitor::edge_is_shared(bounds, cursor.x, false);
+    let rule = crate::multi_monitor::dock_edge_rule(shared, dock_edge_dwell_ms(app_handle));
 
     let in_span = crate::activation::contains(app_handle, "dock", cursor.x, cursor.y);
     let in_band = in_span
-        && cursor.y >= (mon_y + mon_h - (BOTTOM_EDGE_BAND_PX * scale) as i32)
+        && cursor.y >= (mon_y + mon_h - (rule.band * scale) as i32)
         && cursor.y < mon_y + mon_h
         && cursor.x >= mon_x
         && cursor.x < mon_x + mon_w;
 
+    let dwell_ms = crate::multi_monitor::edge_delay("dock", 1, &rule, in_band, cursor, scale, now);
+
     if !in_band {
         let in_release = in_span
-            && cursor.y >= (mon_y + mon_h - (BOTTOM_EDGE_RELEASE_PX * scale) as i32)
+            && cursor.y >= (mon_y + mon_h - (rule.release * scale) as i32)
             && cursor.y < mon_y + mon_h
             && cursor.x >= mon_x
             && cursor.x < mon_x + mon_w;
@@ -2782,7 +2905,6 @@ fn dock_edge_armed_for(
     if MH_DOCK_EDGE_ARMED.load(Ordering::Relaxed) {
         return true;
     }
-    let dwell_ms = dock_edge_dwell_ms(app_handle);
     if dwell_ms <= 0 {
         MH_DOCK_EDGE_ARMED.store(true, Ordering::Relaxed);
         return true;
@@ -4051,8 +4173,12 @@ fn register_dock_appbar_inner(window: tauri::WebviewWindow, attempt: i32) {
             {
                 return;
             }
-            if window.is_visible().unwrap_or(false) && set_taskbar_visibility(false, false) {
-                NATIVE_TASKBAR_HIDDEN.store(true, Ordering::Relaxed);
+            // One failed try must not leave the taskbar beside a Fixed Dock: the
+            // periodic check repeats it while it is wanted.
+            if window.is_visible().unwrap_or(false)
+                && crate::commands::want_native_taskbar_hidden()
+            {
+                set_taskbar_visibility(false, false);
             }
         }
     } else {
@@ -4560,6 +4686,26 @@ unsafe fn pump_thread_messages() {
     }
 }
 
+static DISPLAY_CHANGES: AtomicUsize = AtomicUsize::new(0);
+
+/// Unplugging, docking or waking sends several changes in a row. Only the last
+/// one acts, so the windows are placed for the displays that are really there;
+/// dropping the later ones left them where the first change put them.
+fn reposition_after_display_change(delay_ms: u64) {
+    let change = DISPLAY_CHANGES.fetch_add(1, Ordering::Relaxed) + 1;
+    if let Some(app_handle) = DISPLAY_MONITOR_HANDLE.get() {
+        let ah = app_handle.clone();
+        tauri::async_runtime::spawn(async move {
+            tokio::time::sleep(Duration::from_millis(delay_ms)).await;
+            if DISPLAY_CHANGES.load(Ordering::Relaxed) == change
+                && !SHUTTING_DOWN.load(Ordering::Relaxed)
+            {
+                reposition_all_windows(&ah);
+            }
+        });
+    }
+}
+
 unsafe extern "system" fn display_monitor_proc(
     hwnd: HWND,
     msg: u32,
@@ -4600,37 +4746,15 @@ unsafe extern "system" fn display_monitor_proc(
 
     match msg {
         WM_DISPLAYCHANGE => {
-            let now = get_now_ms();
-            let last = LAST_DISPLAY_CHANGE_MS.load(Ordering::Relaxed);
-            if now - last > 500 {
-                LAST_DISPLAY_CHANGE_MS.store(now, Ordering::Relaxed);
-                if let Some(app_handle) = DISPLAY_MONITOR_HANDLE.get() {
-                    let ah = app_handle.clone();
-                    tauri::async_runtime::spawn(async move {
-                        tokio::time::sleep(std::time::Duration::from_millis(200)).await;
-                        reposition_all_windows(&ah);
-                    });
-                }
-            }
+            reposition_after_display_change(200);
             LRESULT(0)
         }
         WM_POWERBROADCAST => {
             let pw = wparam.0 as u32;
             if pw == PBT_APMPOWERSTATUSCHANGE || pw == PBT_APMRESUMESUSPEND {
-                let now = get_now_ms();
-                let last = LAST_DISPLAY_CHANGE_MS.load(Ordering::Relaxed);
-                if now - last > 1000 {
-                    LAST_DISPLAY_CHANGE_MS.store(now, Ordering::Relaxed);
-                    if let Some(app_handle) = DISPLAY_MONITOR_HANDLE.get() {
-                        let ah = app_handle.clone();
-                        tauri::async_runtime::spawn(async move {
-                            // Longer delay for wake from sleep to allow display to fully initialize
-                            let delay = if pw == PBT_APMRESUMESUSPEND { 500 } else { 300 };
-                            tokio::time::sleep(std::time::Duration::from_millis(delay)).await;
-                            reposition_all_windows(&ah);
-                        });
-                    }
-                }
+                // Longer delay for wake from sleep to allow display to fully initialize
+                let delay = if pw == PBT_APMRESUMESUSPEND { 500 } else { 300 };
+                reposition_after_display_change(delay);
             }
             LRESULT(0)
         }

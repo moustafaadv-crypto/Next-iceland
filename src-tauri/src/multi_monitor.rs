@@ -27,6 +27,147 @@ static OTHER_BOUNDS: LazyLock<Mutex<HashMap<usize, (i32, i32, i32, i32)>>> =
     LazyLock::new(|| Mutex::new(HashMap::new()));
 static OTHER_HOVERS: LazyLock<Mutex<HashMap<usize, (bool, bool)>>> =
     LazyLock::new(|| Mutex::new(HashMap::new()));
+/// How one screen edge decides that the pointer means to open something there.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct EdgeRule {
+    pub band: f64,
+    pub release: f64,
+    pub delay: i64,
+    /// Set where the pointer is not stopped by the edge, or is easily there by
+    /// accident: how far it may still drift during the delay. Anything faster is
+    /// passing through.
+    pub drift: Option<f64>,
+}
+const OPEN_EDGE_BAND: f64 = 24.0;
+const OPEN_EDGE_REST_MS: i64 = 300;
+const OPEN_EDGE_DRIFT: f64 = 48.0;
+
+/// The Notch's edge. Over a full-screen app, or with a display above, the
+/// pointer has to slow down or rest in a taller band. Elsewhere the screen stops
+/// it, and the saved delay is enough.
+pub(crate) fn notch_edge_rule(fullscreen: bool, shared: bool, delay: i64) -> EdgeRule {
+    if fullscreen || shared {
+        EdgeRule {
+            band: OPEN_EDGE_BAND,
+            release: OPEN_EDGE_BAND,
+            delay: delay.max(OPEN_EDGE_REST_MS),
+            drift: Some(OPEN_EDGE_DRIFT),
+        }
+    } else {
+        EdgeRule {
+            band: 8.0,
+            release: 8.0,
+            delay,
+            drift: None,
+        }
+    }
+}
+
+/// The Dock's edge: the same rule when another display continues below it.
+pub(crate) fn dock_edge_rule(shared: bool, delay: i64) -> EdgeRule {
+    if shared {
+        EdgeRule {
+            band: OPEN_EDGE_BAND,
+            release: OPEN_EDGE_BAND + 8.0,
+            delay: delay.max(OPEN_EDGE_REST_MS),
+            drift: Some(OPEN_EDGE_DRIFT),
+        }
+    } else {
+        EdgeRule {
+            band: 16.0,
+            release: 24.0,
+            delay,
+            drift: None,
+        }
+    }
+}
+
+/// Where the pointer slowed down inside a band, and since when.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Rest {
+    at: (i32, i32),
+    since: i64,
+}
+impl Rest {
+    /// A pointer that travelled further than `limit` starts again from here.
+    fn follow(previous: Option<Self>, cursor: (i32, i32), limit: f64, now: i64) -> Self {
+        previous
+            .filter(|rest| {
+                let x = f64::from(cursor.0) - f64::from(rest.at.0);
+                let y = f64::from(cursor.1) - f64::from(rest.at.1);
+                x.hypot(y) <= limit
+            })
+            .unwrap_or(Self {
+                at: cursor,
+                since: now,
+            })
+    }
+    /// The delay left for the dwell gate: none once rested, otherwise not yet.
+    fn delay(&self, rule: &EdgeRule, now: i64) -> i64 {
+        if now - self.since >= rule.delay {
+            0
+        } else {
+            i64::MAX
+        }
+    }
+}
+/// By surface and display. Held only to read or write a plain value.
+static EDGE_RESTS: Mutex<Option<HashMap<(&'static str, usize), Rest>>> = Mutex::new(None);
+
+/// What the dwell gate has to wait for at this edge now.
+pub(crate) fn edge_delay(
+    kind: &'static str,
+    index: usize,
+    rule: &EdgeRule,
+    in_band: bool,
+    cursor: windows::Win32::Foundation::POINT,
+    dpi: f64,
+    now: i64,
+) -> i64 {
+    let Some(drift) = rule.drift.filter(|_| in_band) else {
+        forget_rest(kind, index);
+        return rule.delay;
+    };
+    let mut rests = EDGE_RESTS.lock().unwrap_or_else(|e| e.into_inner());
+    let rests = rests.get_or_insert_with(HashMap::new);
+    let rest = Rest::follow(
+        rests.get(&(kind, index)).copied(),
+        (cursor.x, cursor.y),
+        drift * dpi,
+        now,
+    );
+    rests.insert((kind, index), rest);
+    rest.delay(rule, now)
+}
+
+pub(crate) fn forget_rest(kind: &'static str, index: usize) {
+    if let Some(rests) = EDGE_RESTS
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .as_mut()
+    {
+        rests.remove(&(kind, index));
+    }
+}
+
+/// Whether the pointer leaves `display` for another one through its top or
+/// bottom edge at `x`, instead of being stopped there.
+fn continues_past(bounds: &[MonitorBounds], display: MonitorBounds, x: i32, top: bool) -> bool {
+    let y = if top {
+        display.1 - 1
+    } else {
+        display.1.saturating_add(display.3)
+    };
+    display_index_in_bounds(bounds, x, y).is_some()
+}
+
+/// The same for the displays the monitoring worker saw last: the pointer path
+/// must not ask the UI thread for them.
+pub(crate) fn edge_is_shared(display: MonitorBounds, x: i32, top: bool) -> bool {
+    let bounds = MONITOR_BOUNDS.lock().unwrap_or_else(|e| e.into_inner());
+    continues_past(&bounds.1, display, x, top)
+}
+
 struct DockEdgeDwell {
     generation: u64,
     entered_ms: i64,
@@ -66,6 +207,7 @@ static NOTCH_EDGE_DWELLS: LazyLock<Mutex<HashMap<usize, DockEdgeDwell>>> =
     LazyLock::new(|| Mutex::new(HashMap::new()));
 
 pub fn reset_pending_edges() {
+    *EDGE_RESTS.lock().unwrap_or_else(|e| e.into_inner()) = None;
     NOTCH_EDGE_DWELLS
         .lock()
         .unwrap_or_else(|e| e.into_inner())
@@ -91,6 +233,7 @@ pub fn reset_edge_dwell(window_label: &str) {
             } else {
                 &DOCK_EDGE_DWELLS
             };
+            forget_rest(kind, index);
             states
                 .lock()
                 .unwrap_or_else(|e| e.into_inner())
@@ -119,15 +262,20 @@ fn notch_edge_hover(
             .lock()
             .unwrap_or_else(|e| e.into_inner())
             .remove(&index);
+        forget_rest("main", index);
         return false;
     }
     let name = label("main", index);
     let (inside, dpi) = crate::activation::contains_with_dpi(app, &name, cursor.x, cursor.y);
-    let within = inside && cursor.y >= bounds.1 && cursor.y < bounds.1 + (8.0 * dpi).ceil() as i32;
     let delay = crate::utils::get_setting_str(app, "bloom-notch-edge-delay")
         .and_then(|s| s.parse::<i64>().ok())
         .unwrap_or(150)
         .clamp(0, 2000);
+    let shared = edge_is_shared(bounds, cursor.x, true);
+    let rule = notch_edge_rule(display_fullscreen(index), shared, delay);
+    let within =
+        inside && cursor.y >= bounds.1 && cursor.y < bounds.1 + (rule.band * dpi).ceil() as i32;
+    let delay = edge_delay("main", index, &rule, within, cursor, dpi, now);
     NOTCH_EDGE_DWELLS
         .lock()
         .unwrap_or_else(|e| e.into_inner())
@@ -137,12 +285,32 @@ fn notch_edge_hover(
 }
 static OTHER_OVERLAY_HOVERS: LazyLock<Mutex<HashMap<usize, (bool, bool)>>> =
     LazyLock::new(|| Mutex::new(HashMap::new()));
-type MonitorBounds = (i32, i32, i32, i32);
+pub(crate) type MonitorBounds = (i32, i32, i32, i32);
 type CachedMonitorBounds = (Option<Instant>, Vec<MonitorBounds>);
 static MONITOR_BOUNDS: LazyLock<Mutex<CachedMonitorBounds>> =
     LazyLock::new(|| Mutex::new((None, Vec::new())));
 
+/// Full-screen state of displays 3 and up, as last reported to their windows.
+static OTHER_FULLSCREEN: Mutex<Vec<usize>> = Mutex::new(Vec::new());
+
+fn display_fullscreen(index: usize) -> bool {
+    if index == 2 {
+        return SECONDARY_FULLSCREEN.load(Ordering::Relaxed);
+    }
+    OTHER_FULLSCREEN
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .contains(&index)
+}
+
 pub fn set_display_fullscreen(app: &AppHandle, index: usize, active: bool) {
+    {
+        let mut displays = OTHER_FULLSCREEN.lock().unwrap_or_else(|e| e.into_inner());
+        displays.retain(|other| *other != index);
+        if active {
+            displays.push(index);
+        }
+    }
     let _ = app.emit(
         "display-fullscreen-change",
         serde_json::json!({ "screen": index, "active": active }),
@@ -263,6 +431,7 @@ fn dock_edge_hover(
             .lock()
             .unwrap_or_else(|e| e.into_inner())
             .remove(&index);
+        forget_rest("dock", index);
         return false;
     }
     sample_dwell(
@@ -281,14 +450,16 @@ fn dock_edge_hover(
             };
             let within_x = cursor.x >= x && cursor.x < x + width && in_span;
             let distance = y + height - 1 - cursor.y;
-            let band = (16.0 * scale).round() as i32;
-            let release = (24.0 * scale).round() as i32;
-            let in_band = within_x && (0..band).contains(&distance);
-            let in_release = within_x && (0..release).contains(&distance);
             let delay = crate::utils::get_setting_str(app, "bloom-dock-edge-delay")
                 .and_then(|value| value.parse::<i64>().ok())
                 .unwrap_or(150)
                 .clamp(0, 2000);
+            let rule = dock_edge_rule(edge_is_shared(bounds, cursor.x, false), delay);
+            let band = (rule.band * scale).round() as i32;
+            let release = (rule.release * scale).round() as i32;
+            let in_band = within_x && (0..band).contains(&distance);
+            let in_release = within_x && (0..release).contains(&distance);
+            let delay = edge_delay("dock", index, &rule, in_band, cursor, scale, now);
             (in_band, in_release, delay)
         },
     )
@@ -638,6 +809,21 @@ pub fn display_index_at(app: &AppHandle, x: i32, y: i32) -> Option<usize> {
     display_index_in_bounds(&monitor_bounds(app), x, y)
 }
 
+/// Like `display_index_at`, from the displays already known: no UI thread.
+pub(crate) fn known_display_index_at(x: i32, y: i32) -> Option<usize> {
+    let bounds = MONITOR_BOUNDS.lock().unwrap_or_else(|e| e.into_inner());
+    display_index_in_bounds(&bounds.1, x, y)
+}
+
+/// Bounds of the displays already known, in display order.
+pub(crate) fn known_bounds() -> Vec<MonitorBounds> {
+    MONITOR_BOUNDS
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .1
+        .clone()
+}
+
 fn display_index_in_bounds(bounds: &[MonitorBounds], x: i32, y: i32) -> Option<usize> {
     bounds
         .iter()
@@ -659,6 +845,15 @@ fn selected_from_setting(setting: Option<&str>, index: usize) -> bool {
         Some(list) => list
             .split(',')
             .any(|part| part.trim().parse::<usize>().ok() == Some(index)),
+    }
+}
+
+/// The Dock window of a display, the primary one included.
+pub(crate) fn dock_label(index: usize) -> String {
+    if index == 1 {
+        "dock".into()
+    } else {
+        label("dock", index)
     }
 }
 
@@ -899,7 +1094,21 @@ fn sync_serialized(app: &AppHandle) {
     let monitor = all.get(1).cloned();
     if monitor.is_none() {
         set_secondary_fullscreen(app, false);
+        // Nothing updates these without a second display; left set, the first
+        // approach after it is plugged back in would not be reported.
+        for hover in [
+            &SECONDARY_TOP_HOVER,
+            &SECONDARY_BOTTOM_HOVER,
+            &SECONDARY_LEFT_HOVER,
+            &SECONDARY_RIGHT_HOVER,
+        ] {
+            hover.store(false, Ordering::Relaxed);
+        }
     }
+    OTHER_FULLSCREEN
+        .lock()
+        .unwrap_or_else(|error| error.into_inner())
+        .retain(|index| *index <= all.len());
     *SECONDARY_BOUNDS
         .lock()
         .unwrap_or_else(|error| error.into_inner()) = monitor.as_ref().map(|monitor| {
@@ -1157,6 +1366,108 @@ mod tests {
         assert!(!super::dock_edge_pending());
         assert!(super::NOTCH_EDGE_DWELLS.lock().unwrap().is_empty());
         assert!(super::DOCK_EDGE_DWELLS.lock().unwrap().is_empty());
+    }
+
+    /// The owner's desk: display 2 directly below display 1.
+    const STACKED: [(i32, i32, i32, i32); 2] = [(0, 0, 1920, 1080), (0, 1080, 1920, 1080)];
+
+    /// Runs a pointer path, sampled every `step` ms, through the whole gate.
+    fn opens(rule: super::EdgeRule, step: i64, path: &[(i32, i32)], band: (i32, i32)) -> bool {
+        let mut dwell = DockEdgeDwell::default();
+        let mut rest = None;
+        path.iter().enumerate().any(|(sample, &cursor)| {
+            let now = 1_000 + sample as i64 * step;
+            let inside = cursor.1 >= band.0 && cursor.1 < band.1;
+            let delay = match rule.drift.filter(|_| inside) {
+                Some(drift) => {
+                    let next = super::Rest::follow(rest, cursor, drift, now);
+                    rest = Some(next);
+                    next.delay(&rule, now)
+                }
+                None => {
+                    rest = None;
+                    rule.delay
+                }
+            };
+            dwell.update(inside, inside, now, delay)
+        })
+    }
+
+    #[test]
+    fn an_edge_is_shared_only_where_another_display_continues() {
+        let [above, below] = STACKED;
+        assert!(super::continues_past(&STACKED, below, 960, true));
+        assert!(super::continues_past(&STACKED, above, 960, false));
+        assert!(!super::continues_past(&STACKED, above, 960, true));
+        assert!(!super::continues_past(&STACKED, below, 960, false));
+        // A narrower display above covers only part of the edge.
+        let partial = [(0, 0, 1280, 720), (0, 720, 1920, 1080)];
+        assert!(super::continues_past(&partial, partial[1], 1279, true));
+        assert!(!super::continues_past(&partial, partial[1], 1280, true));
+        let side_by_side = [(0, 0, 1920, 1080), (1920, 0, 1920, 1080)];
+        assert!(!super::continues_past(
+            &side_by_side,
+            side_by_side[1],
+            2000,
+            true
+        ));
+        assert!(!super::continues_past(
+            &side_by_side,
+            side_by_side[0],
+            960,
+            false
+        ));
+    }
+
+    #[test]
+    fn an_ordinary_edge_keeps_its_band_and_saved_delay() {
+        for delay in [0, 150, 900] {
+            let notch = super::notch_edge_rule(false, false, delay);
+            assert_eq!((notch.band, notch.delay, notch.drift), (8.0, delay, None));
+            let dock = super::dock_edge_rule(false, delay);
+            assert_eq!((dock.band, dock.release), (16.0, 24.0));
+            assert_eq!((dock.delay, dock.drift), (delay, None));
+        }
+    }
+
+    #[test]
+    fn full_screen_and_shared_edges_wait_for_the_pointer_to_settle() {
+        for rule in [
+            super::notch_edge_rule(true, false, 0),
+            super::notch_edge_rule(false, true, 0),
+            super::dock_edge_rule(true, 0),
+        ] {
+            assert_eq!((rule.band, rule.delay), (24.0, 300));
+            assert!(rule.drift.is_some());
+        }
+        // A longer saved delay is still respected.
+        assert_eq!(super::notch_edge_rule(true, true, 900).delay, 900);
+    }
+
+    #[test]
+    fn crossing_between_displays_opens_neither_surface() {
+        let down: Vec<_> = (0..60).map(|i| (960, 1000 + i * 4)).collect();
+        let up: Vec<_> = down.iter().rev().copied().collect();
+        // Nearly level with the edge, so it stays in the band much longer.
+        let skimming: Vec<_> = (0..120).map(|i| (600 + i * 6, 1080 + i / 6)).collect();
+        for path in [down, up, skimming] {
+            let notch = super::notch_edge_rule(false, true, 150);
+            assert!(!opens(notch, 10, &path, (1080, 1104)));
+            let dock = super::dock_edge_rule(true, 150);
+            assert!(!opens(dock, 10, &path, (1056, 1080)));
+        }
+    }
+
+    #[test]
+    fn slowing_down_or_resting_near_the_edge_opens_it() {
+        let rule = super::notch_edge_rule(true, true, 150);
+        let resting = [(960, 1092); 32];
+        assert!(opens(rule, 10, &resting, (1080, 1104)));
+        assert!(!opens(rule, 10, &resting[..30], (1080, 1104)));
+        // Comes in fast, then slows to a crawl without ever standing still.
+        let mut slowing: Vec<_> = (0..10).map(|i| (500 + i * 40, 1100 - i)).collect();
+        slowing.extend((0..40).map(|i| (900 + i, 1090)));
+        assert!(opens(rule, 10, &slowing, (1080, 1104)));
     }
 
     #[test]

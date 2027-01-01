@@ -27,7 +27,7 @@ import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 import "./Dock.css";
 import { DockSurface, type DockSurfaceHandle } from "./components/DockSurface";
 import { DockWindows } from "./components/DockWindows";
-import { DockMenu, type MenuGroup } from "./components/DockMenu";
+import { DockMenu, type MenuAction, type MenuGroup } from "./components/DockMenu";
 import { initTheme } from "./theme";
 import { settingHandler, settingState, useSettingsSync } from "./hooks/useSettingsSync";
 import { reloadIfMirrorWasStale } from "./hooks/settingsMirror";
@@ -222,6 +222,8 @@ const Dock = memo(function Dock() {
 	const dockDisplayIndex = Number(
 		getCurrentWebviewWindow().label.match(/^dock-display-(\d+)$/)?.[1] || 0
 	);
+	/** The display this Dock is on, counted from 1. */
+	const ownDisplay = !isSecondaryDock ? 1 : dockDisplayIndex || 2;
 	useEffect(() => {
 		return initTheme();
 	}, []);
@@ -274,6 +276,7 @@ const Dock = memo(function Dock() {
 		() => localStorage.getItem("bloom-dock-fullscreen-autohide") !== "false"
 	);
 	const [shellInteraction, setShellInteraction] = useState(false);
+	const [startOpen, setStartOpen] = useState(false);
 	const isVisible = true;
 	const [showAddPopup, setShowAddPopup] = useState(false);
 	const [nativeMenuOpen, setNativeMenuOpen] = useState(false);
@@ -404,6 +407,7 @@ const Dock = memo(function Dock() {
 		? fullscreenAutoHide && isIdle
 		: !startupAnimating &&
 			!revealed &&
+			!startOpen &&
 			((dockMode === "smart" && isOverlapped && isIdle) || (dockMode === "peek" && isIdle));
 
 	// Coming out at the edge and going back unused, again and again, is a mistake
@@ -668,6 +672,14 @@ const Dock = memo(function Dock() {
 		const unlistenMaximized = listen<boolean>("dock-maximized", (event) => {
 			if (!isSecondaryDock) setIsMaximized(event.payload);
 		});
+		const unlistenMaximizedDisplays = listen<number[]>("dock-maximized-displays", (event) => {
+			setIsMaximized(event.payload.includes(ownDisplay));
+		});
+		// 0 while Start is closed. Repeated every few seconds, so a missed close
+		// cannot leave the Dock out.
+		const unlistenStart = listen<number>("start-menu-display", (event) => {
+			setStartOpen(event.payload === ownDisplay);
+		});
 
 		return () => {
 			unlistenOverlap.then((f) => f());
@@ -681,6 +693,8 @@ const Dock = memo(function Dock() {
 			unlistenSecondaryEdge.then((f) => f());
 			unlistenDisplayEdge.then((f) => f());
 			unlistenMaximized.then((f) => f());
+			unlistenMaximizedDisplays.then((f) => f());
+			unlistenStart.then((f) => f());
 		};
 	}, []);
 
@@ -1349,29 +1363,27 @@ const Dock = memo(function Dock() {
 		() => dockItems.find((i) => i.path === "start") as AppInfo,
 		[dockItems]
 	);
-	// Only a deliberate icon hover dismisses Start. Once dismissed, the session
-	// belongs to the whole dock, including the gaps between icons and its popups.
+	// Only a press on an icon or a menu dismisses Start; resting on the Dock
+	// leaves it open. Once dismissed, the session belongs to the whole dock,
+	// including the gaps between icons and its popups.
 	const dockPopupRequested = !!contextMenu || showAddPopup || nativeMenuOpen;
 	// Dismissing Start sends Escape, which would also cancel a file drag.
-	const dockHoverTarget =
-		!fileDragActive && hoveredApp !== null && (!startItem || hoveredApp !== itemKey(startItem))
-			? hoveredApp
-			: null;
+	const dockPressed =
+		!fileDragActive && pressedApp !== null && (!startItem || pressedApp !== itemKey(startItem));
 	const keepShellInteraction =
 		shellInteraction && (isDockHovered || !!previewData || dockPopupRequested);
 	useEffect(() => {
 		const report = (active: boolean) => {
 			void invoke("set_dock_popup_active", { active }).catch(console.error);
 		};
-		if (dockPopupRequested || keepShellInteraction) {
+		if (dockPopupRequested || dockPressed || keepShellInteraction) {
 			report(true);
 			return;
 		}
-		// Cancel short pass-overs; restarting for a different icon requires a
-		// fresh dwell. A brief leave grace bridges the dock-to-popup handoff.
-		const timer = setTimeout(() => report(dockHoverTarget !== null), dockHoverTarget ? 350 : 250);
+		// A brief leave grace bridges the dock-to-popup handoff.
+		const timer = setTimeout(() => report(false), 250);
 		return () => clearTimeout(timer);
-	}, [dockPopupRequested, dockHoverTarget, keepShellInteraction]);
+	}, [dockPopupRequested, dockPressed, keepShellInteraction]);
 	useEffect(() => {
 		let disposed = false;
 		const unlisten = listen<boolean>("dock-shell-interaction", ({ payload }) => {
@@ -2096,6 +2108,11 @@ const Dock = memo(function Dock() {
 			icon,
 			run: run(() => invoke("open_system_action", { action }).catch(showActionError))
 		});
+		const settings = (id: string): MenuAction => ({
+			label: "Open Settings",
+			icon: Settings2,
+			run: run(() => invoke("open_setting", { id }))
+		});
 		if (extra)
 			return [
 				[
@@ -2120,27 +2137,21 @@ const Dock = memo(function Dock() {
 						run: () =>
 							extra.kind === "drive" ? hideDriveFromDock(extra) : removeExtraFromDock(extra)
 					}
-				]
+				],
+				[settings("folders")]
 			];
 		if (taskView)
 			return [
 				[{ label: "Open Task View", icon: Eye, run: run(openTaskView) }],
-				[{ label: "Hide Task View", icon: EyeOff, run: hideTaskView }]
+				[{ label: "Hide Task View", icon: EyeOff, run: hideTaskView }],
+				[settings("task-view")]
 			];
 		const options = {
 			label: "Bloom Options",
 			icon: Settings2,
 			items: [
 				[
-					{
-						label: "Open Settings",
-						icon: Settings2,
-						run: run(() =>
-							invoke("open_setting", {
-								id: extra ? "folders" : taskView ? "task-view" : "dock-show"
-							})
-						)
-					},
+					settings("dock-show"),
 					{ label: "Restart Bloom", icon: RotateCw, run: () => void invoke("restart_bloom") },
 					{ label: "Clear Icon Cache", icon: ImageIcon, run: run(handleClearIconCache) }
 				],
@@ -2210,7 +2221,7 @@ const Dock = memo(function Dock() {
 						icon: RotateCcw,
 						run: run(() => handleRemoveCustomIcon(app))
 					},
-				{
+				!isStart && {
 					label: app.is_pinned ? "Unpin from Dock" : "Pin to Dock",
 					icon: app.is_pinned ? PinOff : Pin,
 					run: () => void togglePin(app)
