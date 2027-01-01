@@ -21,7 +21,9 @@
 - Also fixed: tray menu and Settings open on the display in use, `.exe` starts in its own folder, offline network folders no longer stall the Dock, failed USB and jack lookups are not remembered, and the last of several display changes wins.
 - Local checks: 275 TypeScript, 134 Node and 387 Rust tests passed (8 ignored), frontend build and clippy passed. Nothing has been tried in a running Bloom or on two real displays.
 - Build run 53184723567 on `92dc4f4`, artifact 18420430616, zip SHA-256 `47936ef496eb519a8bff911a69eeab71f334eb243c05f429e0c93c8ad552e32b`.
-- Hosted run 53186005304: hover, mixed, peek and notch NO HANG, 0 stalls; `late-chord` 2 of 2 with the taskbar hidden; `long-hang` ended by the emergency chord. One display only; an upgrade install was not tested.
+- Hosted run 53186005304: hover, mixed, peek and notch NO HANG, 0 stalls; `late-chord` 2 of 2 with the taskbar hidden; `long-hang` ended by the emergency chord. One display only.
+- Hosted upgrade run 53187348928 (QA commit `74bfb63`, scenario `upgrade`): all 9 checks passed over 7 sessions. p0a.14's uninstaller removes the Run value and p0a.15 does not invent it; an entry present at startup is saved as `bloom-autostart=true`; after p0a.15 over itself the settings are unchanged and the entry returns; a Task Manager disable and a saved off are respected; the native taskbar is back at the end. Silent uninstall and install on Windows Server 2022, not the clicked upgrade page. A real sign-in after a restart is not verified.
+- The autostart plugin writes the Run path without quotes although it contains a space. The test did not check that Windows starts it.
 - Open: an app that hangs can hold a minimize or restore (`window_commands.rs`); Wi-Fi panel waits on a slow WLAN service; mapped network drives (`Z:`) still stall; paths over 260 characters; displays are still chosen by number.
 
 ## Restart left the Windows taskbar and no Bloom: fixed in `next.9-p0a.14`, hosted tests passed, owner trial pending (2027-01-01)
