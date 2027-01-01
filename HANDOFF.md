@@ -8,6 +8,20 @@
 - Watchdog independently registers Ctrl+Alt+Shift+F11 before readiness acknowledgement. Deliberate two-press confirmation arms one worker: initial journal-bound immutable owner capability, pinned process revalidation, process-specific graceful event, 500ms grace, revalidation before same-process termination. Existing watchdog alone performs exclusive verified recovery after observed exit. Startup reveals pass one backend gate; direct renderer show denied. Routine shell restoration no longer revokes emergency coverage; readiness-event collisions are rejected. Full details/limitations and isolated QA gates: `P0_RECOVERY.md`.
 - Added pure confirmation/identity tests and `scripts/p0-emergency.test.mjs` source contracts. They have NOT been compiled/run. Local validation remains formatting/static inspection only; GitHub-hosted CI is authorized for the complete existing suites and artifact packaging, including P0-A contracts. Windows API/type integration, registration/failure/recovery behavior and native UX remain unverified. No stability claim; review before further steps.
 
+## Owner's repair plan: `next.9-p0a.15` test build, hosted tests and owner trial pending (2027-01-01)
+
+- Plan, status and trial list: `../BLOOM_NEXT_FIX_PLAN_2027-01-01_AR.md`. Smart Displays moves to p0a.16. Written by five parallel sessions, reviewed and tested together here.
+- Start with Windows: the NSIS uninstaller deletes the Run value on upgrade. The choice is now saved in `bloom-autostart` and the value restored at startup (`runtime_identity.rs`); never without a saved on, never over a Task Manager disable. On the owner's machine the value is already gone with no saved choice, so it must be switched on once.
+- Native taskbar: `NATIVE_TASKBAR_HIDDEN` now means wanted, not done. The system tray button, the Fixed Dock and the startup hide all leave a failed hide to the periodic check.
+- Media: the last song stays up to 2.5 s while its player has no title or session; a player that starts takes over at once.
+- Notch: page icons under the clock row in fixed slots (the owner approved the move, no separate prototype), right-click menus from `notch-interactive-v2.html`, a finished timer stays until answered, and news also peeks in Smart. Battery saver opens Windows settings: there is no public toggle.
+- Any display: Shelf, timer, device alerts, Clipboard button and update notice work in every Notch window. Shared state is in `useLeadNotch.ts`; only the lead Notch plays sounds and writes the Shelf. `clipboard_open` now accepts every Notch label, nothing else changed in Clipboard permissions.
+- Dock: stays out on the display where Start is open; only a press or a menu closes Start, on any display's Dock. Full width follows the maximized window of each display.
+- Edges: over full screen, or where another display continues, a 24 px band that opens after about 300 ms of slow or resting pointer. Other edges are unchanged.
+- Also fixed: tray menu and Settings open on the display in use, `.exe` starts in its own folder, offline network folders no longer stall the Dock, failed USB and jack lookups are not remembered, and the last of several display changes wins.
+- Local checks: 275 TypeScript, 134 Node and 387 Rust tests passed (8 ignored), frontend build and clippy passed. Nothing has been tried in a running Bloom or on two real displays.
+- Open: an app that hangs can hold a minimize or restore (`window_commands.rs`); Wi-Fi panel waits on a slow WLAN service; mapped network drives (`Z:`) still stall; paths over 260 characters; displays are still chosen by number.
+
 ## Restart left the Windows taskbar and no Bloom: fixed in `next.9-p0a.14`, hosted tests passed, owner trial pending (2027-01-01)
 
 - Owner's machine, `next.9-p0a.11`, 2027-01-01 07:44: after Restart the old process took about 6 s to exit, and its watchdog keeps Ctrl+Alt+Shift+F11 until then by design. The new watchdog tried the chord once, 2 s after the restart, and gave up; `Phase::Failed` is never retried, so Bloom stayed hidden for 4 minutes until a second restart. p0a.12 has the same code.
