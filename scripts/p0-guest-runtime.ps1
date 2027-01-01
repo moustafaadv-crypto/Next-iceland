@@ -185,10 +185,10 @@ function Run-LateChordScenario {
  $after=[Diagnostics.Stopwatch]::StartNew()
  $dock=Wait-Until {$null -ne [P0Guest]::DockWindow([uint32]$ownerProcess.Id)} 20;$dockMs=$after.ElapsedMilliseconds
  $notch=Wait-Until {$null -ne [P0Guest]::NamedWindow([uint32]$ownerProcess.Id,'Bloom Next')} 5
- $taskbarHidden=Wait-Until {![P0Guest]::ShellState().visible} 5
+ $taskbarHidden=Wait-Until {![P0Guest]::ShellState().visible} 8
  $ready=& $log "pid=$($ownerProcess.Id) watchdog_readiness ready=true"
- $lines=@(Get-Content -LiteralPath $diag -Tail 200 | Where-Object {$_ -match 'watchdog_(chord_wait|initialization_failed|readiness)|takeover_rollback'} | Select-Object -Last 5)
- Record 'late-guardian-restart' $(if($ready -and $dock -and $notch){'PASS'}else{'FAIL'}) ([ordered]@{ready=$ready;dockVisible=$dock;dockMs=$dockMs;notchVisible=$notch;nativeTaskbarHidden=$taskbarHidden;log=$lines}|ConvertTo-Json -Compress)
+ $lines=@(Get-Content -LiteralPath $diag -Tail 200 | Where-Object {$_ -match 'watchdog_(chord_wait|initialization_failed|readiness)|takeover_rollback|taskbar_handoff'} | Select-Object -Last 5)
+ Record 'late-guardian-restart' $(if($ready -and $dock -and $notch -and $taskbarHidden){'PASS'}else{'FAIL'}) ([ordered]@{ready=$ready;dockVisible=$dock;dockMs=$dockMs;notchVisible=$notch;nativeTaskbarHidden=$taskbarHidden;log=$lines}|ConvertTo-Json -Compress)
  Quit-Event
  if(!(Wait-Until {$ownerProcess.HasExited} 8) -or !(Wait-Until {Shell-Restored} 12)){throw 'Late guardian scenario failed graceful exit/restoration'}
  Record 'late-guardian-graceful-exit' 'PASS' 'Exact owner exited; original shell state restored'
@@ -240,6 +240,7 @@ $target=@{
  'p0a.11'=@{artifact=18149764978;zip='464F255C31A3A98A0AD09AE945EC31814D1A9592D014CB92406C0F70C3A883A2';commit='34312c668fcdd9ef654b47f856d9b6bff2623b41'}
  'p0a.12'=@{artifact=18161267496;zip='F249FF32CC0E4A24395397589F1969C4BBB5FBEF156757856DF57C49D88FEFD2';commit='e847d273b114bc36c9d969c5e2d9c8b18be25b12'}
  'p0a.13'=@{artifact=18414878974;zip='F8EF23D7E9FE86447AFE27876709014C6D450C5A41E40725FE5BDE7EFC6B9BDA';commit='6f1d505177eb9cd10a9900e5e4a86e1a81e35da8'}
+ 'p0a.14'=@{artifact=18416975918;zip='9CBED8E15729B11D147EA59DA64F5A591B39C22E7457A90BEF6272B7C773A4E2';commit='ac2383917f70b3f3fcf2b1bd90fc8b63ba282890'}
 }[[string]$env:P0_PACKAGE]
 try {
  if(!$target){throw 'Unknown package'}
@@ -360,6 +361,8 @@ try {
  }
  $report=[ordered]@{scenario=$env:P0_SCENARIO;package=$env:P0_PACKAGE;artifactId=$target.artifact;sourceCommit=$target.commit;elapsedSeconds=[math]::Round($clock.Elapsed.TotalSeconds,2);cases=$cases;originalShell=$shellBefore;finalShell=$final;shellRestored=(($final|ConvertTo-Json -Depth 4 -Compress) -eq $shellKey);infrastructureProcesses=$survivors;limitations='Windows Server 2022; one 1024x768 virtual display; synthetic chord input; no client/multi-monitor parity; no stability/root-cause acceptance; immediate relaunch during prior process teardown exits as a duplicate instance (run 51611692458) and is not exercised here'}
  $json=$report|ConvertTo-Json -Depth 8;Write-Output $json
+ # Only ten notices per step are shown, so every case also goes into one warning.
+ Write-Host "::warning title=all-cases::$(($cases|ForEach-Object {"$($_.case)=$($_.status)"}) -join '; '); shellRestored=$($report.shellRestored)"
  $resultDir=Join-Path $env:GITHUB_WORKSPACE 'p0-runtime-result';New-Item -ItemType Directory $resultDir -Force | Out-Null
  $json|Set-Content -LiteralPath (Join-Path $resultDir 'result.json') -Encoding utf8
  @('## P0 isolated runtime smoke','```json',$json,'```')|Add-Content $env:GITHUB_STEP_SUMMARY
