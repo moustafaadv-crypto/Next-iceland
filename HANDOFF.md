@@ -8,6 +8,14 @@
 - Watchdog independently registers Ctrl+Alt+Shift+F11 before readiness acknowledgement. Deliberate two-press confirmation arms one worker: initial journal-bound immutable owner capability, pinned process revalidation, process-specific graceful event, 500ms grace, revalidation before same-process termination. Existing watchdog alone performs exclusive verified recovery after observed exit. Startup reveals pass one backend gate; direct renderer show denied. Routine shell restoration no longer revokes emergency coverage; readiness-event collisions are rejected. Full details/limitations and isolated QA gates: `P0_RECOVERY.md`.
 - Added pure confirmation/identity tests and `scripts/p0-emergency.test.mjs` source contracts. They have NOT been compiled/run. Local validation remains formatting/static inspection only; GitHub-hosted CI is authorized for the complete existing suites and artifact packaging, including P0-A contracts. Windows API/type integration, registration/failure/recovery behavior and native UX remain unverified. No stability claim; review before further steps.
 
+## After the p0a.15 trial: three approved fixes, local commits only, not in any build (2027-01-02)
+
+- `c8c87e6`: no Dock window previews on any display while Start is open. Not tried in a running Bloom.
+- `9bc264e`: native Acrylic behind Settings only (`settings_blur.rs`: `DWMWA_SYSTEMBACKDROP_TYPE`, Windows 11 22H2 or later, 8px corners, no window-vibrancy crate). With Transparency effects off, or on older Windows, the old look stays. Seen working on the owner's PC in a separate preview with synthetic data, at opacity 0.8 and 0.5. Launcher and Clipboard wait for the owner's opinion. Windows may draw it solid while the window is not in use; not checked.
+- `58ae72b`: Start on the clicked display. `SC_TASKLIST` to `Shell_SecondaryTrayWnd` was tried on the owner's PC and still opens on display 1, so `tray::open_start_on` shows that display's hidden taskbar at alpha 1, presses its `StartButton` through UI Automation and hides it again. Any failure falls back to display 1 and logs `start_on_display`. NOT tried on real Windows: the button's id is an assumption. The ignored test `start_opens_on_the_second_display` runs it (START_TEST_LEFT, START_TEST_TOP) and needs the owner's agreement.
+- Dock reveal on display 2, from reading only: other displays start their edge wait only from mouse-hook moves, while the main display is also polled. A tool that places the pointer without hook events is therefore missed on display 2 first. No fault found for a real mouse; no change made.
+- Checks: 275 TypeScript, 134 Node (need `bun` on PATH) and 389 Rust tests passed (9 ignored).
+
 ## Owner's repair plan: `next.9-p0a.15` test build, hosted tests NO HANG, owner trial pending (2027-01-01)
 
 - Plan, status and trial list: `../BLOOM_NEXT_FIX_PLAN_2027-01-01_AR.md`. Smart Displays moves to p0a.16. Written by five parallel sessions, reviewed and tested together here.
