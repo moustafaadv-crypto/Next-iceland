@@ -160,6 +160,39 @@ function Run-NotchScenario {
  if(!(Wait-Until {$ownerProcess.HasExited} 8) -or !(Wait-Until {Shell-Restored} 12)){throw 'Notch scenario failed graceful exit/restoration'}
  Record 'notch-graceful-exit' 'PASS' 'Exact owner exited; original shell state restored'
 }
+# A slow Restart: the chord stays taken for 5s after the new guardian starts, then is freed.
+# Bloom must stay hidden meanwhile, and a Smart Dock and Notch must appear afterwards.
+function Run-LateChordScenario {
+ # A first normal session, so the second one starts without the first-run splash.
+ $window=Start-Bloom $true 'smart' 'smart'
+ if(!(Wait-Until {$null -ne [P0Guest]::DockWindow([uint32]$ownerProcess.Id)} 15)){throw 'Dock window did not become visible'}
+ Start-Sleep -Seconds 10
+ Quit-Event
+ if(!(Wait-Until {$ownerProcess.HasExited} 8) -or !(Wait-Until {(Shell-Restored) -and !(Test-Path -LiteralPath $marker)} 12)){throw 'First session failed graceful exit/restoration'}
+ Confirm-PriorSessionEnded
+ if((Message $fixtureWindow 0x8004) -ne 1){throw 'Fixture could not take the chord'}
+ $script:ownerProcess=Start-Process -FilePath $binary -PassThru -WindowStyle Hidden;$script:ownerCreated=Track $ownerProcess
+ $script:guardian=$null;$script:guardianCreated=0
+ $log={param($pattern) @(Get-Content -LiteralPath $diag -Tail 200 -ErrorAction SilentlyContinue | Where-Object {$_ -match $pattern}).Count -gt 0}
+ if(!(Wait-Until {& $log "watchdog_started target_pid=$($ownerProcess.Id)$"} 20)){throw 'New guardian did not start'}
+ $held=[Diagnostics.Stopwatch]::StartNew();$early=$false
+ while($held.ElapsedMilliseconds -lt 5000){
+  if(@([P0Guest]::OwnedWindows([uint32]$ownerProcess.Id)|Where-Object visible).Count -or !(Shell-Restored)){$early=$true}
+  Start-Sleep -Milliseconds 100
+ }
+ Record 'hidden-while-chord-held' $(if($early){'FAIL'}else{'PASS'}) "heldMs=$($held.ElapsedMilliseconds); no visible owned window and unchanged shell expected"
+ [void](Message $fixtureWindow 0x8002)
+ $after=[Diagnostics.Stopwatch]::StartNew()
+ $dock=Wait-Until {$null -ne [P0Guest]::DockWindow([uint32]$ownerProcess.Id)} 20;$dockMs=$after.ElapsedMilliseconds
+ $notch=Wait-Until {$null -ne [P0Guest]::NamedWindow([uint32]$ownerProcess.Id,'Bloom Next')} 5
+ $taskbarHidden=Wait-Until {![P0Guest]::ShellState().visible} 5
+ $ready=& $log "pid=$($ownerProcess.Id) watchdog_readiness ready=true"
+ $lines=@(Get-Content -LiteralPath $diag -Tail 200 | Where-Object {$_ -match 'watchdog_(chord_wait|initialization_failed|readiness)|takeover_rollback'} | Select-Object -Last 5)
+ Record 'late-guardian-restart' $(if($ready -and $dock -and $notch){'PASS'}else{'FAIL'}) ([ordered]@{ready=$ready;dockVisible=$dock;dockMs=$dockMs;notchVisible=$notch;nativeTaskbarHidden=$taskbarHidden;log=$lines}|ConvertTo-Json -Compress)
+ Quit-Event
+ if(!(Wait-Until {$ownerProcess.HasExited} 8) -or !(Wait-Until {Shell-Restored} 12)){throw 'Late guardian scenario failed graceful exit/restoration'}
+ Record 'late-guardian-graceful-exit' 'PASS' 'Exact owner exited; original shell state restored'
+}
 function Owner-Resources {
  $ownerProcess.Refresh()
  return [ordered]@{handles=$ownerProcess.HandleCount;threads=$ownerProcess.Threads.Count;privateMB=[math]::Round($ownerProcess.PrivateMemorySize64/1MB,1)}
@@ -206,10 +239,11 @@ $target=@{
  'p0a.10'=@{artifact=18148325599;zip='2DEA642F54578925DF3B0B0294226871BC7E8788B219FC1642A44AACAF31C532';commit='2fb5b84d7694cb92a198e92a252836c5f6ebd5c5'}
  'p0a.11'=@{artifact=18149764978;zip='464F255C31A3A98A0AD09AE945EC31814D1A9592D014CB92406C0F70C3A883A2';commit='34312c668fcdd9ef654b47f856d9b6bff2623b41'}
  'p0a.12'=@{artifact=18161267496;zip='F249FF32CC0E4A24395397589F1969C4BBB5FBEF156757856DF57C49D88FEFD2';commit='e847d273b114bc36c9d969c5e2d9c8b18be25b12'}
+ 'p0a.13'=@{artifact=18414878974;zip='F8EF23D7E9FE86447AFE27876709014C6D450C5A41E40725FE5BDE7EFC6B9BDA';commit='6f1d505177eb9cd10a9900e5e4a86e1a81e35da8'}
 }[[string]$env:P0_PACKAGE]
 try {
  if(!$target){throw 'Unknown package'}
- if($env:P0_SCENARIO -cnotin @('hover','emergency','long-hang','mixed','peek','notch')){throw 'Unknown scenario'}
+ if($env:P0_SCENARIO -cnotin @('hover','emergency','long-hang','mixed','peek','notch','late-chord')){throw 'Unknown scenario'}
  # The workflow token reads this repository artifact only; never emitted or saved.
  $package=Join-Path $env:RUNNER_TEMP 'p0-verified-package';New-Item -ItemType Directory $package | Out-Null
  $zip=Join-Path $package 'artifact.zip'
@@ -256,6 +290,7 @@ try {
  elseif($env:P0_SCENARIO -ceq 'long-hang'){[void](Message $fixtureWindow 0x8002);Run-LongHangScenario}
  elseif($env:P0_SCENARIO -ceq 'notch'){[void](Message $fixtureWindow 0x8002);Run-NotchScenario}
  elseif($env:P0_SCENARIO -ceq 'peek'){[void](Message $fixtureWindow 0x8002);Run-PeekScenario}
+ elseif($env:P0_SCENARIO -ceq 'late-chord'){[void](Message $fixtureWindow 0x8002);Run-LateChordScenario}
  elseif($env:P0_SCENARIO -ceq 'mixed'){[void](Message $fixtureWindow 0x8002);Run-MixedScenario}
  else {
  # Collision: fixture still owns the emergency chord. Bloom must remain hidden.
@@ -319,7 +354,7 @@ try {
  }
  $final=[P0Guest]::ShellState()
  $survivors=@($baseProcesses|Where-Object {$_.ProcessName -in @('explorer','Runner.Worker','Runner.Listener','pwsh')}|ForEach-Object {$p=Get-Process -Id $_.Id -ErrorAction SilentlyContinue;[pscustomobject]@{pid=$_.Id;name=$_.ProcessName;sameIdentity=($p -and $p.StartTime -eq $_.StartTime)}})
- $expected=if($env:P0_SCENARIO -ceq 'hover'){@('dock-idle-control','dock-hover-workload','natural-hang-containment')}elseif($env:P0_SCENARIO -ceq 'long-hang'){@('long-ui-hang','long-hang-containment','suspension-outlasted-input')}elseif($env:P0_SCENARIO -ceq 'notch'){@('notch-workload','notch-graceful-exit','natural-hang-containment')}elseif($env:P0_SCENARIO -ceq 'peek'){@('peek-workload','peek-graceful-exit','natural-hang-containment')}elseif($env:P0_SCENARIO -ceq 'mixed'){@('mixed-workload','mixed-graceful-exit','natural-hang-containment')}else{@('fixture-system-hotkey-delivery','fixture-independent-suspend-resume','startup-shortcut-collision','normal-quit','dock-disabled-fixed-notch-authority','dock-disabled-authority','actual-owned-ui-hang','hung-owner-containment','graceful-cleanup-stall-authority')}
+ $expected=if($env:P0_SCENARIO -ceq 'hover'){@('dock-idle-control','dock-hover-workload','natural-hang-containment')}elseif($env:P0_SCENARIO -ceq 'long-hang'){@('long-ui-hang','long-hang-containment','suspension-outlasted-input')}elseif($env:P0_SCENARIO -ceq 'notch'){@('notch-workload','notch-graceful-exit','natural-hang-containment')}elseif($env:P0_SCENARIO -ceq 'peek'){@('peek-workload','peek-graceful-exit','natural-hang-containment')}elseif($env:P0_SCENARIO -ceq 'late-chord'){@('hidden-while-chord-held','late-guardian-restart','late-guardian-graceful-exit')}elseif($env:P0_SCENARIO -ceq 'mixed'){@('mixed-workload','mixed-graceful-exit','natural-hang-containment')}else{@('fixture-system-hotkey-delivery','fixture-independent-suspend-resume','startup-shortcut-collision','normal-quit','dock-disabled-fixed-notch-authority','dock-disabled-authority','actual-owned-ui-hang','hung-owner-containment','graceful-cleanup-stall-authority')}
  foreach($name in $expected) {
    if(!@($cases | Where-Object {$_.case -eq $name}).Count){Record $name 'NOT RUN' 'Not reached on this path; no retry'}
  }

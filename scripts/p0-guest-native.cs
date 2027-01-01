@@ -327,6 +327,8 @@ public static class P0Guest {
      if(m==0x8002){if(registered)UnregisterHotKey(IntPtr.Zero,16974);registered=false;return IntPtr.Zero;}
      // A hidden parent start hides this window; Launcher refuses to open over a hidden one.
      if(m==0x8003){ShowWindow(h,5);return IntPtr.Zero;}
+     // Takes the chord again, as the previous guardian still does during a slow Restart.
+     if(m==0x8004){if(!registered)registered=RegisterHotKey(IntPtr.Zero,16974,0x4007,0x7A);return new IntPtr(registered?1:0);}
      if(m==0x10){DestroyWindow(h);return IntPtr.Zero;}
      if(m==2){PostQuitMessage(0);return IntPtr.Zero;}
      return DefWindowProcW(h,m,w,l);
