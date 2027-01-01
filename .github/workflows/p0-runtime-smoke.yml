@@ -14,12 +14,13 @@ jobs:
       matrix:
         # hover: sustained Dock hover. mixed: overlapping Dock, Notch, Launcher and Clipboard use.
         include:
-          # The chord on a really blocked UI, after the change to how it is registered.
-          - {scenario: long-hang, package: p0a.14, copy: a}
-          - {scenario: long-hang, package: p0a.14, copy: b}
-          # Control: does the emergency case stop at the same step without the change?
-          - {scenario: emergency, package: p0a.12, copy: a}
-          - {scenario: emergency, package: p0a.14, copy: a}
+          - {scenario: hover, package: p0a.15, copy: a}
+          - {scenario: mixed, package: p0a.15, copy: a}
+          - {scenario: peek, package: p0a.15, copy: a}
+          - {scenario: notch, package: p0a.15, copy: a}
+          - {scenario: late-chord, package: p0a.15, copy: a}
+          - {scenario: late-chord, package: p0a.15, copy: b}
+          - {scenario: long-hang, package: p0a.15, copy: a}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
