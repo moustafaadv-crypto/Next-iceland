@@ -27,13 +27,13 @@ function Confirm-PriorSessionEnded {
  if($guardian -and ![P0Guest]::WaitEnded($guardian.Id,$guardianCreated,10000)){throw 'Prior guardian process did not end within 10s'}
  Record 'prior-session-ended' 'PASS' "owner=$($ownerProcess.Id) guardian=$(if($guardian){$guardian.Id}else{'none'}); process objects signalled or gone"
 }
-function Start-Bloom([bool]$dock,[ValidateSet('fixed','smart')][string]$notch='fixed',[ValidateSet('fixed','smart')][string]$dockMode='smart',[hashtable]$extra=@{}){
+function Start-Bloom([bool]$dock,[ValidateSet('fixed','smart')][string]$notch='fixed',[ValidateSet('fixed','smart')][string]$dockMode='smart',[hashtable]$extra=@{},[bool]$keepSettings=$false){
  if($ownerProcess -and !$ownerProcess.HasExited){throw 'Prior owner is still alive'}
  Confirm-PriorSessionEnded
  if(Test-Path -LiteralPath $marker){throw 'Prior recovery marker remains; no reset/retry'}
  $settings=@{'bloom-auto-update'='false';'bloom-weather-enabled'='false';'bloom-dock-enabled'=($dock.ToString().ToLowerInvariant());'bloom-dock-mode'=$dockMode;'bloom-notch-mode'=$notch;'bloom-notch-displays'='primary';'bloom-dock-displays'='primary';'bloom-overlay-displays'='primary';'bloom-clipboard-monitoring-enabled'='false';'bloom-clipboard-remember-monitoring'='false';'bloom-clipboard-image-capture'='false';'bloom-launcher-usage-recording'='false'}
  foreach($key in $extra.Keys){$settings[$key]=$extra[$key]}
- $settings | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $data 'settings.json') -Encoding utf8
+ if(!$keepSettings){$settings | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $data 'settings.json') -Encoding utf8}
  $script:ownerProcess=Start-Process -FilePath $binary -PassThru -WindowStyle Hidden
  $script:ownerCreated=Track $ownerProcess
  $script:guardian=$null;$script:guardianCreated=0;$script:visible=@();$script:orderViolation=$false
@@ -227,8 +227,106 @@ function Run-MixedScenario {
  if(!(Wait-Until {$ownerProcess.HasExited} 8) -or !(Wait-Until {Shell-Restored} 12)){throw 'Mixed scenario failed graceful exit/restoration'}
  Record 'mixed-graceful-exit' 'PASS' 'Exact owner exited; original shell state restored'
 }
+# One pinned package, downloaded and verified before anything from it runs.
+function Get-VerifiedPackage([string]$name){
+ $pin=$pins[$name];if(!$pin){throw 'Unknown package'}
+ $folder=Join-Path $env:RUNNER_TEMP "p0-verified-package/$name";New-Item -ItemType Directory $folder | Out-Null
+ $zip=Join-Path $folder 'artifact.zip'
+ # The workflow token reads this repository artifact only; never emitted or saved.
+ $headers=@{Authorization=('Bearer '+$env:GH_TOKEN);Accept='application/vnd.github+json'}
+ Invoke-WebRequest -Headers $headers -Uri "https://api.github.com/repos/moustafaadv-crypto/Next-iceland/actions/artifacts/$($pin.artifact)/zip" -OutFile $zip
+ if((Get-FileHash $zip).Hash -ne $pin.zip){throw 'ZIP digest mismatch'}
+ [IO.Compression.ZipFile]::ExtractToDirectory($zip,(Join-Path $folder 'files'))
+ $manifest=Get-Content (Join-Path $folder 'files/manifest.json') -Raw | ConvertFrom-Json
+ $setup=Join-Path $folder "files/Bloom Next_3.10.1-next.9-$($name)_x64-setup.exe"
+ $setupEntry=@($manifest.files|Where-Object name -ceq (Split-Path $setup -Leaf))
+ if($setupEntry.Count -ne 1 -or !$setupEntry[0].sha256 -or (Get-FileHash $setup).Hash -ne $setupEntry[0].sha256 -or $manifest.sourceCommit -ne $pin.commit -or $manifest.version -ne "3.10.1-next.9-$name" -or $manifest.identifier -ne 'com.bloomcustom.next' -or !$manifest.sourceClean){throw 'Installer provenance mismatch'}
+ Record 'artifact-provenance' 'PASS' "$name exact artifact, ZIP digest, installer digest and manifest commit/version verified"
+ return @{name=$name;setup=$setup;payload=$manifest.executableSHA256}
+}
+function Install-Package($package){
+ $install=Start-Process -FilePath $package.setup -ArgumentList '/S' -PassThru -WindowStyle Hidden;[void](Track $install)
+ if(!$install.WaitForExit(45000) -or $install.ExitCode -ne 0){throw "Guest installer $($package.name) failed or timed out"}
+ if((Get-FileHash $binary).Hash -ne $package.payload){throw "Installed payload differs from audited payload $($package.name)"}
+}
+# Start with Windows across updates. Registry and settings of this disposable guest only.
+# Startup itself (a real sign-in) is not exercised: only the entry Windows would read.
+$runKey='HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
+$approvedKey='HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run'
+function Entry($key){if(!(Test-Path $key)){return $null};return (Get-Item $key).GetValue('Bloom Next',$null)}
+function Set-Entry($key,$value,$type){if(!(Test-Path $key)){New-Item $key -Force | Out-Null};New-ItemProperty $key -Name 'Bloom Next' -Value $value -PropertyType $type -Force | Out-Null}
+function Saved-Settings {return (Get-Content -LiteralPath (Join-Path $data 'settings.json') -Raw -Encoding utf8 | ConvertFrom-Json)}
+function Startup-State {
+ $approved=Entry $approvedKey
+ return [ordered]@{run=(Entry $runKey);choice=(Saved-Settings).'bloom-autostart';approved=$(if($approved){[BitConverter]::ToString($approved)}else{$null})}
+}
+function Check($name,[bool]$ok,$detail){Record $name $(if($ok){'PASS'}else{'FAIL'}) ($detail|ConvertTo-Json -Depth 5 -Compress)}
+# Returns what Bloom itself logged about the entry. Nothing is logged when it leaves the
+# entry alone, so a quiet start counts only after the services that run the check are up.
+function Start-Session([bool]$keep=$true){
+ $window=Start-Bloom $true 'fixed' 'fixed' @{} $keep
+ if(!(Wait-Until {$null -ne [P0Guest]::DockWindow([uint32]$ownerProcess.Id)} 20)){throw 'Dock window did not become visible'}
+ if(!(Wait-Until {![P0Guest]::ShellState().visible} 10)){Record 'taskbar-hidden-while-running' 'FAIL' 'Native taskbar still visible beside the Dock'}else{$script:taskbarHides++}
+ if(!(Wait-Until {@(Get-Content -LiteralPath $diag -Tail 400 | Where-Object {$_ -match "pid=$($ownerProcess.Id) services_ready"}).Count -gt 0} 15)){throw 'Services did not report ready'}
+ Start-Sleep -Seconds 10
+ return @(Get-Content -LiteralPath $diag -Tail 400 | Where-Object {$_ -match "pid=$($ownerProcess.Id) autostart "} | ForEach-Object {$_ -replace '^.* autostart ',''})
+}
+function Stop-Session {
+ Quit-Event
+ if(!(Wait-Until {$ownerProcess.HasExited} 8) -or !(Wait-Until {(Shell-Restored) -and !(Test-Path -LiteralPath $marker)} 12)){throw 'Session failed graceful exit/restoration'}
+ Confirm-PriorSessionEnded
+}
+# What the upgrade page runs before it copies the new version.
+function Uninstall-AsUpgrade {
+ $folder=Split-Path $binary
+ $p=Start-Process -FilePath (Join-Path $folder 'uninstall.exe') -ArgumentList "/S _?=$folder" -PassThru -WindowStyle Hidden;[void](Track $p)
+ if(!$p.WaitForExit(45000) -or $p.ExitCode -ne 0){throw 'Old uninstaller failed or timed out'}
+ if(Test-Path -LiteralPath $binary){throw 'Old uninstaller left the program in place'}
+}
+function Settings-Hash {return (Get-FileHash -LiteralPath (Join-Path $data 'settings.json')).Hash}
+function Run-UpgradeScenario {
+ $script:taskbarHides=0;$value='"'+$binary+'"'
+ # 1. From the version that did not save the choice: the entry is lost, and is not invented.
+ [void](Start-Session $false)
+ Set-Entry $runKey $value String;$before=Startup-State
+ Stop-Session;Uninstall-AsUpgrade;$removed=Entry $runKey
+ Check 'old-uninstaller-removes-entry' ($before.run -and $null -eq $removed) @{before=$before;after=$removed}
+ Install-Package $newPackage
+ $log=Start-Session;$state=Startup-State
+ Check 'not-invented-without-choice' ($null -eq $state.run -and $null -eq $state.choice -and !$log.Count) @{state=$state;log=$log}
+ Stop-Session
+ # 2. An entry that is there when the new version starts becomes the saved choice.
+ Set-Entry $runKey $value String
+ $log=Start-Session;$state=Startup-State
+ Check 'existing-entry-remembered' ($state.run -ceq $value -and $state.choice -ceq 'true') @{state=$state;log=$log}
+ Stop-Session
+ # 3. The next update removes the entry again; the settings stay and the entry comes back.
+ $kept=Settings-Hash;Uninstall-AsUpgrade;$removed=Entry $runKey;Install-Package $newPackage
+ Check 'settings-kept-by-update' ($null -eq $removed -and (Settings-Hash) -eq $kept) @{entryAfterUninstall=$removed;choice=(Saved-Settings).'bloom-autostart'}
+ $log=Start-Session;$state=Startup-State
+ Check 'entry-restored-after-update' ($state.run -and $state.run.Trim().Trim('"') -eq $binary) @{state=$state;log=$log}
+ Stop-Session
+ # 4. Disabled in Task Manager, then updated: stays disabled.
+ $disabled=[byte[]](3,0,0,0)+[BitConverter]::GetBytes([datetime]::UtcNow.ToFileTimeUtc())
+ Set-Entry $approvedKey ([byte[]]$disabled) Binary
+ Uninstall-AsUpgrade;$removed=Startup-State;Install-Package $newPackage
+ $log=Start-Session;$state=Startup-State
+ Check 'task-manager-disable-respected' ($null -eq $removed.run -and $null -eq $state.run -and $state.approved -eq [BitConverter]::ToString($disabled) -and !$log.Count) @{afterUninstall=$removed;state=$state;log=$log}
+ Stop-Session
+ # 5. A saved off stays off; the same start with a saved on is the control for 4 and 5.
+ Remove-ItemProperty $approvedKey -Name 'Bloom Next'
+ foreach($choice in 'false','true'){
+  $settings=Saved-Settings;$settings | Add-Member -NotePropertyName 'bloom-autostart' -NotePropertyValue $choice -Force
+  [IO.File]::WriteAllText((Join-Path $data 'settings.json'),($settings|ConvertTo-Json -Depth 20))
+  $log=Start-Session;$state=Startup-State
+  if($choice -ceq 'false'){Check 'saved-off-stays-off' ($null -eq $state.run -and $state.choice -ceq 'false' -and !$log.Count) @{state=$state;log=$log}}
+  else{Check 'saved-on-control' ($state.run -and $state.choice -ceq 'true') @{state=$state;log=$log}}
+  Stop-Session
+ }
+ Check 'taskbar-restored-at-end' ($taskbarHides -eq 7 -and (Shell-Restored) -and [P0Guest]::ShellState().visible) @{sessions=7;hiddenWhileRunning=$taskbarHides;shell=[P0Guest]::ShellState()}
+}
 # Reviewed packages only; every value is pinned from its successful hosted build.
-$target=@{
+$pins=@{
  'p0a.2'=@{artifact=17943526204;zip='5B4FCD3F647CF617EF0637EAE9EA004C429F64D8EC459F04DC8A6BE84053B5F0';commit='ee8312dddef5027d11a821c26756088c059d441f'}
  'p0a.3'=@{artifact=17945697396;zip='C6E092551B20C2A06587F5B5B0362474A6A58641955D2BA997DFE46C6C26DF17';commit='f9301fb5efd69a27d5cf6ae3ce886337ec6dac93'}
  'p0a.4'=@{artifact=18084435510;zip='824FCE06FC95176F850AB8BF23040ACD6D8B72A0909306BA2DAFCD2C4B9D4E18';commit='4caf89f3bfa019456a7df2dacd85aa5935a7e50a'}
@@ -242,26 +340,16 @@ $target=@{
  'p0a.13'=@{artifact=18414878974;zip='F8EF23D7E9FE86447AFE27876709014C6D450C5A41E40725FE5BDE7EFC6B9BDA';commit='6f1d505177eb9cd10a9900e5e4a86e1a81e35da8'}
  'p0a.14'=@{artifact=18416975918;zip='9CBED8E15729B11D147EA59DA64F5A591B39C22E7457A90BEF6272B7C773A4E2';commit='ac2383917f70b3f3fcf2b1bd90fc8b63ba282890'}
  'p0a.15'=@{artifact=18420430616;zip='47936EF496EB519A8BFF911A69EEAB71F334EB243C05F429E0C93C8AD552E32B';commit='92dc4f40ee548ad54a4bac895c3e5cdb457e6343'}
-}[[string]$env:P0_PACKAGE]
+}
+$target=$pins[[string]$env:P0_PACKAGE]
+$upgradeFrom='p0a.14'
 try {
  if(!$target){throw 'Unknown package'}
- if($env:P0_SCENARIO -cnotin @('hover','emergency','long-hang','mixed','peek','notch','late-chord')){throw 'Unknown scenario'}
- # The workflow token reads this repository artifact only; never emitted or saved.
- $package=Join-Path $env:RUNNER_TEMP 'p0-verified-package';New-Item -ItemType Directory $package | Out-Null
- $zip=Join-Path $package 'artifact.zip'
- $headers=@{Authorization=('Bearer '+$env:GH_TOKEN);Accept='application/vnd.github+json'}
- Invoke-WebRequest -Headers $headers -Uri "https://api.github.com/repos/moustafaadv-crypto/Next-iceland/actions/artifacts/$($target.artifact)/zip" -OutFile $zip
- if((Get-FileHash $zip).Hash -ne $target.zip){throw 'ZIP digest mismatch'}
- [IO.Compression.ZipFile]::ExtractToDirectory($zip,(Join-Path $package 'files'))
- $manifest=Get-Content (Join-Path $package 'files/manifest.json') -Raw | ConvertFrom-Json
- $setup=Join-Path $package "files/Bloom Next_3.10.1-next.9-$($env:P0_PACKAGE)_x64-setup.exe"
- $setupEntry=@($manifest.files|Where-Object name -ceq (Split-Path $setup -Leaf))
- if($setupEntry.Count -ne 1 -or !$setupEntry[0].sha256 -or (Get-FileHash $setup).Hash -ne $setupEntry[0].sha256 -or $manifest.sourceCommit -ne $target.commit -or $manifest.version -ne "3.10.1-next.9-$($env:P0_PACKAGE)" -or $manifest.identifier -ne 'com.bloomcustom.next' -or !$manifest.sourceClean){throw 'Installer provenance mismatch'}
- Record 'artifact-provenance' 'PASS' 'Exact artifact, ZIP digest, installer digest and manifest commit/version verified'
- $install=Start-Process -FilePath $setup -ArgumentList '/S' -PassThru -WindowStyle Hidden;[void](Track $install)
- if(!$install.WaitForExit(45000) -or $install.ExitCode -ne 0){throw 'Guest installer failed or timed out'}
- $binary=Join-Path $env:LOCALAPPDATA 'Bloom Next/bloom-next.exe'
- if((Get-FileHash $binary).Hash -ne $manifest.executableSHA256){throw 'Installed payload differs from audited payload'}
+ if($env:P0_SCENARIO -cnotin @('hover','emergency','long-hang','mixed','peek','notch','late-chord','upgrade')){throw 'Unknown scenario'}
+ $newPackage=Get-VerifiedPackage $env:P0_PACKAGE
+ $firstPackage=if($env:P0_SCENARIO -ceq 'upgrade'){Get-VerifiedPackage $upgradeFrom}else{$newPackage}
+ $binary=[IO.Path]::GetFullPath((Join-Path $env:LOCALAPPDATA 'Bloom Next/bloom-next.exe'))
+ Install-Package $firstPackage
  $data=Join-Path $env:APPDATA 'com.bloomcustom.next';New-Item -ItemType Directory $data -Force | Out-Null
  $marker=Join-Path $data 'taskbar_hidden.flag';$diag=Join-Path $env:LOCALAPPDATA 'com.bloomcustom.next/diagnostics.log'
  # First prove chord routing and bounded suspension/resumption on a test-owned fixture.
@@ -293,6 +381,7 @@ try {
  elseif($env:P0_SCENARIO -ceq 'notch'){[void](Message $fixtureWindow 0x8002);Run-NotchScenario}
  elseif($env:P0_SCENARIO -ceq 'peek'){[void](Message $fixtureWindow 0x8002);Run-PeekScenario}
  elseif($env:P0_SCENARIO -ceq 'late-chord'){[void](Message $fixtureWindow 0x8002);Run-LateChordScenario}
+ elseif($env:P0_SCENARIO -ceq 'upgrade'){[void](Message $fixtureWindow 0x8002);Run-UpgradeScenario}
  elseif($env:P0_SCENARIO -ceq 'mixed'){[void](Message $fixtureWindow 0x8002);Run-MixedScenario}
  else {
  # Collision: fixture still owns the emergency chord. Bloom must remain hidden.
@@ -356,11 +445,11 @@ try {
  }
  $final=[P0Guest]::ShellState()
  $survivors=@($baseProcesses|Where-Object {$_.ProcessName -in @('explorer','Runner.Worker','Runner.Listener','pwsh')}|ForEach-Object {$p=Get-Process -Id $_.Id -ErrorAction SilentlyContinue;[pscustomobject]@{pid=$_.Id;name=$_.ProcessName;sameIdentity=($p -and $p.StartTime -eq $_.StartTime)}})
- $expected=if($env:P0_SCENARIO -ceq 'hover'){@('dock-idle-control','dock-hover-workload','natural-hang-containment')}elseif($env:P0_SCENARIO -ceq 'long-hang'){@('long-ui-hang','long-hang-containment','suspension-outlasted-input')}elseif($env:P0_SCENARIO -ceq 'notch'){@('notch-workload','notch-graceful-exit','natural-hang-containment')}elseif($env:P0_SCENARIO -ceq 'peek'){@('peek-workload','peek-graceful-exit','natural-hang-containment')}elseif($env:P0_SCENARIO -ceq 'late-chord'){@('hidden-while-chord-held','late-guardian-restart','late-guardian-graceful-exit')}elseif($env:P0_SCENARIO -ceq 'mixed'){@('mixed-workload','mixed-graceful-exit','natural-hang-containment')}else{@('fixture-system-hotkey-delivery','fixture-independent-suspend-resume','startup-shortcut-collision','normal-quit','dock-disabled-fixed-notch-authority','dock-disabled-authority','actual-owned-ui-hang','hung-owner-containment','graceful-cleanup-stall-authority')}
+ $expected=if($env:P0_SCENARIO -ceq 'hover'){@('dock-idle-control','dock-hover-workload','natural-hang-containment')}elseif($env:P0_SCENARIO -ceq 'long-hang'){@('long-ui-hang','long-hang-containment','suspension-outlasted-input')}elseif($env:P0_SCENARIO -ceq 'notch'){@('notch-workload','notch-graceful-exit','natural-hang-containment')}elseif($env:P0_SCENARIO -ceq 'peek'){@('peek-workload','peek-graceful-exit','natural-hang-containment')}elseif($env:P0_SCENARIO -ceq 'late-chord'){@('hidden-while-chord-held','late-guardian-restart','late-guardian-graceful-exit')}elseif($env:P0_SCENARIO -ceq 'upgrade'){@('old-uninstaller-removes-entry','not-invented-without-choice','existing-entry-remembered','settings-kept-by-update','entry-restored-after-update','task-manager-disable-respected','saved-off-stays-off','saved-on-control','taskbar-restored-at-end')}elseif($env:P0_SCENARIO -ceq 'mixed'){@('mixed-workload','mixed-graceful-exit','natural-hang-containment')}else{@('fixture-system-hotkey-delivery','fixture-independent-suspend-resume','startup-shortcut-collision','normal-quit','dock-disabled-fixed-notch-authority','dock-disabled-authority','actual-owned-ui-hang','hung-owner-containment','graceful-cleanup-stall-authority')}
  foreach($name in $expected) {
    if(!@($cases | Where-Object {$_.case -eq $name}).Count){Record $name 'NOT RUN' 'Not reached on this path; no retry'}
  }
- $report=[ordered]@{scenario=$env:P0_SCENARIO;package=$env:P0_PACKAGE;artifactId=$target.artifact;sourceCommit=$target.commit;elapsedSeconds=[math]::Round($clock.Elapsed.TotalSeconds,2);cases=$cases;originalShell=$shellBefore;finalShell=$final;shellRestored=(($final|ConvertTo-Json -Depth 4 -Compress) -eq $shellKey);infrastructureProcesses=$survivors;limitations='Windows Server 2022; one 1024x768 virtual display; synthetic chord input; no client/multi-monitor parity; no stability/root-cause acceptance; immediate relaunch during prior process teardown exits as a duplicate instance (run 51611692458) and is not exercised here'}
+ $report=[ordered]@{scenario=$env:P0_SCENARIO;package=$env:P0_PACKAGE;upgradeFrom=$(if($env:P0_SCENARIO -ceq 'upgrade'){$upgradeFrom}else{$null});artifactId=$target.artifact;sourceCommit=$target.commit;elapsedSeconds=[math]::Round($clock.Elapsed.TotalSeconds,2);cases=$cases;originalShell=$shellBefore;finalShell=$final;shellRestored=(($final|ConvertTo-Json -Depth 4 -Compress) -eq $shellKey);infrastructureProcesses=$survivors;limitations='Windows Server 2022; one 1024x768 virtual display; synthetic chord input; no client/multi-monitor parity; no stability/root-cause acceptance; no real sign-in, so Windows starting Bloom from its entry is unverified; immediate relaunch during prior process teardown exits as a duplicate instance (run 51611692458) and is not exercised here'}
  $json=$report|ConvertTo-Json -Depth 8;Write-Output $json
  # Only ten notices per step are shown, so every case also goes into one warning.
  Write-Host "::warning title=all-cases::$(($cases|ForEach-Object {"$($_.case)=$($_.status)"}) -join '; '); shellRestored=$($report.shellRestored); stopped: $(($cases|Where-Object {$_.case -eq 'harness-stop'}|ForEach-Object {$_.detail}) -join ' | ')"
