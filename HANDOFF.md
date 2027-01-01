@@ -8,7 +8,7 @@
 - Watchdog independently registers Ctrl+Alt+Shift+F11 before readiness acknowledgement. Deliberate two-press confirmation arms one worker: initial journal-bound immutable owner capability, pinned process revalidation, process-specific graceful event, 500ms grace, revalidation before same-process termination. Existing watchdog alone performs exclusive verified recovery after observed exit. Startup reveals pass one backend gate; direct renderer show denied. Routine shell restoration no longer revokes emergency coverage; readiness-event collisions are rejected. Full details/limitations and isolated QA gates: `P0_RECOVERY.md`.
 - Added pure confirmation/identity tests and `scripts/p0-emergency.test.mjs` source contracts. They have NOT been compiled/run. Local validation remains formatting/static inspection only; GitHub-hosted CI is authorized for the complete existing suites and artifact packaging, including P0-A contracts. Windows API/type integration, registration/failure/recovery behavior and native UX remain unverified. No stability claim; review before further steps.
 
-## Restart left the Windows taskbar and no Bloom: fixed in `next.9-p0a.14`, hosted runs pending, owner trial pending (2027-01-01)
+## Restart left the Windows taskbar and no Bloom: fixed in `next.9-p0a.14`, hosted tests passed, owner trial pending (2027-01-01)
 
 - Owner's machine, `next.9-p0a.11`, 2027-01-01 07:44: after Restart the old process took about 6 s to exit, and its watchdog keeps Ctrl+Alt+Shift+F11 until then by design. The new watchdog tried the chord once, 2 s after the restart, and gave up; `Phase::Failed` is never retried, so Bloom stayed hidden for 4 minutes until a second restart. p0a.12 has the same code.
 - `emergency_exit.rs`: `register_when_free` retries only while Windows reports the chord as taken, for up to 8 s, and stops if the owner exits. Any other failure is final at once. The chord is still registered before readiness is acknowledged.
@@ -18,10 +18,13 @@
 - The chord handover was reproduced on real Windows with an unused chord: one attempt fails with 1409, retrying succeeds when the holder exits after 3.9 s.
 - `p0a.13` (`6f1d505`, build run 53173676035, artifact 18414878974) was superseded before any install. Hosted run 53175211317, new `late-chord` workload: p0a.12 failed exactly as on the owner's machine (`ready=false`, Dock and Notch hidden), p0a.13 showed both in 2 of 2, but in 1 of 2 the Windows taskbar stayed beside the Smart Dock.
 - Cause: `init_dock` and `change_dock_mode` hid the native taskbar once; that fails while the readiness lock is busy, and the periodic check only repeats a hide that worked. `hide_native_taskbar` in `commands.rs` now retries for 4 s. The defect is older than this fix.
+- Build run 53176412784 on `ac23839`, artifact 18416975918, zip SHA-256 `9cbed8e15729b11d147ea59da64f5a591b39c22e7457a90bef6272b7c773a4e2`; compile, Rust tests and clippy passed there.
+- Hosted run 53177886379: `late-chord` 5 of 5 on p0a.14 with the taskbar hidden each time, p0a.12 control failed again; hover, mixed, peek and notch NO HANG, 0 stalls. Run 53178837427: the emergency chord ended Bloom from a blocked UI in 2 of 2 (`long-hang`). The older `emergency` scenario stops at "Actual owned UI hang not established" on p0a.12 as well, so that is the harness, not this change.
+- `late-chord` holds the chord from a test window; the real Restart button was not pressed. One display only. p0a.14 also carries everything in p0a.12, which the owner has not tried. Smart Displays moves to p0a.15.
 
 ## Batch 3, first part: `next.9-p0a.12` test build, hosted tests NO HANG, owner trial pending (2026-12-29)
 
-- Split in two: p0a.12 is Smart hiding (6A) and one language plus Settings (5); p0a.13 is Smart Displays, not started in code. Its prototype `../notch-language-review/smart-displays.html` waits for the owner's approval.
+- Split in two: p0a.12 is Smart hiding (6A) and one language plus Settings (5); Smart Displays (now p0a.15) is not started in code. Its prototype `../notch-language-review/smart-displays.html` waits for the owner's approval.
 - `be51ef2`: Smart hiding answers per display for Notch and Dock, no new thread (`smart_overlap.rs`).
 - `b02a0fb`: Launcher and Clipboard in the Notch language; every surface now takes the saved theme colour and opacity, which the Notch and Dock ignored before; native Acrylic removed. The owner's saved opacity 0.5 and Windows accent will therefore show.
 - `9ce8f72`, `34d772f`: six-page Settings (`src/settings/catalog.ts` lists every row), search, Undo, dots, compare, reveal on the real surfaces, right click opens a setting, settings in Search. CPU/RAM/disk/network widgets and App Separator left. Edge delays default to 150 ms.
