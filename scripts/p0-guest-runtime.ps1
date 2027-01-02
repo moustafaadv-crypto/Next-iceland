@@ -6,6 +6,7 @@ if($env:P0_SCENARIO -ceq 'notch'){
  $references=@(Get-ChildItem (Join-Path $PSHOME 'ref/*.dll') | ForEach-Object FullName)+@('System.Windows.Forms.dll','System.Windows.Forms.Primitives.dll','System.Drawing.Common.dll','System.Private.Windows.Core.dll','Microsoft.Win32.SystemEvents.dll' | ForEach-Object {Join-Path $PSHOME $_} | Where-Object {Test-Path -LiteralPath $_})
  Add-Type -Path (Join-Path $PSScriptRoot 'p0-guest-native.cs'),(Join-Path $PSScriptRoot 'p0-guest-notch.cs') -ReferencedAssemblies $references
 }else{Add-Type -Path (Join-Path $PSScriptRoot 'p0-guest-native.cs')}
+if($env:P0_TRANSPARENCY -ceq 'off'){$personalize='HKCU:\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize';if(!(Test-Path $personalize)){[void](New-Item $personalize -Force)};Set-ItemProperty $personalize -Name EnableTransparency -Value 0 -Type DWord}
 $clock=[Diagnostics.Stopwatch]::StartNew();$cases=[Collections.Generic.List[object]]::new();$owned=[Collections.Generic.List[object]]::new()
 $shellBefore=[P0Guest]::ShellState();$shellKey=$shellBefore | ConvertTo-Json -Depth 4 -Compress
 $baseProcesses=@(Get-Process -Name explorer,Runner.Worker,Runner.Listener,pwsh -ErrorAction SilentlyContinue | Select-Object Id,ProcessName,StartTime)
@@ -121,12 +122,28 @@ function Run-HoverScenario {
  if(!(Wait-Until {$ownerProcess.HasExited} 8) -or !(Wait-Until {Shell-Restored} 12)){throw 'Hover scenario failed graceful exit/restoration'}
 }
 # Full-size window peek from a Dock card. Without enough real peeks it is NOT EXERCISED.
+function Timed-Message($message){[UIntPtr]$answer=[UIntPtr]::Zero;$t=[Diagnostics.Stopwatch]::StartNew();$ok=[P0Guest]::SendMessageTimeoutW($fixtureWindow,$message,[IntPtr]::Zero,[IntPtr]::Zero,0,10000,[ref]$answer);if($ok -eq [IntPtr]::Zero){return -1};return [math]::Round($t.Elapsed.TotalMilliseconds,1)}
+function Cpu-Seconds {$sum=@{};foreach($name in 'dwm','bloom-next','msedgewebview2'){$sum[$name]=(Get-Process -Name $name -ErrorAction SilentlyContinue|Measure-Object CPU -Sum).Sum};return $sum}
+function Cpu-Since($start){$now=Cpu-Seconds;$out=[ordered]@{};foreach($name in 'dwm','bloom-next','msedgewebview2'){$out[$name]=[math]::Round($now[$name]-$start[$name],2)};return $out}
+# Whether this Windows accepts what glass.rs asks for, on a hidden window of this process.
+function Host-Backdrop {
+ Add-Type -Namespace P0 -Name Dwm -MemberDefinition '[DllImport("dwmapi.dll")] public static extern int DwmSetWindowAttribute(IntPtr h,int a,ref int v,int s);'
+ Add-Type -AssemblyName System.Windows.Forms;$form=[Windows.Forms.Form]::new();$on=1
+ try{return '0x{0:X8}' -f [P0.Dwm]::DwmSetWindowAttribute($form.Handle,17,[ref]$on,4)}finally{$form.Dispose()}
+}
 function Run-PeekScenario {
  $window=Start-Bloom $true 'fixed' 'fixed'
  if(!(Wait-Until {$null -ne [P0Guest]::DockWindow([uint32]$ownerProcess.Id)} 15)){throw 'Dock window did not become visible'}
- [void](Message $fixtureWindow 0x8003)
- if(![P0Guest]::IsWindowVisible($fixtureWindow)){throw 'Visible fixture prerequisite failed'}
+ # Measured, not cut at 200 ms as elsewhere: how long the show and idle messages really take.
+ $cpu=Cpu-Seconds;$clockStart=$clock.Elapsed.TotalSeconds
+ $show=Timed-Message 0x8003;$idle=@(1..40|ForEach-Object {(Timed-Message 0);Start-Sleep -Milliseconds 100})
+ if($show -lt 0 -or ![P0Guest]::IsWindowVisible($fixtureWindow)){throw 'Visible fixture prerequisite failed'}
+ $early=Cpu-Since $cpu;$earlySeconds=$clock.Elapsed.TotalSeconds-$clockStart
  Start-Sleep -Seconds 10
+ $cpu=Cpu-Seconds;Start-Sleep -Seconds 5;$rest=Cpu-Since $cpu
+ $measure=[ordered]@{showMs=$show;idleMaxMs=($idle|Measure-Object -Maximum).Maximum;idleOver50=@($idle|Where-Object {$_ -gt 50}).Count;cores=[Environment]::ProcessorCount;earlySeconds=[math]::Round($earlySeconds,1);earlyCpu=$early;restCpu5s=$rest;transparency=[string]$env:P0_TRANSPARENCY;hostBackdrop=(Host-Backdrop)}
+ Record 'fixture-latency' 'OBSERVED' ($measure|ConvertTo-Json -Depth 4 -Compress)
+ Write-Host "::warning title=fixture-latency::$($measure|ConvertTo-Json -Depth 4 -Compress)"
  $dockWindow=[P0Guest]::DockWindow([uint32]$ownerProcess.Id)
  $before=Owner-Resources
  $run=[P0Guest]::Peek($dockWindow.hwnd,[uint32]$ownerProcess.Id,$ownerCreated,240000,7000)

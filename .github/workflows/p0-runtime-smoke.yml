@@ -12,26 +12,43 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # Run 53352571548 (commit 27e9c23) passed hover, mixed, notch, late-chord, long-hang and upgrade.
-        # Its peek stopped before the workload: the test fixture did not answer in 200 ms. Unchanged
-        # repeats beside p0a.16 as control. Server 2025 stopped in preflight: one job to show why.
+        # p0a.17 kept the fixture from answering in 200 ms in 3 of 4 peek runs, p0a.16 in none of 3
+        # (runs 53352571548, 53353534199). Measured here with the blur on, and off through Windows'
+        # Transparency effects. Server 2025 has no WebView2 on its image; it is installed first.
         include:
-          - {scenario: peek, package: p0a.17, copy: a}
-          - {scenario: peek, package: p0a.17, copy: b}
-          - {scenario: peek, package: p0a.17, copy: c}
-          - {scenario: peek, package: p0a.16, copy: a}
-          - {scenario: peek, package: p0a.16, copy: b}
+          - {scenario: peek, package: p0a.17, copy: on-a}
+          - {scenario: peek, package: p0a.17, copy: on-b}
+          - {scenario: peek, package: p0a.17, copy: on-c}
+          - {scenario: peek, package: p0a.17, copy: off-a, transparency: 'off'}
+          - {scenario: peek, package: p0a.17, copy: off-b, transparency: 'off'}
+          - {scenario: peek, package: p0a.17, copy: off-c, transparency: 'off'}
+          - {scenario: peek, package: p0a.16, copy: on-a}
           - {scenario: hover, package: p0a.17, copy: w25, os: windows-2025}
+          - {scenario: mixed, package: p0a.17, copy: w25, os: windows-2025}
+          - {scenario: notch, package: p0a.17, copy: w25, os: windows-2025}
+          - {scenario: peek, package: p0a.17, copy: w25, os: windows-2025}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
+      - name: Install WebView2 where the image has none
+        if: ${{ matrix.os == 'windows-2025' }}
+        shell: pwsh
+        run: |
+          $setup = Join-Path $env:RUNNER_TEMP 'MicrosoftEdgeWebview2Setup.exe'
+          Invoke-WebRequest 'https://go.microsoft.com/fwlink/p/?LinkId=2124703' -OutFile $setup
+          $signature = Get-AuthenticodeSignature $setup
+          if ($signature.Status -ne 'Valid' -or $signature.SignerCertificate.Subject -notmatch 'O=Microsoft Corporation') { throw 'Not signed by Microsoft.' }
+          $p = Start-Process $setup -ArgumentList '/silent /install' -PassThru
+          if (!$p.WaitForExit(240000)) { throw 'WebView2 setup timed out.' }
+          Write-Host "::warning title=webview2::exit $($p.ExitCode)"
       - name: Verify guest and exact package; bounded owned emergency smoke only
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
           P0_SCENARIO: ${{ matrix.scenario }}
           P0_PACKAGE: ${{ matrix.package }}
+          P0_TRANSPARENCY: ${{ matrix.transparency }}
         run: ./scripts/p0-guest-preflight.ps1
       - name: Preserve sanitized bounded evidence
         if: ${{ always() }}
