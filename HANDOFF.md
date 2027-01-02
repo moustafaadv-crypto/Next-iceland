@@ -8,6 +8,15 @@
 - Watchdog independently registers Ctrl+Alt+Shift+F11 before readiness acknowledgement. Deliberate two-press confirmation arms one worker: initial journal-bound immutable owner capability, pinned process revalidation, process-specific graceful event, 500ms grace, revalidation before same-process termination. Existing watchdog alone performs exclusive verified recovery after observed exit. Startup reveals pass one backend gate; direct renderer show denied. Routine shell restoration no longer revokes emergency coverage; readiness-event collisions are rejected. Full details/limitations and isolated QA gates: `P0_RECOVERY.md`.
 - Added pure confirmation/identity tests and `scripts/p0-emergency.test.mjs` source contracts. They have NOT been compiled/run. Local validation remains formatting/static inspection only; GitHub-hosted CI is authorized for the complete existing suites and artifact packaging, including P0-A contracts. Windows API/type integration, registration/failure/recovery behavior and native UX remain unverified. No stability claim; review before further steps.
 
+## After p0a.16: local commits only, not pushed, not in a build, never tried in a running Bloom (2027-01-02)
+
+- `67f5fbd`: owner's Settings defaults (Start with Windows on, images kept with the Clipboard history, Notch/Dock/volume on every display), a fixed title bar, grouped Custom sizes. Saved choices still win.
+- `fef3772`: the Dock comes out whole and goes back. Region and Dock rectangle come from its resting place, other displays follow the pointer every 40 ms, and the real pointer is checked while the Dock counts as hovered. Permanent test: `scripts/dock-reveal.test.mjs`. Lateness on display 2 was not reproduced.
+- `3576207`, `51f40a7`: one blur behind every window, in each surface's own outline (`glass.rs`, `glass.ts`). It replaces the Acrylic described under p0a.16: `native_blur.rs` and `nativeBlur.ts` are gone, Settings and the Launcher have their 28px corners again, and the blur does not need focus. Windows' drop shadow behind those windows, which came with Acrylic, is gone too.
+- Blur strength: a stronger blur is possible, a weaker one is not. The owner saw the levels, found no real difference and kept the blur as it is (2027-01-02). Evidence: `../p0-local-trial/blur-strength-2027-01-02`. Do not propose it again.
+- Checked in an isolated Tauri window with the real bundles and synthetic data, at 100% display scale. Local checks for `51f40a7`: 280 TypeScript and 391 Rust tests (8 ignored) and the Node suites for UI, Dock and Launcher passed; the AI, installer and Windows-audit Node suites were not run.
+- Before a build: owner approval, then the hosted hang test. The hosted `upgrade` scenario still expects Bloom never to create a Run entry, which the new default contradicts; change it before its next run.
+
 ## `next.9-p0a.16` test build: blur, and no previews while Start is open. Hosted tests NO HANG, owner trial pending (2027-01-02)
 
 - Build approved by the owner 2027-01-02, without the Start attempt. Smart Displays moves to p0a.17.

@@ -17,6 +17,10 @@ Edit `settings.json` with any text editor while Bloom is running. Changes are ap
 
 ## Settings Keys
 
+`bloom-autostart` (`"true"` / `"false"`, on when nothing is saved) is Start with Windows. Only a saved off or a disable in Task Manager keeps it off.
+
+The blur behind Bloom's windows has no key: it has Windows' own strength, and follows Transparency effects in Windows settings. `bloom-theme-opacity` sets how much of it shows.
+
 `bloom-corner-radius` (`"0"`–`"60"`, default `"18"`) sets one shared corner radius for the screen corners, notch, expanded card, dock, and overlays. Older individual radius keys are read only as a migration fallback.
 
 ### Launcher hotkey — M1 development service
@@ -42,7 +46,7 @@ The old experimental `"Disabled"` shortcut sentinel is not this service's schema
 | ---------------------------------- | -------------------------------- | ------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `bloom-dock-enabled`               | `"true"` / `"false"`             | `"true"`      | Show or hide the Bloom Dock (taskbar replacement).                                                                                                                               |
 | `bloom-dock-mode`                  | `"fixed"` / `"smart"` / `"peek"` | `"smart"`     | Dock visibility behavior. **fixed** = always visible as AppBar. **smart** = auto-hide when overlapped by fullscreen apps. **peek** = hidden until cursor approaches bottom edge. |
-| `bloom-dock-displays`              | comma-separated screen numbers  | `"primary"`   | Show the dock on selected connected screens, e.g. `"1,3"`. Legacy `"primary"` and `"both"` values still work. |
+| `bloom-dock-displays`              | comma-separated screen numbers  | `"both"`   | Show the dock on every connected screen, or only the selected ones, e.g. `"1,3"`. `"both"` means every screen; the older `"primary"` still works. |
 | `bloom-dock-edge-delay`            | milliseconds `"0"`–`"2000"`      | `"100"`       | In smart/peek mode, how long the cursor must rest against the bottom screen edge before the dock appears. `"0"` reveals instantly.                                               |
 | `bloom-dock-preview-enabled`       | `"true"` / `"false"`             | `"true"`      | Show window thumbnail previews when hovering dock icons.                                                                                                                         |
 | `bloom-dock-icon-only`             | `"true"` / `"false"`             | `"false"`     | Minimal icon-only style (no background/padding around icons).                                                                                                                    |
@@ -63,7 +67,7 @@ The old experimental `"Disabled"` shortcut sentinel is not this service's schema
 | Key                      | Type                             | Default   | Description                                                                                                                    |
 | ------------------------ | -------------------------------- | --------- | ------------------------------------------------------------------------------------------------------------------------------ |
 | `bloom-notch-mode`       | `"fixed"` / `"smart"` / `"peek"` | `"fixed"` | Notch (top bar) visibility behavior. Same modes as dock. **peek** shows the notch briefly on media events and notifications.   |
-| `bloom-notch-displays`   | comma-separated screen numbers | `"primary"` | Show the notch on selected connected screens. Legacy `"primary"` and `"both"` values still work. |
+| `bloom-notch-displays`   | comma-separated screen numbers | `"both"` | Show the notch on every connected screen, or only the selected ones. `"both"` means every screen; the older `"primary"` still works. |
 | `bloom-notch-width-resting` | `"0.7"`–`"1.5"` | `"1"` | Width multiplier for the resting notch. |
 | `bloom-notch-width-device` | `"0.7"`–`"1.5"` | `"1"` | Width multiplier for device alerts. |
 | `bloom-notch-width-music` | `"0.7"`–`"1.5"` | `"1"` | Width multiplier for the music notch. |
@@ -122,7 +126,7 @@ The old experimental `"Disabled"` shortcut sentinel is not this service's schema
 | Key                                | Type                 | Default  | Description                                                              |
 | ---------------------------------- | -------------------- | -------- | ------------------------------------------------------------------------ |
 | `bloom-volume-overlay-enabled`     | `"true"` / `"false"` | `"true"` | Show Bloom volume HUD when volume changes (replaces native Windows OSD). |
-| `bloom-overlay-displays`           | comma-separated screen numbers | `"primary"` | Show the HUDs on selected connected screens. Legacy `"primary"` and `"both"` values still work. |
+| `bloom-overlay-displays`           | comma-separated screen numbers | `"both"` | Show the HUDs on every connected screen, or only the selected ones. `"both"` means every screen; the older `"primary"` still works. |
 | `bloom-volume-side`                | `"left"` / `"right"` | `"left"` | Choose the volume HUD edge; brightness uses the other edge. |
 | `bloom-overlay-edge-delay` | milliseconds `"0"`–`"800"` | `"0"` | Shared edge hover delay for volume and brightness. |
 | `bloom-volume-wheel-step` | percentage points `"1"`–`"10"` | `"2"` | Volume change per wheel notch on the HUD. |
@@ -244,9 +248,9 @@ with open(path, 'w') as f: json.dump(settings, f)
 
 - `bloom-clipboard-hotkey-enabled`: string boolean, default `false`; explicit Settings Apply registers through the existing hotkey worker, with conflict/error reporting.
 - `bloom-clipboard-hotkey`: string, default `Ctrl+Shift+V`. Independent of both Launcher shortcut keys; disabled until explicitly enabled.
-- Image capture is a separate, session-only opt-in held by Rust, default OFF even when text monitoring resumes by remembered consent. No image/history data or image-capture preference is written automatically. Save As is an explicit native-dialog PNG export.
+- `bloom-clipboard-images` (`"true"` / `"false"`, default `"true"`) keeps images with the Clipboard history. It matters only while history is on, which stays the user's own choice. An unreadable choice keeps images off. No image or history data is written automatically. Save As is an explicit native-dialog PNG export.
 - Clipboard history is one in-memory session store across virtual desktops; there are no production Workspace preferences in this milestone.
 
 ## M7.6 paste compatibility
 
-`bloom-clipboard-extended-paste`: boolean string, default `false`. Only explicit Settings consent enables synthesized Ctrl+V; Safe Paste stays default. Saved through the existing atomic Settings path, preserving unrelated keys. UI explains the residual foreground race and that delivery is not proof of insertion. No Clipboard content is persisted. Image consent stays session-only and independent; image storage bounds are documented in AGENTS/HANDOFF.
+`bloom-clipboard-extended-paste`: boolean string, default `false`. Only explicit Settings consent enables synthesized Ctrl+V; Safe Paste stays default. Saved through the existing atomic Settings path, preserving unrelated keys. UI explains the residual foreground race and that delivery is not proof of insertion. No Clipboard content is persisted. The image choice is saved separately in `bloom-clipboard-images`; image storage bounds are documented in AGENTS/HANDOFF.
