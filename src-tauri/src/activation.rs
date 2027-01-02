@@ -185,6 +185,24 @@ pub fn record(window: &Window, report: Option<Report>) {
     }
 }
 
+/// The real pointer in the calling Dock's own CSS pixels. Reads the registered
+/// window, never the UI thread.
+#[tauri::command]
+pub fn dock_pointer(window: Window) -> Option<(f64, f64)> {
+    if surface(window.label()) != Some("dock") {
+        return None;
+    }
+    let frame = current_frame(window.label())?;
+    let mut point = windows::Win32::Foundation::POINT::default();
+    unsafe { windows::Win32::UI::WindowsAndMessaging::GetCursorPos(&mut point) }.ok()?;
+    (frame.dpi > 0.0).then(|| {
+        (
+            f64::from(point.x - frame.origin.0) / frame.dpi,
+            f64::from(point.y - frame.origin.1) / frame.dpi,
+        )
+    })
+}
+
 pub fn contains(app: &AppHandle, label: &str, x: i32, y: i32) -> bool {
     contains_with_dpi(app, label, x, y).0
 }

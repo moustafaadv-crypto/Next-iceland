@@ -243,6 +243,7 @@ fn main() {
                     update_dock_rect,
                     update_notch_rect,
                     window_region::set_window_region,
+                    activation::dock_pointer,
                     set_dock_hovered,
                     set_dock_popup_active,
                     set_notch_hovered,

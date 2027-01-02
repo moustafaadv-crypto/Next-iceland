@@ -3035,7 +3035,9 @@ fn update_dock_interaction(
     // Hot-edge detection (Bottom edge). Only a dwelled (armed) edge, a dock
     // hover, or a recent hover reveals the dock — a pass through the band does
     // not.
-    let in_dock_hover = DOCK_IS_HOVERED.load(Ordering::Relaxed);
+    // The webview's word alone is not enough: its reports can arrive out of
+    // order, and it may miss the pointer leaving.
+    let in_dock_hover = is_click_interactive && DOCK_IS_HOVERED.load(Ordering::Relaxed);
     let scale = dock_win.scale_factor().unwrap_or(1.0);
     let edge_armed = dock_edge_armed_for(app_handle, cursor, now, scale);
     let at_bottom_edge = cursor.y >= (mon_y + mon_h - (BOTTOM_EDGE_BAND_PX * scale) as i32)
@@ -3098,8 +3100,11 @@ fn update_dock_interaction(
 
 /// Keeps dock hit-testing fresh while the cursor is stationary: completes a
 /// pending bottom-edge dwell and catches boundary crossings the movement-only
-/// hook misses (so the click-through flip always happens).
+/// hook misses (so the click-through flip always happens). Other displays are
+/// followed the same way, since Windows at times sends the hook nothing for
+/// seconds; they cost nothing while the pointer rests away from their edges.
 fn setup_dock_edge_watchdog(app_handle: AppHandle) {
+    let mut last = (i32::MIN, i32::MIN);
     std::thread::spawn(move || loop {
         std::thread::sleep(Duration::from_millis(BOTTOM_EDGE_POLL_MS));
         if CAPTURE_UI_ACTIVE.load(Ordering::Relaxed) || SHUTTING_DOWN.load(Ordering::Relaxed) {
@@ -3111,7 +3116,9 @@ fn setup_dock_edge_watchdog(app_handle: AppHandle) {
         }
         let fg_fs = CURRENT_FOREGROUND_FULLSCREEN.load(Ordering::Relaxed);
         update_dock_interaction(&app_handle, pt, now_ms(), fg_fs);
-        if crate::multi_monitor::dock_edge_pending() {
+        let moved = (pt.x, pt.y) != last;
+        last = (pt.x, pt.y);
+        if moved || crate::multi_monitor::edges_in_use() {
             crate::multi_monitor::update_cursor(&app_handle, pt, now_ms());
         }
     });

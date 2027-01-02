@@ -352,6 +352,15 @@ const Dock = memo(function Dock() {
 
 	const previewArea = useRef<RegionRect | null>(null);
 	const refreshPreviewLayout = useRef<() => void>(() => {});
+	// The Dock slides in from below. Windows is told where it will rest: measured
+	// during the slide, only the part on screen so far could be drawn and hovered.
+	const restingBar = (): DOMRect | null => {
+		const bar = dockRef.current?.getBoundingClientRect();
+		const host = dockContainerRef.current?.getBoundingClientRect();
+		if (!bar || !host) return null;
+		const y = host.bottom - bar.height + (isHidden ? 100 : 0);
+		return new DOMRect(bar.x, y, bar.width, bar.height);
+	};
 	const reportDockRect = useRef<() => void>(() => {});
 	const reportDockRegion = useRef<() => void>(() => {});
 	const previewLeaveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -480,8 +489,8 @@ const Dock = memo(function Dock() {
 	const activationSignature = useRef("");
 	useEffect(() => {
 		const updateRect = () => {
-			if (dockRef.current) {
-				const rect = dockRef.current.getBoundingClientRect();
+			const rect = restingBar();
+			if (dockRef.current && rect) {
 				const preview =
 					previewRef.current?.dataset.previewSpatial === "ready" ? previewRef.current : null;
 				const previewBox =
@@ -1171,7 +1180,7 @@ const Dock = memo(function Dock() {
 	// clicks on the secondary display, whose window has no primary click-through hook.
 	useEffect(() => {
 		const updatePreviewRegion = () => {
-			const bar = dockRef.current?.getBoundingClientRect();
+			const bar = restingBar();
 			const wanted: RegionRect[] = [];
 			if (bar && !isHidden && isVisible)
 				wanted.push(
@@ -1447,6 +1456,33 @@ const Dock = memo(function Dock() {
 		// to avoid a feedback loop that keeps the dock open.
 		invoke("set_dock_hovered", { hovered: isDockHovered }).catch(() => {});
 	}, [isDockHovered]);
+
+	// The browser only notices the pointer leaving when it moves, and not always
+	// then: a card that closes under a resting pointer left the Dock out. So the
+	// real position is checked while the Dock counts as hovered.
+	const pointerHeld =
+		isDragging || fileDragActive || draggedWindow !== null || pressedApp !== null;
+	useEffect(() => {
+		if (!isDockHovered || pointerHeld) return;
+		let misses = 0;
+		const timer = setInterval(async () => {
+			const point = await invoke<[number, number] | null>("dock_pointer").catch(() => null);
+			if (!point) return;
+			const [x, y] = point;
+			const over = [dockRef.current, previewRef.current].some((element) => {
+				const box = element?.getBoundingClientRect();
+				return (
+					box && x >= box.left - 4 && x <= box.right + 4 && y >= box.top - 4 && y <= box.bottom + 4
+				);
+			});
+			misses = over ? 0 : misses + 1;
+			if (misses < 2) return;
+			isPreviewHoveredRef.current = false;
+			setIsDockHovered(false);
+			leavePreviewApp();
+		}, 200);
+		return () => clearInterval(timer);
+	}, [isDockHovered, pointerHeld]);
 
 	useEffect(() => {
 		const handleBlur = () => {
@@ -2248,6 +2284,12 @@ const Dock = memo(function Dock() {
 		];
 	};
 
+	const settled = () => {
+		refreshPreviewLayout.current();
+		reportDockRect.current();
+		reportDockRegion.current();
+	};
+
 	const iconVariants = {
 		idle: { y: 0, scale: 1 },
 		hover: { y: -4, scale: 1.1 },
@@ -2313,11 +2355,13 @@ const Dock = memo(function Dock() {
 			>
 				<motion.div
 					ref={dockRef}
-					onAnimationComplete={() => refreshPreviewLayout.current()}
-					onLayoutAnimationComplete={() => refreshPreviewLayout.current()}
+					onAnimationComplete={settled}
+					onLayoutAnimationComplete={settled}
 					layout
 					className={`dock ${isExpanded && isVisible ? "dock-expanded" : ""} ${isImpacted && !isExpanded && !isHidden ? "dock-impacted" : ""} ${isAdaptive ? "dock-adaptive" : ""}`}
 					onMouseEnter={() => setIsDockHovered(true)}
+					// The browser may not have noticed the pointer leaving, see above.
+					onMouseMove={() => setIsDockHovered(true)}
 					onPointerDownCapture={edgeWatch.used}
 					onMouseLeave={() => {
 						setIsDockHovered(false);

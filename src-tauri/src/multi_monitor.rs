@@ -372,14 +372,18 @@ pub fn update_cursor(app: &AppHandle, cursor: windows::Win32::Foundation::POINT,
     }
 }
 
-/// Finish a pending dwell while the cursor is stationary on another monitor.
-pub fn dock_edge_pending() -> bool {
-    let pending = |states: &HashMap<usize, DockEdgeDwell>| {
-        states.values().any(|s| s.entered_ms != 0 && !s.armed)
-    };
-    NOTCH_EDGE_DWELLS
-        .lock()
-        .is_ok_and(|states| pending(&states))
+/// A dwell to finish, or an open edge to close, on another monitor while the
+/// cursor is stationary.
+pub fn edges_in_use() -> bool {
+    let pending = |states: &HashMap<usize, DockEdgeDwell>| states.values().any(|s| s.entered_ms != 0);
+    SECONDARY_TOP_HOVER.load(Ordering::Relaxed)
+        || SECONDARY_BOTTOM_HOVER.load(Ordering::Relaxed)
+        || OTHER_HOVERS
+            .lock()
+            .is_ok_and(|hovers| hovers.values().any(|&(top, bottom)| top || bottom))
+        || NOTCH_EDGE_DWELLS
+            .lock()
+            .is_ok_and(|states| pending(&states))
         || DOCK_EDGE_DWELLS.lock().is_ok_and(|states| pending(&states))
 }
 
@@ -1349,7 +1353,30 @@ mod tests {
     }
 
     #[test]
+    fn an_open_edge_is_followed_until_the_pointer_leaves_it() {
+        let _guard = EDGE_STATE.lock().unwrap_or_else(|e| e.into_inner());
+        super::reset_pending_edges();
+        let step = |inside, now| {
+            super::DOCK_EDGE_DWELLS
+                .lock()
+                .unwrap()
+                .entry(7)
+                .or_default()
+                .update(inside, inside, now, 100)
+        };
+        assert!(!step(true, 1000));
+        assert!(step(true, 1100));
+        assert!(super::edges_in_use(), "closing it must not need the hook");
+        assert!(!step(false, 1200));
+        assert!(!super::edges_in_use());
+    }
+
+    /// Two tests share the real statics.
+    static EDGE_STATE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+    #[test]
     fn capture_transition_clears_pending_intent_on_every_display() {
+        let _guard = EDGE_STATE.lock().unwrap_or_else(|e| e.into_inner());
         super::NOTCH_EDGE_DWELLS
             .lock()
             .unwrap()
@@ -1362,9 +1389,9 @@ mod tests {
             .entry(3)
             .or_default()
             .update(true, true, 1000, 100);
-        assert!(super::dock_edge_pending());
+        assert!(super::edges_in_use());
         super::reset_pending_edges();
-        assert!(!super::dock_edge_pending());
+        assert!(!super::edges_in_use());
         assert!(super::NOTCH_EDGE_DWELLS.lock().unwrap().is_empty());
         assert!(super::DOCK_EDGE_DWELLS.lock().unwrap().is_empty());
     }

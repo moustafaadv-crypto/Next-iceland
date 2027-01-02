@@ -21,10 +21,20 @@ const apps = [
 ];
 // Stands in for the OLE drop target: `dockQa.drag("move", x, y)`, then `dockQa.calls`.
 const calls: string[] = [];
+const query = new URLSearchParams(location.search);
+const label = query.get("window") || "dock";
+// What the Dock last told Windows: where it may draw, and where it is.
+const native: { region: any[]; rect: any; pointer: [number, number] | null } = {
+	region: [],
+	rect: null,
+	pointer: null
+};
 let dragId = 0;
 Object.assign(window, {
 	dockQa: {
 		calls,
+		native,
+		emit,
 		drag: (phase: string, x = 0, y = 0) =>
 			emit("dock-file-drag", {
 				phase,
@@ -47,7 +57,7 @@ paint.fillStyle = "#ffffff";
 paint.fillRect(0, 0, 320, 180);
 const blank = canvas.toDataURL("image/png");
 const settings = {
-	"bloom-dock-mode": "fixed",
+	"bloom-dock-mode": query.get("mode") || "fixed",
 	"bloom-dock-cards": new URLSearchParams(location.search).get("cards") || "attached",
 	"bloom-theme-mode": new URLSearchParams(location.search).get("theme") || "dark"
 };
@@ -86,6 +96,10 @@ mockIPC(
 		if (cmd === "focus_window") calls.push(`focus_window ${(args as any).hwnd} ${(args as any).open}`);
 		if (cmd === "dock_window_peek")
 			calls.push(`dock_window_peek ${(args as any).hwnd} ${JSON.stringify((args as any).cards)}`);
+		if (cmd === "set_window_region") native.region = (args as any).rects;
+		if (cmd === "update_dock_rect") native.rect = (args as any).rect;
+		if (cmd === "dock_pointer") return native.pointer;
+		if (cmd === "set_dock_hovered") calls.push(`set_dock_hovered ${(args as any).hovered}`);
 		if (cmd === "load_settings") return settings;
 		if (cmd === "load_pinned_apps" || cmd === "get_active_windows") return structuredClone(apps);
 		if (["get_installed_apps", "get_dock_extras", "get_tray_apps"].includes(cmd)) return [];
@@ -107,7 +121,7 @@ mockIPC(
 	},
 	{ shouldMockEvents: true }
 );
-mockWindows("dock");
+mockWindows(label);
 void import("../src/Dock").then(({ default: Dock }) =>
 	createRoot(document.getElementById("root")!).render(<Dock />)
 );
