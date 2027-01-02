@@ -111,6 +111,8 @@ export function placeOutline(path: string, x: number, y: number, scale: number):
 const EDGES: Edge[] = ["top", "bottom", "left", "right"];
 /** Surfaces with a background of their own, beside the edge-bound ones. */
 const BOXES = [
+	".settings-container",
+	".command-shell",
 	".activity-bubble",
 	".shelf-capsule",
 	".status-tooltip",
@@ -131,12 +133,19 @@ const radiiOf = (style: CSSStyleDeclaration): Radii => [
 ];
 
 /** The blur is there or not: it has no opacity, so a fading surface takes it
- * as soon as it can be seen. */
+ * as soon as it can be seen. Settings hides its whole root under a loader with
+ * the same outline, which the blur belongs under as well. */
 function shows(element: Element, root: Element): boolean {
 	let opacity = 1;
 	for (let at: Element | null = element; at && at !== root; at = at.parentElement) {
 		const style = getComputedStyle(at);
-		if (style.display === "none" || (at === element && style.visibility === "hidden")) return false;
+		if (style.display === "none") return false;
+		if (
+			at === element &&
+			style.visibility === "hidden" &&
+			getComputedStyle(root).visibility !== "hidden"
+		)
+			return false;
 		opacity *= parseFloat(style.opacity);
 	}
 	return opacity > 0.1;

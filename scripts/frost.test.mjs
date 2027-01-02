@@ -57,13 +57,20 @@ test("every surface follows the chosen opacity, with a solid accessibility fallb
 		"prefers-reduced-motion"
 	])
 		assert.ok(css.includes(s), s);
-	// A native backdrop paints the whole window and caps its corners at 8px, so
-	// only Settings and the Launcher window (Apps and Clipboard) have it (approved
-	// 2027-01-01 and 2027-01-02), and nothing here or in the Dock.
-	assert.match(read("src-tauri/src/native_blur.rs"), /matches!\(label, "settings" \| "launcher"\)/);
-	assert.match(read("src/Settings.css"), /:root\.native-blur #root \.settings-container/);
-	assert.match(read("src/command-shell/shell.css"), /:root\.native-blur #root \.command-shell/);
-	assert.doesNotMatch(css + read("src/theme.ts") + read("src/Dock.css"), /native-blur|native_blur/);
+	// Every window has the same blur, in its surfaces' own outline (approved
+	// 2027-01-02). Acrylic capped a window's corners at 8px and is gone.
+	for (const entry of [
+		"src/main.tsx",
+		"src/dock-main.tsx",
+		"src/Overlay.tsx",
+		"src/Settings.tsx",
+		"src/command-shell/entry.tsx"
+	])
+		assert.match(read(entry), /^startGlass\(\);$/m, entry);
+	for (const panel of [".settings-container", ".command-shell"])
+		assert.ok(read("src/glass.ts").includes(`"${panel}"`), panel);
+	assert.match(read("src-tauri/src/launcher_ipc.rs"), /"set_glass"/);
+	assert.doesNotMatch(read("src-tauri/src/glass.rs"), /SYSTEMBACKDROP|WINDOW_CORNER/);
 	assert.doesNotMatch(css + read("src/theme.ts") + read("src/Dock.css"), /native-frost|frost_material/);
 	assert.doesNotMatch(read("src-tauri/Cargo.toml"), /window-vibrancy/);
 	assert.match(css, /--frost-surface: var\(--bloom-bg-expanded/);

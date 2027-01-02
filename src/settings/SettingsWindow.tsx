@@ -1,11 +1,4 @@
-import {
-	useCallback,
-	useEffect,
-	useLayoutEffect,
-	useRef,
-	useState,
-	type CSSProperties
-} from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { getVersion } from "@tauri-apps/api/app";
 import { listen } from "@tauri-apps/api/event";
@@ -23,7 +16,6 @@ import {
 import { BloomIconButton, BloomSearchField, NotchButton } from "../design-system/controls";
 import { isComposing } from "../keyboardInput";
 import { initTheme } from "../theme";
-import { useNativeBlur } from "../design-system/nativeBlur";
 import {
 	findSettings,
 	pageLabel,
@@ -70,7 +62,6 @@ export function SettingsWindow() {
 	const scale = Number(store.value("bloom-scale")) || 1;
 
 	useEffect(() => initTheme(), []);
-	useNativeBlur();
 	useEffect(() => {
 		if (!loaded) return;
 		document.documentElement.dataset.settingsReady = "true";
@@ -317,7 +308,7 @@ export function SettingsWindow() {
 		<div
 			className="settings-container bloom-design-system"
 			dir="ltr"
-			style={{ zoom: scale, "--panel-zoom": scale } as CSSProperties}
+			style={{ zoom: scale }}
 			inert={closing}
 		>
 			<div className="set-drag" data-tauri-drag-region />

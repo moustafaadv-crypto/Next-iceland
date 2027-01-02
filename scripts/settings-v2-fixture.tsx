@@ -151,7 +151,7 @@ mockIPC(
 			if (action.op === "include") usage.excluded = [];
 			return structuredClone(usage);
 		}
-		if (cmd === "native_blur") return q.get("blur") === "1";
+		if (cmd === "set_glass") return q.get("blur") === "1";
 		if (cmd === "take_settings_target") return target.splice(0)[0] ?? null;
 		if (cmd === "plugin:autostart|enable") return void (autostart.on = true);
 		if (cmd === "plugin:autostart|disable") return void (autostart.on = false);

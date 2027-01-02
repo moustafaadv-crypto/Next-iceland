@@ -144,6 +144,7 @@ void (async () => {
 		return invoke(cmd, args, options);
 	};
 	const { CommandShell } = await import("../src/command-shell/shell");
+	(await import("../src/glass")).startGlass();
 	root = createRoot(document.getElementById("root")!);
 	root.render(<CommandShell />);
 })();

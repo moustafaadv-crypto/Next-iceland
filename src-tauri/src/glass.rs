@@ -1,17 +1,18 @@
-//! Windows' own blur in any outline, behind the transparent Bloom windows.
+//! Windows' own blur in any outline, behind every Bloom window.
 //!
-//! `native_blur` fills a whole window, so it suits only windows that are one
-//! panel. Here a composition tree sits in the same window, below the webview,
-//! and holds one host backdrop brush clipped to the outline the webview draws.
-//! The webview keeps its own tint, edges and shadows on top.
+//! A composition tree sits in the window, below the webview, and holds one host
+//! backdrop brush clipped to the outline the webview draws. The webview keeps
+//! its own tint, edges and shadows on top. Acrylic, which Settings and the
+//! Launcher had, fills a whole window, caps its corners at 8px and turns solid
+//! without focus.
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::mem::ManuallyDrop;
 
-use windows::core::{implement, Interface, Result};
+use windows::core::{implement, w, Interface, Result};
 use windows::Graphics::{IGeometrySource2D, IGeometrySource2D_Impl};
 use windows::System::{DispatcherQueue, DispatcherQueueController};
-use windows::Win32::Foundation::{E_NOTIMPL, HWND, RECT};
+use windows::Win32::Foundation::{ERROR_SUCCESS, E_NOTIMPL, HWND, RECT};
 use windows::Win32::Graphics::Direct2D::Common::{
     D2D1_BEZIER_SEGMENT, D2D1_FIGURE_BEGIN_FILLED, D2D1_FIGURE_END_CLOSED, D2D1_FILL_MODE_WINDING,
     D2D_SIZE_F,
@@ -22,6 +23,7 @@ use windows::Win32::Graphics::Direct2D::{
     D2D1_SWEEP_DIRECTION_COUNTER_CLOCKWISE,
 };
 use windows::Win32::Graphics::Dwm::{DwmSetWindowAttribute, DWMWA_USE_HOSTBACKDROPBRUSH};
+use windows::Win32::System::Registry::{RegGetValueW, HKEY_CURRENT_USER, RRF_RT_REG_DWORD};
 use windows::Win32::System::WinRT::Composition::ICompositorDesktopInterop;
 use windows::Win32::System::WinRT::Graphics::Direct2D::{
     IGeometrySource2DInterop, IGeometrySource2DInterop_Impl,
@@ -36,8 +38,6 @@ use windows::UI::Composition::{
     CompositionColorBrush, CompositionPath, CompositionPathGeometry, Compositor, SpriteVisual,
 };
 use windows_numerics::{Vector2, Vector3};
-
-use crate::native_blur::transparency_on;
 
 /// One step of an outline, in the window's CSS pixels.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -180,7 +180,7 @@ struct Shared {
     factory: ID2D1Factory,
 }
 /// Acrylic evens out what it blurs, so that text stays readable over any page.
-/// These bring the plain blur near it, measured beside Settings (2027-01-02).
+/// These bring the plain blur near it, measured beside the Acrylic that Settings had (2027-01-02).
 const DARK_VEIL: Color = Color {
     A: 120,
     R: 40,
@@ -213,13 +213,46 @@ thread_local!(static STATE: ManuallyDrop<RefCell<State>> = ManuallyDrop::default
 /// path removes it. False where Windows cannot do it or transparency is off.
 #[tauri::command]
 pub fn set_glass(window: tauri::WebviewWindow, path: String, dark: bool) -> bool {
-    if matches!(window.label(), "settings" | "launcher") {
-        return false;
-    }
     let (Ok(hwnd), Ok(scale)) = (window.hwnd(), window.scale_factor()) else {
         return false;
     };
+    let key = hwnd.0 as isize;
+    if !STATE.with(|state| state.borrow().windows.contains_key(&key)) {
+        // Settings and the Launcher are destroyed when they close, and Windows
+        // may give their handle to a later window.
+        window.on_window_event(move |event| {
+            if matches!(event, tauri::WindowEvent::Destroyed) {
+                forget(key);
+            }
+        });
+    }
     apply(hwnd, &path, scale as f32, dark)
+}
+
+fn forget(key: isize) {
+    STATE.with(|state| {
+        if let Ok(mut state) = state.try_borrow_mut() {
+            state.windows.remove(&key);
+        }
+    });
+}
+
+/// Transparency effects in Windows settings. On unless switched off.
+fn transparency_on() -> bool {
+    let mut value = 1u32;
+    let mut size = std::mem::size_of::<u32>() as u32;
+    let read = unsafe {
+        RegGetValueW(
+            HKEY_CURRENT_USER,
+            w!("Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize"),
+            w!("EnableTransparency"),
+            RRF_RT_REG_DWORD,
+            None,
+            Some((&mut value as *mut u32).cast()),
+            Some(&mut size),
+        )
+    };
+    read != ERROR_SUCCESS || value != 0
 }
 
 impl Shared {

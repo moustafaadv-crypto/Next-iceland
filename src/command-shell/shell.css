@@ -9,10 +9,6 @@
 	padding: var(--ui-space-4) var(--ui-space-4) var(--ui-space-3);
 	color: var(--ui-text);
 }
-/* The native blur fills the window up to the 8px corner Windows gives it. */
-:root.native-blur #root .command-shell {
-	border-radius: 8px;
-}
 .command-header {
 	display: flex;
 	align-items: center;

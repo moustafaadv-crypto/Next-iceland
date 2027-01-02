@@ -22,11 +22,6 @@ body,
 	border-radius: var(--ui-radius-panel);
 	font: 500 13px/1.4 var(--ui-font);
 }
-/* The native blur fills the window up to the 8px corner Windows gives it. A
-   rounder panel would leave the blur showing as a second corner. */
-:root.native-blur #root .settings-container {
-	border-radius: calc(8px / var(--panel-zoom, 1));
-}
 .settings-container *,
 .settings-container *::before {
 	box-sizing: border-box;
