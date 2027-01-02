@@ -91,6 +91,7 @@ $result=[ordered]@{
 }
 $json=$result | ConvertTo-Json -Depth 7
 Write-Output $json
+if(!$desktopCandidate -or !$hotkey -or !@($runtime | Where-Object fileFound).Count){Write-Host "::warning title=preflight::$($result|ConvertTo-Json -Depth 7 -Compress)"}
 @('## P0 environment preflight','```json',$json,'```','Desktop presence is not evidence of delivered physical keyboard input or safe hang containment. No Bloom application was built, installed or started.') | Add-Content $env:GITHUB_STEP_SUMMARY
 
 . (Join-Path $PSScriptRoot "p0-guest-runtime.ps1")
