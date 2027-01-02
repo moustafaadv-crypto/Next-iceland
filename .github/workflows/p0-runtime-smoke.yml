@@ -12,10 +12,16 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # The workload matrix last ran on this package in run 53186005304 (commit b2e6f1a).
+        # upgrade last ran on p0a.15 in run 53187348928 (commit 74bfb63).
+        # hover: sustained Dock hover. mixed: overlapping Dock, Notch, Launcher and Clipboard use.
         include:
-          # upgrade: from p0a.14 to this package, then over itself. Start with Windows only.
-          - {scenario: upgrade, package: p0a.15, copy: a}
+          - {scenario: hover, package: p0a.16, copy: a}
+          - {scenario: mixed, package: p0a.16, copy: a}
+          - {scenario: peek, package: p0a.16, copy: a}
+          - {scenario: notch, package: p0a.16, copy: a}
+          - {scenario: late-chord, package: p0a.16, copy: a}
+          - {scenario: late-chord, package: p0a.16, copy: b}
+          - {scenario: long-hang, package: p0a.16, copy: a}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
