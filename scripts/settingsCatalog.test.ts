@@ -139,6 +139,11 @@ test("search finds settings in Arabic, English and the wrong keyboard", () => {
 
 test("a row knows when it is away from its default", () => {
 	for (const { id } of SETTINGS) expect(isChanged(id, saved()), id).toBe(false);
+	// On every display by default; "1,2" is the same while two are connected.
+	expect(isChanged("where", saved({ "bloom-dock-displays": "1,2" }), 2)).toBe(false);
+	expect(isChanged("where", saved({ "bloom-dock-displays": "1,2" }), 3)).toBe(true);
+	expect(isChanged("where", saved({ "bloom-overlay-displays": "primary" }), 2)).toBe(true);
+	expect(isChanged("where", saved({ "bloom-notch-displays": "" }), 1)).toBe(true);
 	expect(isChanged("size", saved({ "bloom-scale": "1.0" }))).toBe(false);
 	expect(isChanged("size", saved({ "bloom-scale": "1.1" }))).toBe(true);
 	// A colour kept from before is no change while the theme is Dark.

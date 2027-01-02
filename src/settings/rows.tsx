@@ -23,9 +23,11 @@ import type { Store } from "./store";
 import {
 	accentPatch,
 	colorPatch,
+	DEFAULTS,
 	dockPlaceOn,
 	edgeDelay,
 	edgeDelayPatch,
+	isChanged,
 	isHex,
 	openDockPlaces,
 	STOPS,
@@ -90,14 +92,27 @@ const PANELS = [
 	["bloom-notch-devices-enabled", "Devices"]
 ] as const;
 const SWATCHES = ["#0E5A6B", "#5B2A86", "#8A3324", "#F2C230"];
-const SIZES = [
-	["bloom-notch-width-resting", "Notch width", STOPS.width],
-	["bloom-notch-width-music", "Notch width with music", STOPS.width],
-	["bloom-notch-width-device", "Device message width", STOPS.width],
-	["bloom-notch-card-calendar-scale", "Calendar panel", STOPS.panel],
-	["bloom-notch-card-command-center-scale", "Controls panel", STOPS.panel],
-	["bloom-notch-card-devices-scale", "Devices panel", STOPS.panel],
-	["bloom-notch-card-music-scale", "Music panel", STOPS.panel]
+/** The key, the name beside its slider, and the full name for Undo and screen readers. */
+const SIZE_GROUPS = [
+	{
+		title: "Closed Notch width",
+		stops: STOPS.width,
+		sizes: [
+			["bloom-notch-width-resting", "Normal", "Notch width"],
+			["bloom-notch-width-music", "With music", "Notch width with music"],
+			["bloom-notch-width-device", "Device message", "Device message width"]
+		]
+	},
+	{
+		title: "Open panel size",
+		stops: STOPS.panel,
+		sizes: [
+			["bloom-notch-card-calendar-scale", "Calendar", "Calendar panel"],
+			["bloom-notch-card-command-center-scale", "Controls", "Controls panel"],
+			["bloom-notch-card-devices-scale", "Devices", "Devices panel"],
+			["bloom-notch-card-music-scale", "Music", "Music panel"]
+		]
+	}
 ] as const;
 const START_ICONS = [
 	["default", "/bloom.png", "Bloom"],
@@ -814,12 +829,17 @@ export function rowView(id: RowId, label: string, ctx: RowContext): RowView {
 						value={edgeDelay(store.get) as keyof typeof EDGE_DELAYS | ""}
 						options={(Object.keys(EDGE_DELAYS) as (keyof typeof EDGE_DELAYS)[]).map((name) => ({
 							id: name,
-							label: name
+							label:
+								String(EDGE_DELAYS[name]) === DEFAULTS["bloom-dock-edge-delay"]
+									? `${name} (default)`
+									: name
 						}))}
 						onChoose={(name) => store.change(label, edgeDelayPatch(name))}
 					/>
 				),
-				note: edgeDelay(store.get) ? undefined : "Now different for each edge. Choose one for all."
+				note: edgeDelay(store.get)
+					? undefined
+					: "The edges still have different older values. Choose one for all."
 			};
 		case "power": {
 			const leave = (command: string) => async () => {
@@ -1045,20 +1065,25 @@ export function rowView(id: RowId, label: string, ctx: RowContext): RowView {
 					<Fold
 						id={id}
 						ctx={ctx}
-						summary={SIZES.every(([key]) => Number(store.value(key)) === 1) ? "Default" : "Custom"}
+						summary={isChanged(id, store.get) ? "Custom" : "Default"}
 					/>
 				),
-				inside: SIZES.map(([key, name, stops]) => (
-					<SubRow key={key} label={name}>
-						<StopSlider
-							{...{ store, stops }}
-							label={name}
-							name={name}
-							saved={key}
-							unit="%"
-							factor={100}
-						/>
-					</SubRow>
+				inside: SIZE_GROUPS.map(({ title, stops, sizes }) => (
+					<section key={title} className="set-sizes" aria-label={title}>
+						<h2>{title}</h2>
+						{sizes.map(([key, short, name]) => (
+							<SubRow key={key} label={short}>
+								<StopSlider
+									{...{ store, stops }}
+									label={name}
+									name={name}
+									saved={key}
+									unit="%"
+									factor={100}
+								/>
+							</SubRow>
+						))}
+					</section>
 				))
 			};
 		case "dock":

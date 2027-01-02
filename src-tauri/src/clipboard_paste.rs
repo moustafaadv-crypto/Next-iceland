@@ -51,10 +51,16 @@ pub fn clipboard_paste_configure(
     window: tauri::WebviewWindow,
     enabled: bool,
 ) -> Result<bool, String> {
-    use tauri::Manager;
     if window.label() != "settings" || crate::state::SHUTTING_DOWN.load(Ordering::Relaxed) {
         return Err("Paste preference unavailable.".into());
     }
+    save_flag(&app, EXTENDED_KEY, enabled)?;
+    EXTENDED.store(enabled, Ordering::Release);
+    Ok(enabled)
+}
+/// Saves one Clipboard on/off choice. Never any content.
+pub fn save_flag(app: &tauri::AppHandle, key: &str, enabled: bool) -> Result<(), String> {
+    use tauri::Manager;
     let _guard = crate::state::SETTINGS_FILE_LOCK
         .lock()
         .map_err(|_| "Settings unavailable.")?;
@@ -64,11 +70,10 @@ pub fn clipboard_paste_configure(
         .map_err(|_| "Settings unavailable.")?
         .join("settings.json");
     let mut settings = crate::utils::read_settings_file(&path)?;
-    settings.insert(EXTENDED_KEY.into(), enabled.to_string().into());
+    settings.insert(key.into(), enabled.to_string().into());
     crate::utils::write_settings_file(&path, &settings)?;
     crate::utils::replace_settings_cache(settings);
-    EXTENDED.store(enabled, Ordering::Release);
-    Ok(enabled)
+    Ok(())
 }
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Transport {

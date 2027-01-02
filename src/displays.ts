@@ -1,4 +1,4 @@
-/** Which displays a surface is on: "primary", "both", or numbers such as "1,2". */
+/** Which displays a surface is on: "both" (every one, the default), "primary", or numbers such as "1,2". */
 export function selectedDisplay(value: string, index: number): boolean {
 	if (value === "both") return true;
 	if (value === "primary") return index === 1;

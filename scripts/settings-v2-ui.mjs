@@ -229,7 +229,7 @@ try {
 		await js(`document.querySelector('.set-search input').focus()`);
 		await call("Input.insertText", { text });
 		await sleep(80);
-		const heading = await js(`document.querySelector('.set-content h1').textContent`);
+		const heading = await js(`document.querySelector('.set-main h1').textContent`);
 		if (first === null) check("nothing found says so", heading === "Nothing found");
 		else if (first)
 			check(
@@ -242,11 +242,23 @@ try {
 
 	// Rows that need more than one value.
 	await open();
-	await js(`press('where','Custom')`);
+	check(
+		"nothing is marked as changed at first",
+		(await js(`document.querySelectorAll('.set-dot').length`)) === 0
+	);
+	await js(`press('where','Both displays')`);
 	await sleep(40);
+	check(
+		"Notch, Dock and volume start on both displays",
+		(await js(`row('where').querySelectorAll('[aria-label*=", display"][aria-checked=true]').length`)) ===
+			6
+	);
 	await js(`document.querySelector('[aria-label="Dock, display 2"]').click()`);
 	await sleep(80);
-	check("a display is added", (await memory("bloom-dock-displays")) === "1,2");
+	check("a display is taken off", (await memory("bloom-dock-displays")) === "1");
+	await js(`document.querySelector('[aria-label="Dock, display 2"]').click()`);
+	await sleep(80);
+	check("and added again", (await memory("bloom-dock-displays")) === "1,2");
 	await shot("where");
 	await js(`press('units','Same as Windows')`);
 	await sleep(40);
@@ -364,7 +376,7 @@ try {
 	await sleep(80);
 	check(
 		"always is",
-		await js(`T.clipboard.enabled&&T.clipboard.rememberMonitoring&&!T.clipboard.imageCapture`)
+		await js(`T.clipboard.enabled&&T.clipboard.rememberMonitoring&&T.clipboard.imageCapture`)
 	);
 	await js(`row('suggest').querySelector('input').click()`);
 	await sleep(120);
@@ -449,8 +461,45 @@ try {
 			`document.documentElement.dataset.settingsReady==="true"&&document.querySelector('[role=alert]')!==null||performance.getEntriesByType('navigation')[0].type==='reload'`
 		)
 	);
+	// Start with Windows turned off: Reset turns it back on.
+	await open({ autostart: "0" });
+	await sleep(60);
+	check("a turned off default is marked", await js(`!!row('autostart').querySelector('.set-dot')`));
+	await js(`row('autostart').querySelector('.set-dot').click()`);
+	await sleep(120);
+	check("and goes back on", await js(`row('autostart').querySelector('input').checked`));
+	// Older waits that differ: nothing is chosen, and the default says so.
+	await open({ values: JSON.stringify({ "bloom-overlay-edge-delay": "50" }) });
+	await more();
+	check(
+		"the default wait is named",
+		await js(
+			`row('edge').textContent.includes('Short (default)')&&!row('edge').querySelector('[aria-checked=true]')`
+		)
+	);
+	await shot("edge-mixed");
+	await js(`press('edge','Short (default)')`);
+	await sleep(80);
+	check("one press sets all edges", (await memory("bloom-overlay-edge-delay")) === "150");
+	await js(`go(2)`);
+	await sleep(40);
+	await more();
+	await js(`press('sizes','Default')`);
+	await sleep(60);
+	await js(`row('sizes').scrollIntoView({block:'end'})`);
+	await sleep(60);
+	check("sizes come in two groups", (await js(`row('sizes').querySelectorAll('section').length`)) === 2);
+	await js(`document.querySelector('.set-toast button')?.click()`);
+	await sleep(60);
+	check(
+		"nothing scrolls into the bar with the close button",
+		await js(
+			`(()=>{const c=document.querySelector('.set-content'),x=document.querySelector('.set-close').getBoundingClientRect();return c.scrollTop>0&&c.getBoundingClientRect().top>=x.bottom&&!document.elementsFromPoint(innerWidth-120,x.top+x.height/2).some(e=>e.closest('.set-row'))&&document.querySelector('.set-main h1').getBoundingClientRect().top>0})()`
+		)
+	);
+	await shot("sizes");
 	await open({ displays: "4", theme: "light" }, [860, 590]);
-	await js(`press('where','Custom')`);
+	await js(`press('where','All displays')`);
 	await sleep(60);
 	check(
 		"four displays still fit",

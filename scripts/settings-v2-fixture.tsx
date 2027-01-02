@@ -36,7 +36,7 @@ const commands: string[] = [],
 const clipboard = {
 	enabled: false,
 	rememberMonitoring: false,
-	imageCapture: false,
+	imageCapture: true,
 	revision: 1,
 	count: 0,
 	canUndo: false,
@@ -69,7 +69,7 @@ if (profile === "hotkey-conflict") {
 let clipboardFaultActive = true;
 const target = q.has("target") ? [q.get("target")!] : [];
 const paste = { on: false },
-	autostart = { on: false },
+	autostart = { on: q.get("autostart") !== "0" },
 	clipboardKey = { enabled: false, shortcut: "Ctrl+Shift+V", active: false, error: null };
 const usage = {
 	revision: 1,

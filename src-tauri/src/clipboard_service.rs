@@ -195,9 +195,24 @@ fn save_preference(app: &AppHandle, enabled: bool, remember: bool) -> Result<(),
     }
     Ok(())
 }
+/// Images are kept with the history unless the user turned them off. This only
+/// matters while history is on, which stays the user's own choice.
+const IMAGES_KEY: &str = "bloom-clipboard-images";
+fn images_wanted(saved: Option<&serde_json::Value>) -> bool {
+    saved.and_then(serde_json::Value::as_str) != Some("false")
+}
 // Called once after the existing settings cache is loaded; no renderer is created.
 pub fn initialize(app: AppHandle) {
     crate::clipboard_paste::initialize();
+    // Before monitoring can start below. An unreadable choice keeps images off.
+    let images = crate::state::SETTINGS_CACHE
+        .get()
+        .and_then(|c| c.lock().ok().map(|s| images_wanted(s.get(IMAGES_KEY))))
+        .unwrap_or(false);
+    history()
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .image_capture = images;
     let prefs = crate::state::SETTINGS_CACHE
         .get()
         .and_then(|c| {
@@ -682,6 +697,10 @@ mod tests {
     }
     #[test]
     fn disabled_update_does_not_call_native_reader() {
+        // Images are on by default and off only when turned off.
+        assert!(images_wanted(None));
+        assert!(images_wanted(Some(&"true".into())));
+        assert!(!images_wanted(Some(&"false".into())));
         // The test adapter panics on read: early privacy gate must return first.
         let mut h = History::default();
         h.update(1, clipboard_native::read_text);
@@ -696,12 +715,17 @@ pub fn clipboard_images_configure(
     enabled: bool,
 ) -> Result<Status, String> {
     authorize(&window, "settings")?;
+    let saved = crate::clipboard_paste::save_flag(&app, IMAGES_KEY, enabled);
+    // Turning images off works for this session even if it could not be saved.
+    if enabled {
+        saved.clone()?;
+    }
     let mut h = history().lock().map_err(|_| "Clipboard unavailable.")?;
     h.configure_images(enabled);
     let status = h.status();
     drop(h);
     publish(&app);
-    Ok(status)
+    saved.map(|()| status)
 }
 #[tauri::command(async)]
 pub fn clipboard_image(window: WebviewWindow, generation: u64, id: u64) -> Result<String, String> {

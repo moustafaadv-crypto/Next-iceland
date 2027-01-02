@@ -76,6 +76,7 @@ test("only quick, repeated, unused openings count as mistakes", () => {
 test("displays turn on and off one by one and remember those not connected", () => {
 	expect(selectedDisplay("primary", 1) && !selectedDisplay("primary", 2)).toBe(true);
 	expect(toggleDisplay("primary", 2, 2)).toBe("1,2");
+	expect(toggleDisplay("both", 2, 2)).toBe("1");
 	expect(toggleDisplay("both", 1, 2)).toBe("2");
 	expect(toggleDisplay("1,3", 2, 2)).toBe("1,2,3");
 });

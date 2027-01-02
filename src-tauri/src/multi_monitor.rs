@@ -840,8 +840,9 @@ pub fn selected(app: &AppHandle, kind: &str, index: usize) -> bool {
 
 fn selected_from_setting(setting: Option<&str>, index: usize) -> bool {
     match setting {
-        None | Some("primary") => index == 1,
-        Some("both") => true,
+        // Every display until the user picks some.
+        None | Some("both") => true,
+        Some("primary") => index == 1,
         Some(list) => list
             .split(',')
             .any(|part| part.trim().parse::<usize>().ok() == Some(index)),
@@ -1473,7 +1474,8 @@ mod tests {
     #[test]
     fn display_selection_supports_legacy_and_individual_screens() {
         assert!(selected_from_setting(None, 1));
-        assert!(!selected_from_setting(None, 2));
+        assert!(selected_from_setting(None, 2));
+        assert!(!selected_from_setting(Some("primary"), 2));
         assert!(selected_from_setting(Some("both"), 3));
         assert!(selected_from_setting(Some("1,3"), 3));
         assert!(!selected_from_setting(Some("1,3"), 2));

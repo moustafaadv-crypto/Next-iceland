@@ -208,29 +208,33 @@ export function SettingsWindow() {
 		if (clipboardKey.enabled)
 			await clipboardKey.set({ enabled: clipboardOn, shortcut: clipboardKey.shortcut }, true);
 	};
-	const kept: Partial<Record<RowId, { on: boolean; set: (on: boolean) => Promise<unknown> }>> = {
-		autostart: { on: autostart.on === true, set: (on) => autostart.set(on, true) },
+	const kept: Partial<
+		Record<RowId, { on: boolean; usual?: true; set: (on: boolean) => Promise<unknown> }>
+	> = {
+		// Nothing to mark before Windows has answered.
+		autostart: { on: autostart.on !== false, usual: true, set: (on) => autostart.set(on, true) },
 		keys: { on: keysOn, set: (on) => setKeys(on, on) },
 		suggest: { on: usage.suggesting, set: (on) => usage.setSuggesting(on, true) },
 		clipboard: {
 			on: clipboard.history !== "off",
 			set: (on) => clipboard.setHistory(on ? clipboard.history : "off", true)
 		},
-		images: { on: clipboard.images, set: (on) => clipboard.setImages(on, true) },
+		images: { on: clipboard.images, usual: true, set: (on) => clipboard.setImages(on, true) },
 		paste: { on: clipboard.paste === true, set: (on) => clipboard.setPasting(on, true) }
 	};
-	const changed = (id: RowId) => !!kept[id]?.on || isChanged(id, store.get);
+	const moved = (id: RowId) => !!kept[id] && kept[id]!.on !== !!kept[id]!.usual;
+	const changed = (id: RowId) => moved(id) || isChanged(id, store.get, displays);
 	const resettable = SETTINGS.filter((row) => changed(row.id));
 	const reset = async (label: string, ids: readonly RowId[]) => {
 		setAsking(false);
 		const patch: Patch = Object.assign({}, ...ids.map(resetPatch));
 		const before = store.now(Object.keys(patch));
-		const services = ids.flatMap((id) => (kept[id]?.on ? [kept[id]!] : []));
+		const services = ids.flatMap((id) => (moved(id) ? [kept[id]!] : []));
 		store.live(patch);
-		for (const service of services) await service.set(false);
+		for (const service of services) await service.set(!!service.usual);
 		store.record(label, async () => {
 			store.live(before);
-			for (const service of services) await service.set(true);
+			for (const service of services) await service.set(!service.usual);
 		});
 	};
 	const transfer = async (kind: "export" | "import") => {
@@ -351,9 +355,9 @@ export function SettingsWindow() {
 				})}
 				<small className="set-version">Bloom Next {version}</small>
 			</nav>
-			<main ref={content} className="set-content">
-				<header>
-					<h1>{found ? (found.length ? "Results" : "Nothing found") : pageLabel(page)}</h1>
+			<main className="set-main">
+				<header data-tauri-drag-region>
+					<h1 data-tauri-drag-region>{found ? (found.length ? "Results" : "Nothing found") : pageLabel(page)}</h1>
 					{!found && page === "look" && (
 						<Pill
 							on={comparing}
@@ -366,47 +370,49 @@ export function SettingsWindow() {
 						</Pill>
 					)}
 				</header>
-				{store.loadError && (
-					<Problem
-						action={<NotchButton onClick={() => void store.reload()}>Try again</NotchButton>}
-					>
-						Your saved settings did not load. What you see may be the defaults.
-					</Problem>
-				)}
-				{store.saveError && (
-					<Problem action={<NotchButton onClick={store.dismissSaveError}>OK</NotchButton>}>
-						The last change was not saved. {store.saveError}
-					</Problem>
-				)}
-				{found ? (
-					found.length ? (
-						found.map((entry) => (
-							<div key={entry.id}>
-								<div className="set-found">{pageLabel(entry.page)}</div>
-								{row(entry)}
-							</div>
-						))
+				<div ref={content} className="set-content">
+					{store.loadError && (
+						<Problem
+							action={<NotchButton onClick={() => void store.reload()}>Try again</NotchButton>}
+						>
+							Your saved settings did not load. What you see may be the defaults.
+						</Problem>
+					)}
+					{store.saveError && (
+						<Problem action={<NotchButton onClick={store.dismissSaveError}>OK</NotchButton>}>
+							The last change was not saved. {store.saveError}
+						</Problem>
+					)}
+					{found ? (
+						found.length ? (
+							found.map((entry) => (
+								<div key={entry.id}>
+									<div className="set-found">{pageLabel(entry.page)}</div>
+									{row(entry)}
+								</div>
+							))
+						) : (
+							<p className="set-empty">Try another word, in Arabic or English.</p>
+						)
 					) : (
-						<p className="set-empty">Try another word, in Arabic or English.</p>
-					)
-				) : (
-					<>
-						{rows.filter((entry) => !entry.more).map(row)}
-						{hidden.length > 0 && (
-							<>
-								<NotchButton
-									className="set-more"
-									aria-expanded={!!more[page]}
-									onClick={() => setMore((now) => ({ ...now, [page]: !now[page] }))}
-								>
-									<ChevronRight size={14} strokeWidth={2.6} aria-hidden="true" />
-									More
-								</NotchButton>
-								{more[page] && hidden.map(row)}
-							</>
-						)}
-					</>
-				)}
+						<>
+							{rows.filter((entry) => !entry.more).map(row)}
+							{hidden.length > 0 && (
+								<>
+									<NotchButton
+										className="set-more"
+										aria-expanded={!!more[page]}
+										onClick={() => setMore((now) => ({ ...now, [page]: !now[page] }))}
+									>
+										<ChevronRight size={14} strokeWidth={2.6} aria-hidden="true" />
+										More
+									</NotchButton>
+									{more[page] && hidden.map(row)}
+								</>
+							)}
+						</>
+					)}
+				</div>
 			</main>
 			<BloomIconButton
 				className="set-close"

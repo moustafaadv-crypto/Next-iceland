@@ -232,7 +232,7 @@ export function useClipboardService(store: Store) {
 	return {
 		ready: !!status && !busy,
 		history: history as "off" | "session" | "always",
-		images: !!status?.imageCapture,
+		images: status?.imageCapture ?? true,
 		paste,
 		problem: problem || status?.error || "",
 		setHistory,

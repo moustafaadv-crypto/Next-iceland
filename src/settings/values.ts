@@ -10,15 +10,16 @@ import {
 } from "../dockExtras";
 import { EDGE_DELAY_KEYS, EDGE_DELAYS } from "../surfaceEvents";
 import { hexToHsl } from "../color";
+import { selectedDisplay } from "../displays";
 import type { RowId } from "./catalog";
 
 export type Patch = Record<string, string | null>;
 
 /** What each saved setting is until the user changes it. Surfaces use the same. */
 export const DEFAULTS: Record<string, string> = {
-	"bloom-notch-displays": "primary",
-	"bloom-dock-displays": "primary",
-	"bloom-overlay-displays": "primary",
+	"bloom-notch-displays": "both",
+	"bloom-dock-displays": "both",
+	"bloom-overlay-displays": "both",
 	"bloom-notch-fullscreen-autohide": "true",
 	"bloom-dock-fullscreen-autohide": "true",
 	"bloom-dock-win-number-enabled": "true",
@@ -162,7 +163,7 @@ export function read(get: ReadSetting, key: string): string {
 const same = (a: string, b: string) => a === b || (a !== "" && b !== "" && Number(a) === Number(b));
 
 /** Whether the row is away from its default: what the dot beside its name shows. */
-export function isChanged(row: RowId, get: ReadSetting): boolean {
+export function isChanged(row: RowId, get: ReadSetting, displays = 1): boolean {
 	const nothing: ReadSetting = () => null;
 	if (row === "units") return !followsWindows(get);
 	if (row === "bar")
@@ -174,8 +175,15 @@ export function isChanged(row: RowId, get: ReadSetting): boolean {
 		const off = read(get, "bloom-dock-extras-position") === "off";
 		if (off) return false;
 	}
+	// "1,2" is every display too, while two are connected.
+	const everywhere = (value: string) =>
+		Array.from({ length: displays }, (_, at) => at + 1).every((n) => selectedDisplay(value, n));
 	return (ROW_KEYS[row] ?? []).some(
-		(key) => key in DEFAULTS && !same(read(get, key), DEFAULTS[key])
+		(key) =>
+			key in DEFAULTS &&
+			(key.endsWith("-displays")
+				? !everywhere(read(get, key))
+				: !same(read(get, key), DEFAULTS[key]))
 	);
 }
 

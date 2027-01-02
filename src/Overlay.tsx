@@ -749,7 +749,7 @@ function OverlayApp() {
 		getCurrentWebviewWindow().label.match(/^overlay-display-(\d+)$/)?.[1] || 0
 	);
 	const [overlayDisplays, setOverlayDisplays] = useState(
-		() => localStorage.getItem("bloom-overlay-displays") ?? "primary"
+		() => localStorage.getItem("bloom-overlay-displays") ?? "both"
 	);
 	const overlayActive = isSecondaryOverlay || selectedDisplay(overlayDisplays, 1);
 	useEffect(() => {
@@ -1174,7 +1174,7 @@ function OverlayApp() {
 	]);
 
 	useSettingsSync({
-		"bloom-overlay-displays": settingState(setOverlayDisplays, "primary"),
+		"bloom-overlay-displays": settingState(setOverlayDisplays, "both"),
 		"bloom-overlay-edge-delay": settingState(setOverlayEdgeDelay, EDGE_DELAYS.Short),
 		"bloom-volume-overlay-enabled": settingState(setVolumeOverlayEnabled, true),
 		"bloom-volume-edge-enabled": settingState(setVolumeEdgeEnabled, true),

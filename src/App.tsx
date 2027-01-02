@@ -1228,7 +1228,7 @@ function App() {
 				if (windowLabel === "main") {
 					const firstRun = localStorage.getItem("bloom-first-run") === null;
 					if (firstRun) {
-						// Next is opt-in at login. Never enable autostart on first launch.
+						// Start with Windows is the backend's (`follow_autostart_choice`).
 						localStorage.setItem("bloom-first-run", "done");
 					}
 					const rawDockMode = getVal("bloom-dock-mode", "smart") as string;

@@ -29,7 +29,7 @@ enum AutostartStep {
 }
 
 /// `registered` is Windows' own entry and `blocked` a disable in Task Manager,
-/// which is never undone here. Off stays off without a saved choice.
+/// which is never undone here. On is the default; only a saved off keeps it off.
 fn autostart_step(
     choice: Option<&str>,
     registered: bool,
@@ -37,7 +37,7 @@ fn autostart_step(
     imported: bool,
 ) -> AutostartStep {
     match choice {
-        Some("true") if !registered && !blocked => AutostartStep::Enable,
+        None | Some("true") if !registered && !blocked => AutostartStep::Enable,
         None if registered && !blocked => AutostartStep::Remember,
         Some("false") if registered && imported => AutostartStep::Disable,
         _ => AutostartStep::Leave,
@@ -86,7 +86,8 @@ fn startup_entry() -> (bool, bool) {
     }
 }
 
-/// Puts Start with Windows back after an upgrade removed it, or remembers an
+/// Turns Start with Windows on by default, puts it back after an upgrade
+/// removed it, or remembers an
 /// entry from before the choice was saved. `imported` also follows a saved off.
 /// Reads the registry and may write settings, so not for the UI thread.
 pub fn follow_autostart_choice(app: &tauri::AppHandle, imported: bool) {
@@ -261,7 +262,7 @@ mod tests {
     static NEXT_TEST: AtomicUsize = AtomicUsize::new(0);
 
     #[test]
-    fn start_with_windows_follows_the_saved_choice_and_is_never_invented() {
+    fn start_with_windows_is_on_until_the_user_turns_it_off() {
         use AutostartStep::*;
         let at_startup = |choice, registered, blocked| {
             autostart_step(choice, registered, blocked, false)
@@ -271,8 +272,8 @@ mod tests {
         assert_eq!(at_startup(Some("true"), true, false), Leave);
         // Turned on before the choice was saved.
         assert_eq!(at_startup(None, true, false), Remember);
-        // Off is the default and stays off.
-        assert_eq!(at_startup(None, false, false), Leave);
+        // On is the default (owner, 2027-01-02); a saved off stays off.
+        assert_eq!(at_startup(None, false, false), Enable);
         assert_eq!(at_startup(Some("false"), false, false), Leave);
         assert_eq!(at_startup(Some("false"), true, false), Leave);
         // Disabled in Task Manager.
@@ -286,7 +287,7 @@ mod tests {
         assert_eq!(autostart_step(Some("false"), false, false, true), Leave);
         assert_eq!(autostart_step(Some("true"), false, false, true), Enable);
         assert_eq!(autostart_step(Some("true"), false, true, true), Leave);
-        assert_eq!(autostart_step(None, false, false, true), Leave);
+        assert_eq!(autostart_step(None, false, false, true), Enable);
     }
 
     #[test]

@@ -28,9 +28,9 @@ export function leadDisplay(setting: string, count: number): number {
 
 const storedDisplays = () => {
 	try {
-		return localStorage.getItem(DISPLAYS_KEY) || "primary";
+		return localStorage.getItem(DISPLAYS_KEY) || "both";
 	} catch {
-		return "primary";
+		return "both";
 	}
 };
 
@@ -51,7 +51,7 @@ export function useLeadNotch(): boolean {
 		window.addEventListener("storage", stored);
 		const changed = (event: { payload: { key: string; value: unknown } }) => {
 			const { key, value } = event.payload;
-			if (key === DISPLAYS_KEY) setSetting(value == null ? "primary" : String(value));
+			if (key === DISPLAYS_KEY) setSetting(value == null ? "both" : String(value));
 		};
 		const listening = ["settings-changed", "settings-external-changed"].map((name) =>
 			listen<{ key: string; value: unknown }>(name, changed)
