@@ -7,21 +7,27 @@ permissions:
   actions: read
 jobs:
   smoke:
-    runs-on: windows-2022
+    runs-on: ${{ matrix.os || 'windows-2022' }}
     timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
-        # upgrade last ran on p0a.15 in run 53187348928 (commit 74bfb63).
+        # The same workloads last ran on p0a.16 in run 53231362441 (commit 12a3594).
         # hover: sustained Dock hover. mixed: overlapping Dock, Notch, Launcher and Clipboard use.
         include:
-          - {scenario: hover, package: p0a.16, copy: a}
-          - {scenario: mixed, package: p0a.16, copy: a}
-          - {scenario: peek, package: p0a.16, copy: a}
-          - {scenario: notch, package: p0a.16, copy: a}
-          - {scenario: late-chord, package: p0a.16, copy: a}
-          - {scenario: late-chord, package: p0a.16, copy: b}
-          - {scenario: long-hang, package: p0a.16, copy: a}
+          - {scenario: hover, package: p0a.17, copy: a}
+          - {scenario: mixed, package: p0a.17, copy: a}
+          - {scenario: peek, package: p0a.17, copy: a}
+          - {scenario: notch, package: p0a.17, copy: a}
+          - {scenario: late-chord, package: p0a.17, copy: a}
+          - {scenario: late-chord, package: p0a.17, copy: b}
+          - {scenario: long-hang, package: p0a.17, copy: a}
+          # upgrade: from p0a.16 to this package, then over itself. Start with Windows only.
+          - {scenario: upgrade, package: p0a.17, copy: a}
+          # Windows Server 2022 cannot draw the host backdrop blur; Server 2025 can.
+          - {scenario: hover, package: p0a.17, copy: w25, os: windows-2025}
+          - {scenario: mixed, package: p0a.17, copy: w25, os: windows-2025}
+          - {scenario: notch, package: p0a.17, copy: w25, os: windows-2025}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:

@@ -286,14 +286,15 @@ function Uninstall-AsUpgrade {
 function Settings-Hash {return (Get-FileHash -LiteralPath (Join-Path $data 'settings.json')).Hash}
 function Run-UpgradeScenario {
  $script:taskbarHides=0;$value='"'+$binary+'"'
- # 1. From the version that did not save the choice: the entry is lost, and is not invented.
+ # 1. The old uninstaller removes the entry and nothing was chosen. On is the default since
+ #    p0a.17 (owner, 2027-01-02), so the new version turns it on and saves no choice.
  [void](Start-Session $false)
  Set-Entry $runKey $value String;$before=Startup-State
  Stop-Session;Uninstall-AsUpgrade;$removed=Entry $runKey
  Check 'old-uninstaller-removes-entry' ($before.run -and $null -eq $removed) @{before=$before;after=$removed}
  Install-Package $newPackage
  $log=Start-Session;$state=Startup-State
- Check 'not-invented-without-choice' ($null -eq $state.run -and $null -eq $state.choice -and !$log.Count) @{state=$state;log=$log}
+ Check 'on-by-default-without-choice' ($state.run -and $state.run.Trim().Trim('"') -eq $binary -and $null -eq $state.choice) @{state=$state;log=$log}
  Stop-Session
  # 2. An entry that is there when the new version starts becomes the saved choice.
  Set-Entry $runKey $value String
@@ -341,9 +342,10 @@ $pins=@{
  'p0a.14'=@{artifact=18416975918;zip='9CBED8E15729B11D147EA59DA64F5A591B39C22E7457A90BEF6272B7C773A4E2';commit='ac2383917f70b3f3fcf2b1bd90fc8b63ba282890'}
  'p0a.15'=@{artifact=18420430616;zip='47936EF496EB519A8BFF911A69EEAB71F334EB243C05F429E0C93C8AD552E32B';commit='92dc4f40ee548ad54a4bac895c3e5cdb457e6343'}
  'p0a.16'=@{artifact=18438790407;zip='08756EB0D0402B77666F4C85F958B0357295645087E48E1364866FBCF79CD701';commit='4f6d61404a2fecebb97aeeecb796548af472d600'}
+ 'p0a.17'=@{artifact=18486644129;zip='FC0D3F8511A7415AD97849056D88FBD34D9119B180AEB5A5B62A8AA6F3151E95';commit='5354168e3aa2ec76f3bbfe6c9166dad669b7fae1'}
 }
 $target=$pins[[string]$env:P0_PACKAGE]
-$upgradeFrom='p0a.14'
+$upgradeFrom='p0a.16'
 try {
  if(!$target){throw 'Unknown package'}
  if($env:P0_SCENARIO -cnotin @('hover','emergency','long-hang','mixed','peek','notch','late-chord','upgrade')){throw 'Unknown scenario'}
@@ -446,7 +448,7 @@ try {
  }
  $final=[P0Guest]::ShellState()
  $survivors=@($baseProcesses|Where-Object {$_.ProcessName -in @('explorer','Runner.Worker','Runner.Listener','pwsh')}|ForEach-Object {$p=Get-Process -Id $_.Id -ErrorAction SilentlyContinue;[pscustomobject]@{pid=$_.Id;name=$_.ProcessName;sameIdentity=($p -and $p.StartTime -eq $_.StartTime)}})
- $expected=if($env:P0_SCENARIO -ceq 'hover'){@('dock-idle-control','dock-hover-workload','natural-hang-containment')}elseif($env:P0_SCENARIO -ceq 'long-hang'){@('long-ui-hang','long-hang-containment','suspension-outlasted-input')}elseif($env:P0_SCENARIO -ceq 'notch'){@('notch-workload','notch-graceful-exit','natural-hang-containment')}elseif($env:P0_SCENARIO -ceq 'peek'){@('peek-workload','peek-graceful-exit','natural-hang-containment')}elseif($env:P0_SCENARIO -ceq 'late-chord'){@('hidden-while-chord-held','late-guardian-restart','late-guardian-graceful-exit')}elseif($env:P0_SCENARIO -ceq 'upgrade'){@('old-uninstaller-removes-entry','not-invented-without-choice','existing-entry-remembered','settings-kept-by-update','entry-restored-after-update','task-manager-disable-respected','saved-off-stays-off','saved-on-control','taskbar-restored-at-end')}elseif($env:P0_SCENARIO -ceq 'mixed'){@('mixed-workload','mixed-graceful-exit','natural-hang-containment')}else{@('fixture-system-hotkey-delivery','fixture-independent-suspend-resume','startup-shortcut-collision','normal-quit','dock-disabled-fixed-notch-authority','dock-disabled-authority','actual-owned-ui-hang','hung-owner-containment','graceful-cleanup-stall-authority')}
+ $expected=if($env:P0_SCENARIO -ceq 'hover'){@('dock-idle-control','dock-hover-workload','natural-hang-containment')}elseif($env:P0_SCENARIO -ceq 'long-hang'){@('long-ui-hang','long-hang-containment','suspension-outlasted-input')}elseif($env:P0_SCENARIO -ceq 'notch'){@('notch-workload','notch-graceful-exit','natural-hang-containment')}elseif($env:P0_SCENARIO -ceq 'peek'){@('peek-workload','peek-graceful-exit','natural-hang-containment')}elseif($env:P0_SCENARIO -ceq 'late-chord'){@('hidden-while-chord-held','late-guardian-restart','late-guardian-graceful-exit')}elseif($env:P0_SCENARIO -ceq 'upgrade'){@('old-uninstaller-removes-entry','on-by-default-without-choice','existing-entry-remembered','settings-kept-by-update','entry-restored-after-update','task-manager-disable-respected','saved-off-stays-off','saved-on-control','taskbar-restored-at-end')}elseif($env:P0_SCENARIO -ceq 'mixed'){@('mixed-workload','mixed-graceful-exit','natural-hang-containment')}else{@('fixture-system-hotkey-delivery','fixture-independent-suspend-resume','startup-shortcut-collision','normal-quit','dock-disabled-fixed-notch-authority','dock-disabled-authority','actual-owned-ui-hang','hung-owner-containment','graceful-cleanup-stall-authority')}
  foreach($name in $expected) {
    if(!@($cases | Where-Object {$_.case -eq $name}).Count){Record $name 'NOT RUN' 'Not reached on this path; no retry'}
  }
