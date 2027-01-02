@@ -447,47 +447,23 @@ fn is_placed_rect(rect: &windows::Win32::Foundation::RECT) -> bool {
     rect.right > rect.left && rect.bottom > rect.top && rect.left > -9000 && rect.top > -9000
 }
 
-/// Where Windows had this secondary taskbar before Bloom hid it.
-fn secondary_taskbar_place(
-    hwnd: windows::Win32::Foundation::HWND,
-) -> Option<windows::Win32::Foundation::RECT> {
+fn secondary_dock_selected(hwnd: windows::Win32::Foundation::HWND) -> bool {
+    let Some(app) = crate::state::DISPLAY_MONITOR_HANDLE.get() else {
+        return false;
+    };
     let saved = ORIGINAL_SEC_TRAY_RECTS.lock().ok().and_then(|guard| {
         guard
             .as_ref()
             .and_then(|rects| rects.get(&(hwnd.0 as isize)).copied())
     });
-    saved.or_else(|| {
+    let rect = saved.or_else(|| {
         let mut rect = windows::Win32::Foundation::RECT::default();
         unsafe {
             windows::Win32::UI::WindowsAndMessaging::GetWindowRect(hwnd, &mut rect).ok()?;
         }
         Some(rect)
-    })
-}
-
-/// The secondary taskbar of a display and its place, if Windows shows one there.
-pub(crate) fn secondary_taskbar_on(
-    display: usize,
-) -> Option<(
-    windows::Win32::Foundation::HWND,
-    windows::Win32::Foundation::RECT,
-)> {
-    secondary_taskbar_windows().into_iter().find_map(|hwnd| {
-        let rect = secondary_taskbar_place(hwnd)?;
-        let x = rect.left + (rect.right - rect.left) / 2;
-        let y = rect.top + (rect.bottom - rect.top) / 2;
-        (crate::multi_monitor::known_display_index_at(x, y) == Some(display))
-            .then_some((hwnd, rect))
-    })
-}
-
-fn secondary_dock_selected(hwnd: windows::Win32::Foundation::HWND) -> bool {
-    let Some(app) = crate::state::DISPLAY_MONITOR_HANDLE.get() else {
-        return false;
-    };
-    let Some(rect) = secondary_taskbar_place(hwnd) else {
-        return false;
-    };
+    });
+    let Some(rect) = rect else { return false };
     let x = rect.left + (rect.right - rect.left) / 2;
     let y = rect.top + (rect.bottom - rect.top) / 2;
     crate::multi_monitor::display_index_at(app, x, y)
