@@ -5,6 +5,7 @@ import { createRoot } from "react-dom/client";
 import { mockIPC, mockWindows } from "@tauri-apps/api/mocks";
 import { emit } from "@tauri-apps/api/event";
 import App from "../src/App";
+import { startGlass } from "../src/glass";
 
 const w = window as any;
 const query = new URLSearchParams(location.search);
@@ -110,3 +111,4 @@ w.__notch = {
 		})
 };
 createRoot(document.getElementById("root")!).render(<App />);
+startGlass();

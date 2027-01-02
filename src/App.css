@@ -53,6 +53,20 @@ img {
 	background: rgba(255, 255, 255, 0.28);
 }
 
+/* With the blur behind them (glass.ts) the small menus are tinted like the
+   open Notch instead of being nearly solid. */
+:root.glass #root :is(.keyboard-layout-menu, .status-tooltip) {
+	background: var(--bloom-bg-expanded);
+	color: var(--bloom-text);
+}
+:root.glass .keyboard-layout-menu button {
+	background: var(--bloom-border);
+	color: var(--bloom-text);
+}
+:root.glass .keyboard-layout-menu button.active {
+	background: var(--ui-selected);
+}
+
 /* Registered so hover and theme changes fade the notch colour: it drives the
    edge surface's mask, and a plain custom property would snap. */
 @property --notch-bg {

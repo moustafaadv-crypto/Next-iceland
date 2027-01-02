@@ -2,6 +2,7 @@
 import { mockIPC, mockWindows } from "@tauri-apps/api/mocks";
 import { emit } from "@tauri-apps/api/event";
 import { createRoot } from "react-dom/client";
+import { startGlass } from "../src/glass";
 const app = (name: string, n: number, windows = 1) => ({
 	name,
 	path: `C:/Synthetic/${name}.exe`,
@@ -24,10 +25,11 @@ const calls: string[] = [];
 const query = new URLSearchParams(location.search);
 const label = query.get("window") || "dock";
 // What the Dock last told Windows: where it may draw, and where it is.
-const native: { region: any[]; rect: any; pointer: [number, number] | null } = {
+const native: { region: any[]; rect: any; pointer: [number, number] | null; glass: string[] } = {
 	region: [],
 	rect: null,
-	pointer: null
+	pointer: null,
+	glass: []
 };
 let dragId = 0;
 Object.assign(window, {
@@ -59,7 +61,8 @@ const blank = canvas.toDataURL("image/png");
 const settings = {
 	"bloom-dock-mode": query.get("mode") || "fixed",
 	"bloom-dock-cards": new URLSearchParams(location.search).get("cards") || "attached",
-	"bloom-theme-mode": new URLSearchParams(location.search).get("theme") || "dark"
+	"bloom-theme-mode": new URLSearchParams(location.search).get("theme") || "dark",
+	...Object.fromEntries([...query].filter(([key]) => key.startsWith("bloom-")))
 };
 mockIPC(
 	async (cmd, args) => {
@@ -93,11 +96,13 @@ mockIPC(
 				addEventListener("pointerup", () => resolve(true), { once: true })
 			);
 		}
-		if (cmd === "focus_window") calls.push(`focus_window ${(args as any).hwnd} ${(args as any).open}`);
+		if (cmd === "focus_window")
+			calls.push(`focus_window ${(args as any).hwnd} ${(args as any).open}`);
 		if (cmd === "dock_window_peek")
 			calls.push(`dock_window_peek ${(args as any).hwnd} ${JSON.stringify((args as any).cards)}`);
 		if (cmd === "set_window_region") native.region = (args as any).rects;
 		if (cmd === "update_dock_rect") native.rect = (args as any).rect;
+		if (cmd === "set_glass") return native.glass.push((args as any).path) > 0;
 		if (cmd === "dock_pointer") return native.pointer;
 		if (cmd === "set_dock_hovered") calls.push(`set_dock_hovered ${(args as any).hovered}`);
 		if (cmd === "load_settings") return settings;
@@ -122,6 +127,7 @@ mockIPC(
 	{ shouldMockEvents: true }
 );
 mockWindows(label);
-void import("../src/Dock").then(({ default: Dock }) =>
-	createRoot(document.getElementById("root")!).render(<Dock />)
-);
+void import("../src/Dock").then(({ default: Dock }) => {
+	createRoot(document.getElementById("root")!).render(<Dock />);
+	startGlass();
+});

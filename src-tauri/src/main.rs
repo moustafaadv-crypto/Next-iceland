@@ -36,6 +36,7 @@ mod launcher_usage;
 mod launcher_window;
 mod media;
 mod multi_monitor;
+mod glass;
 mod native_blur;
 mod native_frame;
 mod runtime_identity;
@@ -213,6 +214,7 @@ fn main() {
                     multi_monitor::get_display_count,
                     open_settings_window,
                     native_blur::native_blur,
+                    glass::set_glass,
                     open_setting,
                     take_settings_target,
                     windows_units,

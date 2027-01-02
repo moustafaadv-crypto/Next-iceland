@@ -25,6 +25,7 @@ import { MixerIcon, SpeakerIcon } from "./icons";
 import "./Overlay.css";
 import { EdgeSurface } from "./components/EdgeSurface";
 import { initTheme } from "./theme";
+import { startGlass } from "./glass";
 import { createRegionSender, measureElements, type RegionRect } from "./windowRegion";
 
 // ─── App Volume Mixer ───────────────────────────────────────────────────────
@@ -1480,3 +1481,4 @@ createRoot(document.getElementById("root")!).render(
 		<OverlayApp />
 	</StrictMode>
 );
+startGlass();

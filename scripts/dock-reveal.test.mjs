@@ -81,7 +81,9 @@ async function open(out, query) {
 	};
 	const close = async () => {
 		await send("Browser.close").catch(() => {});
-		await new Promise((resolve) => (browser.exitCode === null ? browser.once("exit", resolve) : resolve()));
+		await new Promise((resolve) =>
+			browser.exitCode === null ? browser.once("exit", resolve) : resolve()
+		);
 	};
 	return { run, mouse, close };
 }
@@ -97,7 +99,9 @@ const STATE = `(() => {
 		seen++;
 		if (region.some((r) => x >= r.x && x < r.x + r.width && y >= r.y && y < r.y + r.height)) drawn++;
 	}
-	return { hidden: bar.top >= innerHeight, seen, drawn, off: rect ? Math.round(rect.y - bar.top) : null };
+	// The outline's last drawing starts at the left end, just under the top.
+	const glass = Math.abs((parseFloat(dockQa.native.glass.at(-1)?.split(/[M ]/)[1]) || 0) - bar.left) <= 1;
+	return { glass, hidden: bar.top >= innerHeight, seen, drawn, off: rect ? Math.round(rect.y - bar.top) : null };
 })()`;
 const edgeHover = (label, on) =>
 	label === "dock"
@@ -105,7 +109,9 @@ const edgeHover = (label, on) =>
 		: `dockQa.emit("secondary-dock-edge-hover", ${on})`;
 
 test("Dock reveal", { skip: !edge, timeout: 180000 }, async (t) => {
-	const out = fs.mkdtempSync(path.join(process.env.BLOOM_ACTIVATION_EVIDENCE || tmpdir(), "dock-reveal-"));
+	const out = fs.mkdtempSync(
+		path.join(process.env.BLOOM_ACTIVATION_EVIDENCE || tmpdir(), "dock-reveal-")
+	);
 	const local = path.resolve(".tools/bun.exe");
 	const build = spawnSync(
 		fs.existsSync(local) ? local : "bun",
@@ -122,13 +128,36 @@ test("Dock reveal", { skip: !edge, timeout: 180000 }, async (t) => {
 				await sleep(900);
 				for (let round = 0; round < 2; round++) {
 					await page.run(edgeHover(label, true));
-					await sleep(700);
-					const state = await page.run(STATE);
+					// Time for the slide and for the blur's last outline, on a busy machine too.
+					let state = {};
+					await until(
+						"the Dock to come out whole",
+						async () => {
+							state = await page.run(STATE);
+							return (
+								state.seen > 30 &&
+								state.drawn === state.seen &&
+								state.glass &&
+								Math.abs(state.off) <= 1
+							);
+						},
+						5000
+					).catch(() => {});
 					assert.ok(state.seen > 30, JSON.stringify(state));
 					assert.equal(state.drawn, state.seen, JSON.stringify(state));
 					assert.ok(Math.abs(state.off) <= 1, `reported ${state.off}px away`);
+					assert.ok(state.glass, "the blur follows the Dock");
 					await page.run(edgeHover(label, false));
 					await until("the Dock to hide again", async () => (await page.run(STATE)).hidden, 4000);
+					await until(
+						"the blur to leave with it",
+						() => page.run(`dockQa.native.glass.at(-1) === ""`),
+						2000
+					);
+					await sleep(400);
+					const sends = await page.run("dockQa.native.glass.length");
+					await sleep(600);
+					assert.equal(await page.run("dockQa.native.glass.length"), sends, "idle costs nothing");
 					await sleep(900);
 				}
 			} finally {

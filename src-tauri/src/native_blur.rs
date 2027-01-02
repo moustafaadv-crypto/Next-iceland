@@ -39,18 +39,20 @@ pub fn apply(hwnd: HWND, dark: bool) -> bool {
 }
 
 /// Transparency effects in Windows settings. On unless switched off.
-unsafe fn transparency_on() -> bool {
+pub fn transparency_on() -> bool {
     let mut value = 1u32;
     let mut size = std::mem::size_of::<u32>() as u32;
-    let read = RegGetValueW(
-        HKEY_CURRENT_USER,
-        w!("Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize"),
-        w!("EnableTransparency"),
-        RRF_RT_REG_DWORD,
-        None,
-        Some((&mut value as *mut u32).cast()),
-        Some(&mut size),
-    );
+    let read = unsafe {
+        RegGetValueW(
+            HKEY_CURRENT_USER,
+            w!("Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize"),
+            w!("EnableTransparency"),
+            RRF_RT_REG_DWORD,
+            None,
+            Some((&mut value as *mut u32).cast()),
+            Some(&mut size),
+        )
+    };
     read != ERROR_SUCCESS || value != 0
 }
 

@@ -375,7 +375,8 @@ pub fn update_cursor(app: &AppHandle, cursor: windows::Win32::Foundation::POINT,
 /// A dwell to finish, or an open edge to close, on another monitor while the
 /// cursor is stationary.
 pub fn edges_in_use() -> bool {
-    let pending = |states: &HashMap<usize, DockEdgeDwell>| states.values().any(|s| s.entered_ms != 0);
+    let pending =
+        |states: &HashMap<usize, DockEdgeDwell>| states.values().any(|s| s.entered_ms != 0);
     SECONDARY_TOP_HOVER.load(Ordering::Relaxed)
         || SECONDARY_BOTTOM_HOVER.load(Ordering::Relaxed)
         || OTHER_HOVERS

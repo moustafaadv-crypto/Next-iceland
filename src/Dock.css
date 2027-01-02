@@ -530,6 +530,10 @@ body {
 		--card-surface: var(--frost-solid);
 	}
 }
+/* With the blur behind it (glass.ts) a message is tinted like the Dock. */
+:root.glass #root .dock-toast {
+	background: var(--bloom-bg-expanded);
+}
 .dock-label {
 	position: fixed;
 	z-index: var(--ui-layer-popover);
