@@ -16,7 +16,7 @@
 - `3576207`, `51f40a7`: one blur behind every window, in each surface's own outline (`glass.rs`, `glass.ts`). It replaces the Acrylic described under p0a.16: `native_blur.rs` and `nativeBlur.ts` are gone, Settings and the Launcher have their 28px corners again, and the blur does not need focus. Windows' drop shadow behind those windows, which came with Acrylic, is gone too.
 - Blur strength: a stronger blur is possible, a weaker one is not. The owner saw the levels, found no real difference and kept the blur as it is (2027-01-02). Evidence: `../p0-local-trial/blur-strength-2027-01-02`. Do not propose it again.
 - Checked in an isolated Tauri window with the real bundles and synthetic data, at 100% display scale. Local checks: 280 TypeScript, 139 Node and 391 Rust tests passed (8 ignored); clippy shows no errors.
-- Before a build: owner approval, then the hosted hang test. The hosted `upgrade` scenario still expects Bloom never to create a Run entry, which the new default contradicts; change it before its next run.
+- First build run 53348518854 on `01d8fc7` stopped at the import audit: `glass.rs` adds `d2d1.dll` and `CoreMessaging.dll`. Both are Windows' own, reviewed and allowed by exact name (`WINDOWS_RUNTIME_CLASSIFIER_AR.md`).
 
 ## `next.9-p0a.16` test build: blur, and no previews while Start is open. Hosted tests NO HANG, owner trial pending (2027-01-02)
 

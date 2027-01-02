@@ -56,6 +56,12 @@ test("the seven exact Windows UCRT contracts and ucrtbase are OS components on t
   assert.throws(() => classifyImport(ucrtContracts[0], 7), /reviewed Windows/);
 });
 
+test("the two inbox DLLs the window blur needs are accepted by exact name only", () => {
+  for (const name of ["d2d1.dll", "CoreMessaging.dll"]) assert.equal(classifyImport(name).category, "windows-system");
+  for (const name of ["d2d1_1.dll", "d3d11.dll", "CoreMessagingXP.dll", "Microsoft.UI.dll"])
+    assert.equal(classifyImport(name).accepted, false);
+});
+
 test("API Set classification is exact, not api-ms-win or UCRT prefix acceptance", () => {
   assert.equal(classifyImport("api-ms-win-core-synch-l1-2-0.dll").category, "windows-api-set");
   for (const name of ["api-ms-win-unknown-l1-1-0.dll", "api-ms-win-crt-math-l9-1-0.dll", "ext-ms-unknown.dll"])

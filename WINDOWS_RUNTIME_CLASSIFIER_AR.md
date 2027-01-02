@@ -90,3 +90,12 @@
 **READY FOR RUNTIME CLASSIFIER CI PUSH**
 
 الجاهزية لتجربة المسار الكامل في CI بعد الموافقة المنفصلة؛ ليست قبول installer artifact أو إذنًا لتشغيل Setup.
+
+## إضافة 2 يناير 2027 — ملفين للـblur
+
+الـblur المشترك (`src-tauri/src/glass.rs`) أضاف import عاديين أوقفا [run 53348518854](https://github.com/moustafaadv-crypto/Next-iceland/actions/runs/53348518854) لأنهما خارج القائمة. روجعا وأضيفا بالاسم الكامل فقط:
+
+- `d2d1.dll` (`D2D1CreateFactory`): Direct2D، جزء من Windows من Windows 7 حسب [Microsoft](https://learn.microsoft.com/en-us/windows/win32/api/d2d1/nf-d2d1-d2d1createfactory-r1).
+- `CoreMessaging.dll` (`CreateDispatcherQueueController`): جزء من Windows 10/11. [صفحة Microsoft](https://learn.microsoft.com/en-us/windows/win32/api/dispatcherqueue/nf-dispatcherqueue-createdispatcherqueuecontroller) لا تذكر أقل إصدار. المعروف أنه Windows 10 1709، ولم يُتحقق منه من مصدر. الـimport عادي، فأي Windows لا يحتوي الدالة لن يشغّل Bloom أصلًا.
+
+الملفان موجودان وموقّعان من Microsoft كملفات نظام على جهاز Windows 11 (10.0.26200). باقي القواعد كما هي، وأي اسم آخر يوقف التوزيع.

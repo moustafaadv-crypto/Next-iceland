@@ -18,8 +18,8 @@ const apiSets = new Set([
 ]);
 // Windows inbox DLLs, not DLLs discovered on a developer machine or runner PATH.
 // Sources and OS scope are documented in WINDOWS_RUNTIME_CLASSIFIER_AR.md.
-const systemDlls = new Set(("advapi32 bcrypt bcryptprimitives cabinet combase comctl32 comdlg32 crypt32 " +
-  "cryptbase cryptnet cryptsp dbghelp dnsapi dwmapi dxva2 gdi32 imm32 iphlpapi kernel32 kernelbase " +
+const systemDlls = new Set(("advapi32 bcrypt bcryptprimitives cabinet combase comctl32 comdlg32 coremessaging crypt32 " +
+  "cryptbase cryptnet cryptsp d2d1 dbghelp dnsapi dwmapi dxva2 gdi32 imm32 iphlpapi kernel32 kernelbase " +
   "mpr msi msimg32 msvcrt mswsock netapi32 normaliz ntdll ntmarta ole32 oleacc oleaut32 powrprof " +
   "profapi propsys psapi rpcrt4 secur32 setupapi shell32 shlwapi user32 userenv uxtheme version " +
   "wevtapi windowscodecs winhttp wininet winmm wintrust wlanapi ws2_32 wtsapi32").split(" ").map(n => n + ".dll"));
